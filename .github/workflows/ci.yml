@@ -1,0 +1,36 @@
+name: ERA Linux CI
+
+on:
+  push:
+    branches:
+      - main
+      - "preview-*"
+  pull_request:
+    branches:
+      - main
+      - "preview-*"
+
+jobs:
+  build-and-test:
+    name: Build & Test M1 (.NET 10 on Ubuntu)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # Scope note:
+      # - WPF UDE (ude/desktop) is excluded on Linux CI because WPF (PresentationFramework / WindowsBase)
+      #   is Windows-only.
+      # - The frozen native x64 backend (compiler/stage0/, runtime/ere/, compiler/bootstrap/) is excluded
+      #   from Linux CI; it targets Windows x64 PE/COFF generation and is frozen under M0 governance.
+      - name: Build Era.sln (Release)
+        run: dotnet build Era.sln --configuration Release
+
+      - name: Run M1 test suite
+        run: dotnet run --project tests/m1/Era.M1.Tests.csproj --configuration Release --no-build

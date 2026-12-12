@@ -1,0 +1,34 @@
+use System
+use Math
+
+number size = 100;
+number started = System.nanoTime();
+
+List<List<number>> a = new List<List<number>>();
+List<List<number>> b = new List<List<number>>();
+loop number i = 0; i < size; i++ {
+    List<number> rowA = new List<number>();
+    List<number> rowB = new List<number>();
+    loop number j = 0; j < size; j++ {
+        rowA.add((i + j) % 7);
+        rowB.add((i * 3 + j) % 11);
+    }
+    a.add(rowA);
+    b.add(rowB);
+}
+
+number checksum = 0;
+loop number i = 0; i < size; i++ {
+    List<number> rowA = a.get(i);
+    loop number j = 0; j < size; j++ {
+        number acc = 0;
+        loop number k = 0; k < size; k++ {
+            acc = acc + rowA.get(k) * b.get(k).get(j);
+        }
+        checksum = checksum + acc;
+    }
+}
+
+number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+print checksum;
+print elapsed;

@@ -1,28 +1,12 @@
 using System;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using System.Threading;
 
 namespace Era.M1.Tests
 {
     public sealed class EndToEndTests
     {
-        private sealed class ProcessResult
-        {
-            public readonly int ExitCode;
-            public readonly string StdOut;
-            public readonly string StdErr;
-
-            public ProcessResult(int exitCode, string stdOut, string stdErr)
-            {
-                ExitCode = exitCode;
-                StdOut = stdOut;
-                StdErr = stdErr;
-            }
-        }
-
         private sealed class TempWorkspace : IDisposable
         {
             public readonly string Root;
@@ -68,203 +52,9 @@ namespace Era.M1.Tests
             }
         }
 
-        private static string ResolveToolPath(string exeOrToolName)
+        private static ToolResult RunTool(string exeName, string workingDir, params string[] args)
         {
-            string baseName = exeOrToolName;
-            if (baseName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
-                baseName.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase))
-            {
-                baseName = baseName.Substring(0, baseName.Length - 4);
-            }
-
-            string cmdName = baseName + ".cmd";
-            string exeName = baseName + ".exe";
-
-            string envDir = Environment.GetEnvironmentVariable("ERA_M1_BIN_DIR");
-            if (!string.IsNullOrEmpty(envDir))
-            {
-                string envCmd = Path.Combine(envDir, cmdName);
-                if (File.Exists(envCmd))
-                {
-                    return envCmd;
-                }
-                string envExe = Path.Combine(envDir, exeName);
-                if (File.Exists(envExe))
-                {
-                    return envExe;
-                }
-            }
-
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] roots = new string[] { Environment.CurrentDirectory, baseDir, @"E:\Era" };
-
-            for (int r = 0; r < roots.Length; r++)
-            {
-                string current = roots[r];
-                for (int depth = 0; depth < 6 && !string.IsNullOrEmpty(current); depth++)
-                {
-                    string directCmd = Path.Combine(current, cmdName);
-                    if (File.Exists(directCmd))
-                    {
-                        return directCmd;
-                    }
-                    DirectoryInfo parent = Directory.GetParent(current);
-                    current = parent != null ? parent.FullName : null;
-                }
-            }
-
-            for (int r = 0; r < roots.Length; r++)
-            {
-                string current = roots[r];
-                for (int depth = 0; depth < 6 && !string.IsNullOrEmpty(current); depth++)
-                {
-                    string buildM1 = Path.Combine(Path.Combine(Path.Combine(current, "build"), "m1"), exeName);
-                    if (File.Exists(buildM1))
-                    {
-                        return buildM1;
-                    }
-                    string directExe = Path.Combine(current, exeName);
-                    if (File.Exists(directExe))
-                    {
-                        return directExe;
-                    }
-                    DirectoryInfo parent = Directory.GetParent(current);
-                    current = parent != null ? parent.FullName : null;
-                }
-            }
-
-            Assert.Fail("Could not locate " + cmdName + " or " + exeName + " near " + Environment.CurrentDirectory);
-            return null;
-        }
-
-        private static string QuoteArg(string arg)
-        {
-            if (arg == null)
-            {
-                return "\"\"";
-            }
-            if (arg.Length > 0 && arg.IndexOfAny(new char[] { ' ', '\t', '\n', '\v', '"' }) < 0)
-            {
-                return arg;
-            }
-
-            StringBuilder sb = new StringBuilder();
-            sb.Append('"');
-            int backslashes = 0;
-            for (int i = 0; i < arg.Length; i++)
-            {
-                char ch = arg[i];
-                if (ch == '\\')
-                {
-                    backslashes++;
-                }
-                else if (ch == '"')
-                {
-                    sb.Append('\\', backslashes * 2 + 1);
-                    sb.Append('"');
-                    backslashes = 0;
-                }
-                else
-                {
-                    if (backslashes > 0)
-                    {
-                        sb.Append('\\', backslashes);
-                        backslashes = 0;
-                    }
-                    sb.Append(ch);
-                }
-            }
-            if (backslashes > 0)
-            {
-                sb.Append('\\', backslashes * 2);
-            }
-            sb.Append('"');
-            return sb.ToString();
-        }
-
-        private static string JoinArgs(string[] args)
-        {
-            if (args == null || args.Length == 0)
-            {
-                return string.Empty;
-            }
-            string[] quoted = new string[args.Length];
-            for (int i = 0; i < args.Length; i++)
-            {
-                quoted[i] = QuoteArg(args[i]);
-            }
-            return string.Join(" ", quoted);
-        }
-
-        private static ProcessResult RunTool(string exeName, string workingDir, params string[] args)
-        {
-            string toolPath = ResolveToolPath(exeName);
-            ProcessStartInfo psi = new ProcessStartInfo();
-            if (toolPath.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
-                toolPath.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
-            {
-                string comspec = Environment.GetEnvironmentVariable("ComSpec");
-                psi.FileName = string.IsNullOrEmpty(comspec) ? "cmd.exe" : comspec;
-                string inner = "\"" + toolPath + "\"";
-                if (args != null && args.Length > 0)
-                {
-                    inner = inner + " " + JoinArgs(args);
-                }
-                psi.Arguments = "/c \"" + inner + "\"";
-            }
-            else
-            {
-                psi.FileName = toolPath;
-                psi.Arguments = JoinArgs(args);
-            }
-            psi.WorkingDirectory = workingDir;
-            psi.UseShellExecute = false;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-            psi.CreateNoWindow = true;
-            psi.StandardOutputEncoding = Encoding.UTF8;
-            psi.StandardErrorEncoding = Encoding.UTF8;
-
-            using (Process proc = Process.Start(psi))
-            {
-                Assert.NotNull(proc, "Failed to start " + toolPath);
-
-                string stdOut = string.Empty;
-                Exception outEx = null;
-                Thread outThread = new Thread(delegate()
-                {
-                    try
-                    {
-                        stdOut = proc.StandardOutput.ReadToEnd();
-                    }
-                    catch (Exception ex)
-                    {
-                        outEx = ex;
-                    }
-                });
-                outThread.Start();
-
-                string stdErr = proc.StandardError.ReadToEnd();
-                bool exited = proc.WaitForExit(60000);
-                if (!exited)
-                {
-                    try
-                    {
-                        proc.Kill();
-                    }
-                    catch
-                    {
-                    }
-                    Assert.Fail(exeName + " timed out after 60s");
-                }
-                outThread.Join();
-                if (outEx != null)
-                {
-                    throw outEx;
-                }
-
-                return new ProcessResult(proc.ExitCode, stdOut, stdErr);
-            }
+            return TestToolRunner.RunTool(exeName, workingDir, args);
         }
 
         private static string NormalizeLines(string text)
@@ -284,7 +74,7 @@ namespace Era.M1.Tests
             string eraPath = ws.WriteFile("prog.era", sourceCode);
             string erabPath = ws.PathOf("prog.erab");
 
-            ProcessResult compileRes = RunTool("erac.exe", ws.Root, eraPath);
+            ToolResult compileRes = RunTool("erac.exe", ws.Root, eraPath);
             Assert.Equal(0, compileRes.ExitCode, "erac failed: " + compileRes.StdErr);
             Assert.Equal(string.Empty, compileRes.StdOut, "erac stdout should be silent on success");
             Assert.True(File.Exists(erabPath), "Expected compiled file at " + erabPath);
@@ -296,7 +86,7 @@ namespace Era.M1.Tests
             Assert.Equal((byte)'A', header[2], "ERAB magic byte 2");
             Assert.Equal((byte)'B', header[3], "ERAB magic byte 3");
 
-            ProcessResult runRes = RunTool("era.exe", ws.Root, erabPath);
+            ToolResult runRes = RunTool("era.exe", ws.Root, erabPath);
             Assert.Equal(0, runRes.ExitCode, "era failed: " + runRes.StdErr);
             Assert.Equal(expectedNormalizedStdOut, NormalizeLines(runRes.StdOut), "Program stdout mismatch");
         }
@@ -525,21 +315,21 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string txtSrc = ws.WriteFile("sample.txt", "print 77.\n");
-                ProcessResult defaultCompile = RunTool("erac.exe", ws.Root, txtSrc);
+                ToolResult defaultCompile = RunTool("erac.exe", ws.Root, txtSrc);
                 Assert.Equal(0, defaultCompile.ExitCode, "erac failed on .txt source: " + defaultCompile.StdErr);
                 Assert.True(File.Exists(ws.PathOf("sample.erab")), "Expected sample.erab next to sample.txt");
 
                 string customOut = ws.PathOf(Path.Combine(Path.Combine("nested", "dir"), "custom.erab"));
-                ProcessResult customCompile = RunTool("erac.exe", ws.Root, txtSrc, "-o", customOut);
+                ToolResult customCompile = RunTool("erac.exe", ws.Root, txtSrc, "-o", customOut);
                 Assert.Equal(0, customCompile.ExitCode, "erac -o failed: " + customCompile.StdErr);
                 Assert.True(File.Exists(customOut), "Expected custom.erab at " + customOut);
 
-                ProcessResult runWithExt = RunTool("era.exe", ws.Root, customOut);
+                ToolResult runWithExt = RunTool("era.exe", ws.Root, customOut);
                 Assert.Equal(0, runWithExt.ExitCode, "era with .erab failed: " + runWithExt.StdErr);
                 Assert.Equal("77\n", NormalizeLines(runWithExt.StdOut), "stdout mismatch with .erab");
 
                 string customWithoutExt = ws.PathOf(Path.Combine(Path.Combine("nested", "dir"), "custom"));
-                ProcessResult runWithoutExt = RunTool("era.exe", ws.Root, customWithoutExt);
+                ToolResult runWithoutExt = RunTool("era.exe", ws.Root, customWithoutExt);
                 Assert.Equal(0, runWithoutExt.ExitCode, "era without .erab failed: " + runWithoutExt.StdErr);
                 Assert.Equal("77\n", NormalizeLines(runWithoutExt.StdOut), "stdout mismatch without .erab");
             }
@@ -583,7 +373,7 @@ namespace Era.M1.Tests
                     string eraPath = ws.WriteFile(fileName, source);
                     string erabPath = ws.PathOf(caseName + ".erab");
 
-                    ProcessResult res = RunTool("erac.exe", ws.Root, eraPath);
+                    ToolResult res = RunTool("erac.exe", ws.Root, eraPath);
                     Assert.Equal(1, res.ExitCode, caseName + ": expected exit code 1, stderr=" + res.StdErr);
                     Assert.False(File.Exists(erabPath), caseName + ": invalid compile must not produce .erab");
                     Assert.Contains(fileName, res.StdErr, caseName + ": diagnostic should include filename");
@@ -600,12 +390,12 @@ namespace Era.M1.Tests
                 string eraPath = ws.WriteFile("prog.era", "print 1.\n");
                 string erabPath = ws.PathOf("prog.erab");
 
-                ProcessResult ok = RunTool("erac.exe", ws.Root, eraPath);
+                ToolResult ok = RunTool("erac.exe", ws.Root, eraPath);
                 Assert.Equal(0, ok.ExitCode, "Initial compile should succeed: " + ok.StdErr);
                 Assert.True(File.Exists(erabPath), "Initial .erab should exist");
 
                 ws.WriteFile("prog.era", "print missingVar.\n");
-                ProcessResult fail = RunTool("erac.exe", ws.Root, eraPath);
+                ToolResult fail = RunTool("erac.exe", ws.Root, eraPath);
                 Assert.Equal(1, fail.ExitCode, "Invalid compile should exit 1");
                 Assert.False(File.Exists(erabPath), "Stale default .erab must be deleted on compile error");
             }
@@ -615,12 +405,12 @@ namespace Era.M1.Tests
                 string eraPath = ws.WriteFile("prog.era", "print 1.\n");
                 string customErab = ws.PathOf(Path.Combine("out", "custom.erab"));
 
-                ProcessResult ok = RunTool("erac.exe", ws.Root, eraPath, "-o", customErab);
+                ToolResult ok = RunTool("erac.exe", ws.Root, eraPath, "-o", customErab);
                 Assert.Equal(0, ok.ExitCode, "Initial -o compile should succeed: " + ok.StdErr);
                 Assert.True(File.Exists(customErab), "Initial custom .erab should exist");
 
                 ws.WriteFile("prog.era", "function (\n");
-                ProcessResult fail = RunTool("erac.exe", ws.Root, eraPath, "-o", customErab);
+                ToolResult fail = RunTool("erac.exe", ws.Root, eraPath, "-o", customErab);
                 Assert.Equal(1, fail.ExitCode, "Syntax error compile should exit 1");
                 Assert.False(File.Exists(customErab), "Stale custom .erab must be deleted on compile error");
             }
@@ -632,10 +422,10 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string eraPath = ws.WriteFile("divzero.era", "a = 5\nb = a - 5\nprint 10 / b.\n");
-                ProcessResult comp = RunTool("erac.exe", ws.Root, eraPath);
+                ToolResult comp = RunTool("erac.exe", ws.Root, eraPath);
                 Assert.Equal(0, comp.ExitCode, "divzero compile should succeed: " + comp.StdErr);
 
-                ProcessResult run = RunTool("era.exe", ws.Root, ws.PathOf("divzero.erab"));
+                ToolResult run = RunTool("era.exe", ws.Root, ws.PathOf("divzero.erab"));
                 Assert.Equal(1, run.ExitCode, "divzero runtime trap should exit 1");
                 Assert.Contains("division by zero", run.StdErr.ToLowerInvariant(), "divzero stderr");
             }
@@ -643,10 +433,10 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string eraPath = ws.WriteFile("recurse.era", "function spin.\n    spin.\nend.\nspin.\n");
-                ProcessResult comp = RunTool("erac.exe", ws.Root, eraPath);
+                ToolResult comp = RunTool("erac.exe", ws.Root, eraPath);
                 Assert.Equal(0, comp.ExitCode, "recurse compile should succeed: " + comp.StdErr);
 
-                ProcessResult run = RunTool("era.exe", ws.Root, ws.PathOf("recurse.erab"));
+                ToolResult run = RunTool("era.exe", ws.Root, ws.PathOf("recurse.erab"));
                 Assert.Equal(1, run.ExitCode, "stack overflow runtime trap should exit 1");
                 Assert.Contains("overflow", run.StdErr.ToLowerInvariant(), "stack overflow stderr");
             }
@@ -655,7 +445,7 @@ namespace Era.M1.Tests
             {
                 string badErab = ws.PathOf("corrupt.erab");
                 File.WriteAllBytes(badErab, new byte[] { 0x4E, 0x4F, 0x54, 0x45, 0x52, 0x41, 0x42, 0x00 });
-                ProcessResult run = RunTool("era.exe", ws.Root, badErab);
+                ToolResult run = RunTool("era.exe", ws.Root, badErab);
                 Assert.Equal(1, run.ExitCode, "corrupt .erab should exit 1");
                 Assert.True(run.StdErr.Trim().Length > 0, "corrupt .erab should write error to stderr");
             }
@@ -668,30 +458,94 @@ namespace Era.M1.Tests
             {
                 string validEra = ws.WriteFile("ok.era", "print 1.\n");
 
-                ProcessResult eracNoArgs = RunTool("erac.exe", ws.Root);
+                ToolResult eracNoArgs = RunTool("erac.exe", ws.Root);
                 Assert.Equal(2, eracNoArgs.ExitCode, "erac with 0 args should exit 2");
                 Assert.True(eracNoArgs.StdErr.Trim().Length > 0, "erac 0 args stderr");
 
-                ProcessResult eracMissing = RunTool("erac.exe", ws.Root, ws.PathOf("missing.era"));
+                ToolResult eracMissing = RunTool("erac.exe", ws.Root, ws.PathOf("missing.era"));
                 Assert.Equal(2, eracMissing.ExitCode, "erac missing file should exit 2");
                 Assert.True(eracMissing.StdErr.Trim().Length > 0, "erac missing file stderr");
 
-                ProcessResult eracMissingOut = RunTool("erac.exe", ws.Root, validEra, "-o");
+                ToolResult eracMissingOut = RunTool("erac.exe", ws.Root, validEra, "-o");
                 Assert.Equal(2, eracMissingOut.ExitCode, "erac -o without path should exit 2");
 
-                ProcessResult eracUnknownFlag = RunTool("erac.exe", ws.Root, validEra, "--badflag");
+                ToolResult eracUnknownFlag = RunTool("erac.exe", ws.Root, validEra, "--badflag");
                 Assert.Equal(2, eracUnknownFlag.ExitCode, "erac unknown flag should exit 2");
 
-                ProcessResult eraNoArgs = RunTool("era.exe", ws.Root);
+                ToolResult eraNoArgs = RunTool("era.exe", ws.Root);
                 Assert.Equal(2, eraNoArgs.ExitCode, "era with 0 args should exit 2");
                 Assert.True(eraNoArgs.StdErr.Trim().Length > 0, "era 0 args stderr");
 
-                ProcessResult eraTooManyArgs = RunTool("era.exe", ws.Root, "a.erab", "b.erab");
+                ToolResult eraTooManyArgs = RunTool("era.exe", ws.Root, "a.erab", "b.erab");
                 Assert.Equal(2, eraTooManyArgs.ExitCode, "era with 2 args should exit 2");
 
-                ProcessResult eraMissing = RunTool("era.exe", ws.Root, ws.PathOf("does_not_exist"));
+                ToolResult eraMissing = RunTool("era.exe", ws.Root, ws.PathOf("does_not_exist"));
                 Assert.Equal(2, eraMissing.ExitCode, "era missing file should exit 2");
                 Assert.True(eraMissing.StdErr.Trim().Length > 0, "era missing file stderr");
+            }
+        }
+
+        [Test]
+        public void Cli_EraMaxSteps_ValidOverride_ExceededTrap_And_InvalidFlags()
+        {
+            string repoRoot = TestToolRunner.FindRepoRoot();
+            Assert.True(Directory.Exists(Path.Combine(repoRoot, "stdlib")), "Repo root should contain stdlib");
+
+            using (TempWorkspace ws = new TempWorkspace())
+            {
+                string smallSrc = ws.WriteFile(
+                    "small.era",
+                    "number s = 0;\nloop number i = 0; i < 10; i++ {\n    s = s + i;\n}\nprint s;\n");
+                ToolResult compSmall = TestToolRunner.RunTool("erac", ws.Root, smallSrc);
+                Assert.Equal(0, compSmall.ExitCode, "small compile should succeed: " + compSmall.StdErr);
+                string smallErab = ws.PathOf("small.erab");
+
+                ToolResult okSpace = TestToolRunner.RunTool("era", ws.Root, "--max-steps", "5000", smallErab);
+                Assert.Equal(0, okSpace.ExitCode, "era --max-steps 5000 failed: " + okSpace.StdErr);
+                Assert.Equal("45\n", NormalizeLines(okSpace.StdOut), "era --max-steps 5000 stdout");
+
+                ToolResult okEquals = TestToolRunner.RunTool("era", ws.Root, "--max-steps=5000", smallErab);
+                Assert.Equal(0, okEquals.ExitCode, "era --max-steps=5000 failed: " + okEquals.StdErr);
+                Assert.Equal("45\n", NormalizeLines(okEquals.StdOut), "era --max-steps=5000 stdout");
+
+                string spinSrc = ws.WriteFile("spin.era", "loop true {\n}\n");
+                ToolResult compSpin = TestToolRunner.RunTool("erac", ws.Root, spinSrc);
+                Assert.Equal(0, compSpin.ExitCode, "spin compile should succeed: " + compSpin.StdErr);
+                string spinErab = ws.PathOf("spin.erab");
+
+                ToolResult exceeded = TestToolRunner.RunTool("era", ws.Root, "--max-steps", "20", spinErab);
+                Assert.Equal(1, exceeded.ExitCode, "exceeded --max-steps should exit 1");
+                Assert.Contains("step limit", exceeded.StdErr.ToLowerInvariant(), "exceeded step limit stderr");
+
+                ToolResult exceededProfile = TestToolRunner.RunTool("era", ws.Root, "--profile", "--max-steps=25", spinErab);
+                Assert.Equal(1, exceededProfile.ExitCode, "exceeded --max-steps=25 with --profile should exit 1");
+                Assert.Contains("step limit", exceededProfile.StdErr.ToLowerInvariant(), "exceeded step limit with profile stderr");
+                Assert.Contains("[era profile] steps=", exceededProfile.StdErr, "--profile should still print summary on trap");
+
+                ToolResult missingVal = TestToolRunner.RunTool("era", ws.Root, "--max-steps");
+                Assert.Equal(2, missingVal.ExitCode, "missing --max-steps value should exit 2");
+                Assert.Contains("Usage: era [--profile] [--max-steps <N>] <file>", missingVal.StdErr, "usage on missing --max-steps value");
+
+                ToolResult zeroVal = TestToolRunner.RunTool("era", ws.Root, "--max-steps", "0", smallErab);
+                Assert.Equal(2, zeroVal.ExitCode, "--max-steps 0 should exit 2");
+
+                ToolResult negVal = TestToolRunner.RunTool("era", ws.Root, "--max-steps", "-5", smallErab);
+                Assert.Equal(2, negVal.ExitCode, "--max-steps -5 should exit 2");
+
+                ToolResult nonIntVal = TestToolRunner.RunTool("era", ws.Root, "--max-steps", "abc", smallErab);
+                Assert.Equal(2, nonIntVal.ExitCode, "--max-steps abc should exit 2");
+
+                ToolResult eqZeroVal = TestToolRunner.RunTool("era", ws.Root, "--max-steps=0", smallErab);
+                Assert.Equal(2, eqZeroVal.ExitCode, "--max-steps=0 should exit 2");
+
+                ToolResult eqEmptyVal = TestToolRunner.RunTool("era", ws.Root, "--max-steps=", smallErab);
+                Assert.Equal(2, eqEmptyVal.ExitCode, "--max-steps= should exit 2");
+
+                ToolResult dupMaxSteps = TestToolRunner.RunTool("era", ws.Root, "--max-steps", "10", "--max-steps", "20", smallErab);
+                Assert.Equal(2, dupMaxSteps.ExitCode, "duplicate --max-steps should exit 2");
+
+                ToolResult dupProfile = TestToolRunner.RunTool("era", ws.Root, "--profile", "--profile", smallErab);
+                Assert.Equal(2, dupProfile.ExitCode, "duplicate --profile should exit 2");
             }
         }
     }

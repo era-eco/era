@@ -1,23 +1,15 @@
-use io
-use collections
-use system
+use System
+use Math
 
-function main returns int {
-    let started = clock_micros()
-    let values = list_new()
-    list_add(values, 1)
-    list_add(values, 2)
-    list_add(values, 3)
-    list_add(values, 4)
-    list_add(values, 5)
-    list_add(values, 6)
-    list_add(values, 7)
-    list_add(values, 8)
-    list_add(values, 9)
-    list_add(values, 30)
-    let elapsed = clock_micros() - started
-    print list_length(values)
-    print list_get(values, 9)
-    print elapsed
-    return 0
+number started = System.nanoTime();
+List<number> values = new List<number>();
+loop number i = 0; i < 1000000; i++ {
+    values.add(i);
 }
+number total = 0;
+loop number j = 0; j < 1000000; j++ {
+    total = total + values.get(j);
+}
+number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+print total;
+print elapsed;

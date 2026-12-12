@@ -1,29 +1,11 @@
-use io
-use system
+use System
+use Math
 
-function main returns int {
-    let count = 10000000
-    let warmup_round = 0
-    let index = 0
-    let total = 0
-    loop warmup_round < 3 {
-        index = 0
-        total = 0
-        loop index < count {
-            total = total + index
-            index++
-        }
-        warmup_round++
-    }
-    index = 0
-    total = 0
-    let started = clock_micros()
-    loop index < count {
-        total = total + index
-        index++
-    }
-    let elapsed = clock_micros() - started
-    print total
-    print elapsed
-    return 0
+number started = System.nanoTime();
+number total = 0;
+loop number i = 0; i < 10000000; i++ {
+    total = total + i;
 }
+number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+print total;
+print elapsed;

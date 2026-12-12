@@ -281,7 +281,7 @@ namespace Era.Ude.Tests
             var inputStream = new MemoryStream();
             var outputStream = new MemoryStream();
 
-            string uri = "file:///E:/Era/ude_lsp_sample.era";
+            string uri = "file:///workspace/ude_lsp_sample.era";
             WriteLspFrame(inputStream, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
             WriteLspFrame(inputStream, "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}");
             WriteLspFrame(inputStream, JsonCodec.Stringify(new Dictionary<string, object>
@@ -363,13 +363,48 @@ namespace Era.Ude.Tests
 
         private static string FindRepoAsset(string fileName)
         {
-            string[] starts = new string[] { Environment.CurrentDirectory, AppDomain.CurrentDomain.BaseDirectory, @"E:\Era" };
-            for (int s = 0; s < starts.Length; s++)
+            List<string> starts = new List<string>();
+            string eraRoot = Environment.GetEnvironmentVariable("ERA_ROOT");
+            if (!string.IsNullOrEmpty(eraRoot) && Directory.Exists(eraRoot))
             {
-                string found = ProjectTreeHelper.ResolveAssetPath(starts[s], fileName);
-                if (!string.IsNullOrEmpty(found))
+                starts.Add(Path.GetFullPath(eraRoot));
+            }
+            try
+            {
+                string loc = typeof(UdeTestRunner).Assembly.Location;
+                if (!string.IsNullOrEmpty(loc))
                 {
-                    return found;
+                    string asmDir = Path.GetDirectoryName(loc);
+                    if (!string.IsNullOrEmpty(asmDir))
+                    {
+                        starts.Add(asmDir);
+                    }
+                }
+            }
+            catch
+            {
+            }
+            if (!string.IsNullOrEmpty(AppDomain.CurrentDomain.BaseDirectory))
+            {
+                starts.Add(AppDomain.CurrentDomain.BaseDirectory);
+            }
+            if (!string.IsNullOrEmpty(Environment.CurrentDirectory))
+            {
+                starts.Add(Environment.CurrentDirectory);
+            }
+
+            for (int s = 0; s < starts.Count; s++)
+            {
+                string current = starts[s];
+                for (int depth = 0; depth <= 8 && !string.IsNullOrEmpty(current); depth++)
+                {
+                    string found = ProjectTreeHelper.ResolveAssetPath(current, fileName);
+                    if (!string.IsNullOrEmpty(found))
+                    {
+                        return found;
+                    }
+                    DirectoryInfo parent = Directory.GetParent(current);
+                    current = parent != null ? parent.FullName : null;
                 }
             }
             return null;

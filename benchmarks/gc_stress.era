@@ -1,0 +1,38 @@
+use System
+use Math
+
+type Item {
+    number id;
+    string label;
+
+    Item using number n and string lbl {
+        set id = n;
+        set label = lbl;
+    }
+}
+
+number started = System.nanoTime();
+
+List<Item> kept = new List<Item>();
+loop number k = 0; k < 64; k++ {
+    kept.add(new Item(k, "live"));
+}
+
+number checksum = 0;
+loop number i = 0; i < 200000; i++ {
+    string s1 = "temp_";
+    string s2 = s1 + "work";
+    Item tempItem = new Item(i, s2);
+    checksum = (checksum + tempItem.id + tempItem.label.length) % 1000000007;
+    if i % 500 == 0 {
+        kept.set(i % 64, tempItem);
+    }
+}
+
+loop number k = 0; k < kept.length; k++ {
+    checksum = (checksum + kept.get(k).id + kept.get(k).label.length) % 1000000007;
+}
+
+number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+print checksum;
+print elapsed;

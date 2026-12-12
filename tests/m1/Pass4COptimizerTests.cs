@@ -1,8 +1,6 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Text;
-using System.Threading;
 using Era.M1.Bytecode;
 using Era.M1.Compiler.Codegen;
 using Era.M1.Compiler.Parser;
@@ -253,62 +251,22 @@ namespace Era.M1.Tests
                     "print Collections.sum(xs);\n";
                 File.WriteAllText(srcPath, src, new UTF8Encoding(false));
 
-                string eracCmd = Path.Combine(@"E:\Era", "erac.cmd");
-                string eraCmd = Path.Combine(@"E:\Era", "era.cmd");
+                ToolResult compRes = TestToolRunner.RunTool("erac", tempDir, srcPath, "-o", erabPath);
+                Assert.Equal(0, compRes.ExitCode, "Compile for profile CLI test: " + compRes.StdErr);
 
-                int compCode;
-                string compOut, compErr;
-                RunCmdTool(eracCmd, tempDir, "\"" + srcPath + "\" -o \"" + erabPath + "\"", out compCode, out compOut, out compErr);
-                Assert.Equal(0, compCode, "Compile for profile CLI test: " + compErr);
+                ToolResult runRes = TestToolRunner.RunTool("era", tempDir, "--profile", erabPath);
+                Assert.Equal(0, runRes.ExitCode, "era --profile exit code. StdErr: " + runRes.StdErr);
+                Assert.Equal("110\n", runRes.StdOut.Replace("\r\n", "\n"), "era --profile stdout");
+                Assert.Contains("[era profile] steps=", runRes.StdErr, "Profile stderr summary");
+                Assert.Contains("loops=", runRes.StdErr, "Profile stderr loop counter");
+                Assert.Contains("indirect_calls=", runRes.StdErr, "Profile stderr indirect calls");
 
-                int runCode;
-                string runOut, runErr;
-                RunCmdTool(eraCmd, tempDir, "--profile \"" + erabPath + "\"", out runCode, out runOut, out runErr);
-                Assert.Equal(0, runCode, "era --profile exit code. StdErr: " + runErr);
-                Assert.Equal("110\n", runOut.Replace("\r\n", "\n"), "era --profile stdout");
-                Assert.Contains("[era profile] steps=", runErr, "Profile stderr summary");
-                Assert.Contains("loops=", runErr, "Profile stderr loop counter");
-                Assert.Contains("indirect_calls=", runErr, "Profile stderr indirect calls");
-
-                int badFlagCode;
-                string badOut, badErr;
-                RunCmdTool(eraCmd, tempDir, "--bogus-flag \"" + erabPath + "\"", out badFlagCode, out badOut, out badErr);
-                Assert.Equal(2, badFlagCode, "Unknown flag should exit 2");
+                ToolResult badRes = TestToolRunner.RunTool("era", tempDir, "--bogus-flag", erabPath);
+                Assert.Equal(2, badRes.ExitCode, "Unknown flag should exit 2");
             }
             finally
             {
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
-            }
-        }
-
-        private static void RunCmdTool(string cmdPath, string workingDir, string argTail, out int exitCode, out string stdout, out string stderr)
-        {
-            ProcessStartInfo psi = new ProcessStartInfo();
-            string comspec = Environment.GetEnvironmentVariable("ComSpec");
-            psi.FileName = string.IsNullOrEmpty(comspec) ? "cmd.exe" : comspec;
-            psi.Arguments = "/c \"\"" + cmdPath + "\" " + argTail + "\"";
-            psi.WorkingDirectory = workingDir;
-            psi.UseShellExecute = false;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-            psi.CreateNoWindow = true;
-            psi.StandardOutputEncoding = Encoding.UTF8;
-            psi.StandardErrorEncoding = Encoding.UTF8;
-
-            using (Process proc = Process.Start(psi))
-            {
-                string o = string.Empty;
-                string e = string.Empty;
-                Thread t1 = new Thread(delegate() { o = proc.StandardOutput.ReadToEnd(); });
-                Thread t2 = new Thread(delegate() { e = proc.StandardError.ReadToEnd(); });
-                t1.Start();
-                t2.Start();
-                proc.WaitForExit();
-                t1.Join();
-                t2.Join();
-                exitCode = proc.ExitCode;
-                stdout = o;
-                stderr = e;
             }
         }
     }

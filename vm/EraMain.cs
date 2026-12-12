@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using Era.M1.Bytecode;
 using Era.M1.Loader;
@@ -8,14 +9,18 @@ namespace Era.M1.Vm
 {
     public static class EraMain
     {
+        private const string UsageText = "Usage: era [--profile] [--max-steps <N>] <file>";
+
         public static int Main(string[] args)
         {
             bool enableProfile = false;
+            bool hasMaxSteps = false;
+            long maxSteps = VirtualMachine.DefaultMaxExecutionSteps;
             string inputPath = null;
 
             if (args == null || args.Length == 0)
             {
-                Console.Error.WriteLine("Usage: era [--profile] <file>");
+                Console.Error.WriteLine(UsageText);
                 return 2;
             }
 
@@ -26,20 +31,72 @@ namespace Era.M1.Vm
                 {
                     if (enableProfile)
                     {
-                        Console.Error.WriteLine("Usage: era [--profile] <file>");
+                        Console.Error.WriteLine("era: error: duplicate '--profile' option");
+                        Console.Error.WriteLine(UsageText);
                         return 2;
                     }
                     enableProfile = true;
                 }
+                else if (string.Equals(arg, "--max-steps", StringComparison.Ordinal))
+                {
+                    if (hasMaxSteps)
+                    {
+                        Console.Error.WriteLine("era: error: duplicate '--max-steps' option");
+                        Console.Error.WriteLine(UsageText);
+                        return 2;
+                    }
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("era: error: missing value after '--max-steps'");
+                        Console.Error.WriteLine(UsageText);
+                        return 2;
+                    }
+                    string rawSteps = args[++i];
+                    long parsedSteps;
+                    if (!TryParsePositiveSteps(rawSteps, out parsedSteps))
+                    {
+                        Console.Error.WriteLine("era: error: invalid '--max-steps' value: " + (rawSteps ?? string.Empty));
+                        Console.Error.WriteLine(UsageText);
+                        return 2;
+                    }
+                    hasMaxSteps = true;
+                    maxSteps = parsedSteps;
+                }
+                else if (arg != null && arg.StartsWith("--max-steps=", StringComparison.Ordinal))
+                {
+                    if (hasMaxSteps)
+                    {
+                        Console.Error.WriteLine("era: error: duplicate '--max-steps' option");
+                        Console.Error.WriteLine(UsageText);
+                        return 2;
+                    }
+                    string rawSteps = arg.Substring("--max-steps=".Length);
+                    long parsedSteps;
+                    if (!TryParsePositiveSteps(rawSteps, out parsedSteps))
+                    {
+                        Console.Error.WriteLine("era: error: invalid '--max-steps' value: " + rawSteps);
+                        Console.Error.WriteLine(UsageText);
+                        return 2;
+                    }
+                    hasMaxSteps = true;
+                    maxSteps = parsedSteps;
+                }
                 else if (arg != null && arg.Length > 0 && arg[0] == '-')
                 {
                     Console.Error.WriteLine("era: unknown option: " + arg);
-                    Console.Error.WriteLine("Usage: era [--profile] <file>");
+                    Console.Error.WriteLine(UsageText);
+                    return 2;
+                }
+                else if (string.IsNullOrEmpty(arg))
+                {
+                    Console.Error.WriteLine("era: error: empty argument");
+                    Console.Error.WriteLine(UsageText);
                     return 2;
                 }
                 else if (inputPath != null)
                 {
-                    Console.Error.WriteLine("Usage: era [--profile] <file>");
+                    Console.Error.WriteLine("era: error: unexpected argument: " + arg);
+                    Console.Error.WriteLine(UsageText);
                     return 2;
                 }
                 else
@@ -50,7 +107,8 @@ namespace Era.M1.Vm
 
             if (inputPath == null)
             {
-                Console.Error.WriteLine("Usage: era [--profile] <file>");
+                Console.Error.WriteLine("era: error: missing input file");
+                Console.Error.WriteLine(UsageText);
                 return 2;
             }
 
@@ -58,6 +116,7 @@ namespace Era.M1.Vm
             if (resolvedPath == null)
             {
                 Console.Error.WriteLine("era: error: file not found: " + inputPath);
+                Console.Error.WriteLine(UsageText);
                 return 2;
             }
 
@@ -67,7 +126,7 @@ namespace Era.M1.Vm
             {
                 module = ErabReader.Read(resolvedPath);
                 ErabValidator.Validate(module);
-                vm = new VirtualMachine(module, Console.Out);
+                vm = new VirtualMachine(module, Console.Out, VirtualMachine.DefaultMaxCallDepth, maxSteps);
                 vm.Execute();
                 return 0;
             }
@@ -102,6 +161,26 @@ namespace Era.M1.Vm
                     WriteProfileSummary(module, vm);
                 }
             }
+        }
+
+        private static bool TryParsePositiveSteps(string raw, out long steps)
+        {
+            steps = 0;
+            if (string.IsNullOrEmpty(raw))
+            {
+                return false;
+            }
+            long parsed;
+            if (!long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
+            {
+                return false;
+            }
+            if (parsed <= 0)
+            {
+                return false;
+            }
+            steps = parsed;
+            return true;
         }
 
         private static void WriteProfileSummary(ErabModule module, VirtualMachine vm)

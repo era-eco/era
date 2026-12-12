@@ -1,0 +1,16 @@
+use System
+use Math
+
+number started = System.nanoTime();
+string s = "era-m0-bench-seed-01";
+number checksum = 0;
+loop number i = 0; i < 100000; i++ {
+    string joined = s + "-xy";
+    string sliced = joined.slice(2, 20);
+    number b = sliced.byteAt(i % 20);
+    checksum = (checksum * 31 + b + sliced.length) % 1000000007;
+    s = sliced;
+}
+number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+print checksum;
+print elapsed;

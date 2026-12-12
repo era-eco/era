@@ -1,0 +1,17 @@
+# Build outputs and compiled artifacts
+build/
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+*.erab
+*.ern
+
+# Editor and IDE files
+# Note: /.vscode/ is anchored to the repository root so ude/vscode/ remains tracked.
+.vs/
+/.vscode/
+.idea/
+*.suo
+*.user

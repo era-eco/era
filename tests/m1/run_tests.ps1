@@ -1,6 +1,9 @@
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+if ([string]::IsNullOrEmpty($env:ERA_ROOT)) {
+    $env:ERA_ROOT = $RepoRoot
+}
 $BuildDir = Join-Path $RepoRoot 'build\m1'
 $CscPath = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 

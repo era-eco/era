@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Era.M1.Tests</AssemblyName>
+    <StartupObject>Era.M1.Tests.TestRunner</StartupObject>
+    <LangVersion>5</LangVersion>
+    <WarningLevel>4</WarningLevel>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\bytecode\Era.Bytecode.csproj" />
+    <ProjectReference Include="..\..\loader\Era.Loader.csproj" />
+    <ProjectReference Include="..\..\gc\Era.Gc.csproj" />
+    <ProjectReference Include="..\..\vm\Era.Vm.csproj" />
+    <ProjectReference Include="..\..\compiler\m1\Era.Compiler.csproj" />
+  </ItemGroup>
+</Project>

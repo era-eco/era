@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 using Era.M1.Bytecode;
@@ -54,51 +53,6 @@ namespace Era.M1.Tests
             }
             string found = diagnostics.Count > 0 ? diagnostics[0].ToString() : "<none>";
             Assert.Fail("Expected diagnostic code " + expectedCode + ", got: " + found);
-        }
-
-        private static string FindRepoRoot()
-        {
-            string dir = Environment.CurrentDirectory;
-            for (int i = 0; i < 6 && !string.IsNullOrEmpty(dir); i++)
-            {
-                if (File.Exists(Path.Combine(dir, "erac.cmd")) &&
-                    File.Exists(Path.Combine(dir, "era.cmd")))
-                {
-                    return dir;
-                }
-                DirectoryInfo parent = Directory.GetParent(dir);
-                dir = parent != null ? parent.FullName : null;
-            }
-            Assert.Fail("Could not locate ERA repository root containing erac.cmd and era.cmd.");
-            return null;
-        }
-
-        private static int RunCmdTool(string cmdName, string workingDir, string arg1, out string stdOut, out string stdErr)
-        {
-            string cmdPath = Path.Combine(FindRepoRoot(), cmdName);
-            ProcessStartInfo psi = new ProcessStartInfo();
-            psi.FileName = cmdPath;
-            psi.Arguments = "\"" + arg1 + "\"";
-            psi.WorkingDirectory = workingDir;
-            psi.UseShellExecute = false;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-            psi.CreateNoWindow = true;
-
-            using (Process proc = Process.Start(psi))
-            {
-                string capturedOut = string.Empty;
-                System.Threading.Thread t = new System.Threading.Thread(delegate()
-                {
-                    capturedOut = proc.StandardOutput.ReadToEnd();
-                });
-                t.Start();
-                stdErr = proc.StandardError.ReadToEnd();
-                Assert.True(proc.WaitForExit(60000), cmdName + " timed out.");
-                t.Join();
-                stdOut = capturedOut;
-                return proc.ExitCode;
-            }
         }
 
         [Test]
@@ -426,17 +380,13 @@ namespace Era.M1.Tests
 
                 File.WriteAllText(srcPath, src, new UTF8Encoding(false));
 
-                string cOut;
-                string cErr;
-                int cExit = RunCmdTool("erac.cmd", tempDir, srcPath, out cOut, out cErr);
-                Assert.Equal(0, cExit, "erac failed: " + cErr);
+                ToolResult cRes = TestToolRunner.RunTool("erac.cmd", tempDir, srcPath);
+                Assert.Equal(0, cRes.ExitCode, "erac failed: " + cRes.StdErr);
                 Assert.True(File.Exists(erabPath), "Expected .erab output");
 
-                string rOut;
-                string rErr;
-                int rExit = RunCmdTool("era.cmd", tempDir, erabPath, out rOut, out rErr);
-                Assert.Equal(0, rExit, "era failed: " + rErr);
-                Assert.Equal("true\n13\n", rOut.Replace("\r\n", "\n"), "CLI execution output");
+                ToolResult rRes = TestToolRunner.RunTool("era.cmd", tempDir, erabPath);
+                Assert.Equal(0, rRes.ExitCode, "era failed: " + rRes.StdErr);
+                Assert.Equal("true\n13\n", rRes.StdOut.Replace("\r\n", "\n"), "CLI execution output");
             }
             finally
             {

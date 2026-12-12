@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
+using System.Text;
+using System.Threading;
 
 namespace Era.M1.Tests
 {
@@ -296,6 +299,466 @@ namespace Era.M1.Tests
         private static int CompareMethodsByName(MethodInfo a, MethodInfo b)
         {
             return string.CompareOrdinal(a.Name, b.Name);
+        }
+    }
+
+    public sealed class ToolResult
+    {
+        public readonly int ExitCode;
+        public readonly string StdOut;
+        public readonly string StdErr;
+
+        public ToolResult(int exitCode, string stdOut, string stdErr)
+        {
+            ExitCode = exitCode;
+            StdOut = stdOut ?? string.Empty;
+            StdErr = stdErr ?? string.Empty;
+        }
+    }
+
+    public static class TestToolRunner
+    {
+        public static string FindRepoRoot()
+        {
+            string root = TryFindRepoRoot();
+            if (string.IsNullOrEmpty(root))
+            {
+                Assert.Fail("Could not locate ERA repository root (set ERA_ROOT or run within repo tree).");
+            }
+            return root;
+        }
+
+        public static string TryFindRepoRoot()
+        {
+            string envRoot = Environment.GetEnvironmentVariable("ERA_ROOT");
+            if (!string.IsNullOrEmpty(envRoot) && Directory.Exists(envRoot))
+            {
+                return Path.GetFullPath(envRoot);
+            }
+
+            List<string> candidates = new List<string>();
+            string asmDir = GetExecutingAssemblyDir();
+            if (!string.IsNullOrEmpty(asmDir))
+            {
+                candidates.Add(asmDir);
+            }
+            if (!string.IsNullOrEmpty(AppDomain.CurrentDomain.BaseDirectory))
+            {
+                candidates.Add(AppDomain.CurrentDomain.BaseDirectory);
+            }
+            if (!string.IsNullOrEmpty(Environment.CurrentDirectory))
+            {
+                candidates.Add(Environment.CurrentDirectory);
+            }
+
+            for (int c = 0; c < candidates.Count; c++)
+            {
+                string found = WalkUpForRepoRoot(candidates[c], 8);
+                if (!string.IsNullOrEmpty(found))
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+
+        public static ToolResult RunTool(string toolName, string workingDir, params string[] args)
+        {
+            string normalized = NormalizeToolName(toolName);
+            bool isErac = string.Equals(normalized, "erac", StringComparison.Ordinal);
+
+            string dllName = isErac ? "Era.Compiler.dll" : "Era.Vm.dll";
+            string runtimeConfigName = isErac ? "Era.Compiler.runtimeconfig.json" : "Era.Vm.runtimeconfig.json";
+            string apphostBase = isErac ? "Era.Compiler" : "Era.Vm";
+            string legacyExe = isErac ? "erac.exe" : "era.exe";
+            string cmdName = isErac ? "erac.cmd" : "era.cmd";
+            string projSubdir = isErac ? Path.Combine("compiler", "m1") : "vm";
+            bool isWindows = Path.DirectorySeparatorChar == '\\';
+            string apphostName = isWindows ? (apphostBase + ".exe") : apphostBase;
+
+            string fileName = null;
+            string[] invocationArgs = args ?? new string[0];
+            bool invokeViaComSpec = false;
+
+            // 1. ERA_M1_BIN_DIR override
+            string envDir = Environment.GetEnvironmentVariable("ERA_M1_BIN_DIR");
+            if (!string.IsNullOrEmpty(envDir) && Directory.Exists(envDir))
+            {
+                string envDll = Path.Combine(envDir, dllName);
+                string envApphost = Path.Combine(envDir, apphostName);
+                string envLegacyExe = Path.Combine(envDir, legacyExe);
+                string envCmd = Path.Combine(envDir, cmdName);
+
+                if (File.Exists(envDll))
+                {
+                    fileName = ResolveDotnetHost();
+                    invocationArgs = PrependArg(envDll, invocationArgs);
+                }
+                else if (File.Exists(envApphost))
+                {
+                    fileName = envApphost;
+                }
+                else if (File.Exists(envLegacyExe))
+                {
+                    fileName = envLegacyExe;
+                }
+                else if (isWindows && File.Exists(envCmd))
+                {
+                    fileName = envCmd;
+                    invokeViaComSpec = true;
+                }
+            }
+
+            // 2. Adjacent to running test assembly (SDK build: dotnet <dll> directly, no .cmd/PowerShell)
+            if (fileName == null)
+            {
+                List<string> probeDirs = new List<string>();
+                string asmDir = GetExecutingAssemblyDir();
+                if (!string.IsNullOrEmpty(asmDir))
+                {
+                    probeDirs.Add(asmDir);
+                }
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                if (!string.IsNullOrEmpty(baseDir) &&
+                    (asmDir == null || !string.Equals(Path.GetFullPath(baseDir), Path.GetFullPath(asmDir), StringComparison.OrdinalIgnoreCase)))
+                {
+                    probeDirs.Add(baseDir);
+                }
+
+                for (int i = 0; i < probeDirs.Count; i++)
+                {
+                    string dir = probeDirs[i];
+                    string dllPath = Path.Combine(dir, dllName);
+                    string rcPath = Path.Combine(dir, runtimeConfigName);
+                    if (File.Exists(dllPath) && File.Exists(rcPath))
+                    {
+                        fileName = ResolveDotnetHost();
+                        invocationArgs = PrependArg(dllPath, invocationArgs);
+                        break;
+                    }
+                    string apphostPath = Path.Combine(dir, apphostName);
+                    if (File.Exists(apphostPath))
+                    {
+                        fileName = apphostPath;
+                        break;
+                    }
+                }
+            }
+
+            string repoRoot = TryFindRepoRoot();
+
+            // 3. Windows Add-Type / legacy script fallback (<repoRoot>\<tool>.cmd)
+            if (fileName == null && isWindows && !string.IsNullOrEmpty(repoRoot))
+            {
+                string cmdPath = Path.Combine(repoRoot, cmdName);
+                if (File.Exists(cmdPath))
+                {
+                    fileName = cmdPath;
+                    invokeViaComSpec = true;
+                }
+            }
+
+            // 4. Repo build/m1 or project bin fallback
+            if (fileName == null && !string.IsNullOrEmpty(repoRoot))
+            {
+                string buildExe = Path.Combine(Path.Combine(Path.Combine(repoRoot, "build"), "m1"), legacyExe);
+                if (File.Exists(buildExe))
+                {
+                    fileName = buildExe;
+                }
+                else
+                {
+                    string[] configs = new string[] { "Release", "Debug" };
+                    for (int i = 0; i < configs.Length; i++)
+                    {
+                        string binDir = Path.Combine(Path.Combine(Path.Combine(Path.Combine(repoRoot, projSubdir), "bin"), configs[i]), "net10.0");
+                        string dllPath = Path.Combine(binDir, dllName);
+                        string rcPath = Path.Combine(binDir, runtimeConfigName);
+                        if (File.Exists(dllPath) && File.Exists(rcPath))
+                        {
+                            fileName = ResolveDotnetHost();
+                            invocationArgs = PrependArg(dllPath, invocationArgs);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (string.IsNullOrEmpty(fileName))
+            {
+                Assert.Fail("Could not locate tool '" + toolName + "' (checked ERA_M1_BIN_DIR, test assembly directory, and repo root).");
+            }
+
+            ProcessStartInfo psi = new ProcessStartInfo();
+            if (invokeViaComSpec)
+            {
+                string comspec = Environment.GetEnvironmentVariable("ComSpec");
+                psi.FileName = string.IsNullOrEmpty(comspec) ? "cmd.exe" : comspec;
+                string inner = "\"" + fileName + "\"";
+                if (invocationArgs != null && invocationArgs.Length > 0)
+                {
+                    inner = inner + " " + JoinArgs(invocationArgs);
+                }
+                psi.Arguments = "/c \"" + inner + "\"";
+            }
+            else
+            {
+                psi.FileName = fileName;
+                psi.Arguments = JoinArgs(invocationArgs);
+            }
+
+            psi.WorkingDirectory = string.IsNullOrEmpty(workingDir) ? Environment.CurrentDirectory : workingDir;
+            psi.UseShellExecute = false;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.CreateNoWindow = true;
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            psi.StandardErrorEncoding = Encoding.UTF8;
+
+            using (Process proc = Process.Start(psi))
+            {
+                Assert.NotNull(proc, "Failed to start " + fileName);
+
+                string stdOut = string.Empty;
+                Exception outEx = null;
+                Thread outThread = new Thread(delegate()
+                {
+                    try
+                    {
+                        stdOut = proc.StandardOutput.ReadToEnd();
+                    }
+                    catch (Exception ex)
+                    {
+                        outEx = ex;
+                    }
+                });
+                outThread.Start();
+
+                string stdErr = proc.StandardError.ReadToEnd();
+                bool exited = proc.WaitForExit(60000);
+                if (!exited)
+                {
+                    try
+                    {
+                        proc.Kill();
+                    }
+                    catch
+                    {
+                    }
+                    outThread.Join(1000);
+                    Assert.Fail(toolName + " timed out after 60s");
+                }
+                outThread.Join();
+                if (outEx != null)
+                {
+                    throw outEx;
+                }
+
+                return new ToolResult(proc.ExitCode, stdOut, stdErr);
+            }
+        }
+
+        private static string NormalizeToolName(string toolName)
+        {
+            if (string.IsNullOrEmpty(toolName))
+            {
+                Assert.Fail("Tool name must not be empty.");
+                return null;
+            }
+            string baseName = toolName.Trim();
+            if (baseName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                baseName.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase))
+            {
+                baseName = baseName.Substring(0, baseName.Length - 4);
+            }
+            if (string.Equals(baseName, "erac", StringComparison.OrdinalIgnoreCase))
+            {
+                return "erac";
+            }
+            if (string.Equals(baseName, "era", StringComparison.OrdinalIgnoreCase))
+            {
+                return "era";
+            }
+            Assert.Fail("Unknown tool name: " + toolName);
+            return null;
+        }
+
+        private static string GetExecutingAssemblyDir()
+        {
+            try
+            {
+                string loc = typeof(TestRunner).Assembly.Location;
+                if (!string.IsNullOrEmpty(loc))
+                {
+                    return Path.GetDirectoryName(loc);
+                }
+            }
+            catch
+            {
+            }
+            return null;
+        }
+
+        private static string WalkUpForRepoRoot(string startDir, int maxParentLevels)
+        {
+            if (string.IsNullOrEmpty(startDir))
+            {
+                return null;
+            }
+            string current;
+            try
+            {
+                current = Path.GetFullPath(startDir);
+            }
+            catch
+            {
+                return null;
+            }
+
+            for (int depth = 0; depth <= maxParentLevels && !string.IsNullOrEmpty(current); depth++)
+            {
+                if (Directory.Exists(Path.Combine(current, "stdlib")) &&
+                    Directory.Exists(Path.Combine(current, "bytecode")))
+                {
+                    return current;
+                }
+                DirectoryInfo parent = Directory.GetParent(current);
+                current = parent != null ? parent.FullName : null;
+            }
+            return null;
+        }
+
+        private static string ResolveDotnetHost()
+        {
+            string hostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+            if (!string.IsNullOrEmpty(hostPath) && File.Exists(hostPath))
+            {
+                return hostPath;
+            }
+
+            bool isWindows = Path.DirectorySeparatorChar == '\\';
+            string exeName = isWindows ? "dotnet.exe" : "dotnet";
+            string pathEnv = Environment.GetEnvironmentVariable("PATH");
+            if (!string.IsNullOrEmpty(pathEnv))
+            {
+                string[] parts = pathEnv.Split(Path.PathSeparator);
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    string dir = parts[i];
+                    if (string.IsNullOrEmpty(dir))
+                    {
+                        continue;
+                    }
+                    dir = dir.Trim().Trim('"');
+                    if (string.IsNullOrEmpty(dir))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        string candidate = Path.Combine(dir, exeName);
+                        if (File.Exists(candidate))
+                        {
+                            return candidate;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
+            if (isWindows)
+            {
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                if (!string.IsNullOrEmpty(pf))
+                {
+                    string pfDotnet = Path.Combine(Path.Combine(pf, "dotnet"), "dotnet.exe");
+                    if (File.Exists(pfDotnet))
+                    {
+                        return pfDotnet;
+                    }
+                }
+                string defaultWinDotnet = @"C:\Program Files\dotnet\dotnet.exe";
+                if (File.Exists(defaultWinDotnet))
+                {
+                    return defaultWinDotnet;
+                }
+            }
+
+            return "dotnet";
+        }
+
+        private static string[] PrependArg(string first, string[] rest)
+        {
+            int len = rest != null ? rest.Length : 0;
+            string[] combined = new string[len + 1];
+            combined[0] = first;
+            for (int i = 0; i < len; i++)
+            {
+                combined[i + 1] = rest[i];
+            }
+            return combined;
+        }
+
+        private static string QuoteArg(string arg)
+        {
+            if (arg == null || arg.Length == 0)
+            {
+                return "\"\"";
+            }
+            if (arg.IndexOfAny(new char[] { ' ', '\t', '\n', '\v', '"' }) < 0)
+            {
+                return arg;
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append('"');
+            int backslashes = 0;
+            for (int i = 0; i < arg.Length; i++)
+            {
+                char ch = arg[i];
+                if (ch == '\\')
+                {
+                    backslashes++;
+                }
+                else if (ch == '"')
+                {
+                    sb.Append('\\', backslashes * 2 + 1);
+                    sb.Append('"');
+                    backslashes = 0;
+                }
+                else
+                {
+                    if (backslashes > 0)
+                    {
+                        sb.Append('\\', backslashes);
+                        backslashes = 0;
+                    }
+                    sb.Append(ch);
+                }
+            }
+            if (backslashes > 0)
+            {
+                sb.Append('\\', backslashes * 2);
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        private static string JoinArgs(string[] args)
+        {
+            if (args == null || args.Length == 0)
+            {
+                return string.Empty;
+            }
+            string[] quoted = new string[args.Length];
+            for (int i = 0; i < args.Length; i++)
+            {
+                quoted[i] = QuoteArg(args[i]);
+            }
+            return string.Join(" ", quoted);
         }
     }
 }
