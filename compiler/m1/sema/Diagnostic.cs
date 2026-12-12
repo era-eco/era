@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Era.M1.Compiler.Lexer;
+
+namespace Era.M1.Compiler.Sema
+{
+    public enum EraTypeKind
+    {
+        Number,
+        Boolean,
+        String,
+        List,
+        Object,
+        Function,
+        Void,
+        Null
+    }
+
+    public sealed class EraType : IEquatable<EraType>
+    {
+        public static readonly EraType Number = new EraType(EraTypeKind.Number, null, -1, null, null, "number");
+        public static readonly EraType Boolean = new EraType(EraTypeKind.Boolean, null, -1, null, null, "boolean");
+        public static readonly EraType String = new EraType(EraTypeKind.String, null, -1, null, null, "string");
+        public static readonly EraType Void = new EraType(EraTypeKind.Void, null, -1, null, null, "void");
+        public static readonly EraType Null = new EraType(EraTypeKind.Null, null, -1, null, null, "null");
+
+        public EraTypeKind Kind { get; private set; }
+        public EraType ElementType { get; private set; }
+        public int ObjectTypeId { get; private set; }
+        public List<EraType> ParamTypes { get; private set; }
+        public EraType ReturnType { get; private set; }
+        public string Name { get; private set; }
+
+        private EraType(
+            EraTypeKind kind,
+            EraType elementType,
+            int objectTypeId,
+            List<EraType> paramTypes,
+            EraType returnType,
+            string name)
+        {
+            Kind = kind;
+            ElementType = elementType;
+            ObjectTypeId = objectTypeId;
+            ParamTypes = paramTypes;
+            ReturnType = returnType;
+            Name = name;
+        }
+
+        public bool IsReferenceType
+        {
+            get
+            {
+                return Kind == EraTypeKind.String
+                    || Kind == EraTypeKind.List
+                    || Kind == EraTypeKind.Object
+                    || Kind == EraTypeKind.Function;
+            }
+        }
+
+        public static EraType ListOf(EraType elementType)
+        {
+            if (elementType == null)
+            {
+                throw new ArgumentNullException("elementType");
+            }
+            return new EraType(EraTypeKind.List, elementType, -1, null, null, "List<" + elementType.Name + ">");
+        }
+
+        public static EraType Object(int typeId, string typeName)
+        {
+            return new EraType(EraTypeKind.Object, null, typeId, null, null, typeName ?? string.Empty);
+        }
+
+        public static EraType Function(List<EraType> paramTypes, EraType returnType)
+        {
+            var copy = new List<EraType>(paramTypes != null ? paramTypes.Count : 0);
+            var sb = new StringBuilder();
+            sb.Append("(");
+            if (paramTypes != null)
+            {
+                for (int i = 0; i < paramTypes.Count; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    copy.Add(paramTypes[i]);
+                    sb.Append(paramTypes[i].Name);
+                }
+            }
+            EraType ret = returnType ?? Void;
+            sb.Append(") -> ");
+            sb.Append(ret.Name);
+            return new EraType(EraTypeKind.Function, null, -1, copy, ret, sb.ToString());
+        }
+
+        public static bool AreAssignable(EraType targetType, EraType valueType)
+        {
+            if (targetType == null || valueType == null)
+            {
+                return false;
+            }
+            if (targetType.Equals(valueType))
+            {
+                return true;
+            }
+            return targetType.IsReferenceType && valueType.Kind == EraTypeKind.Null;
+        }
+
+        public static bool AreComparable(EraType left, EraType right)
+        {
+            if (left == null || right == null)
+            {
+                return false;
+            }
+            if (left.Kind == EraTypeKind.Void || right.Kind == EraTypeKind.Void)
+            {
+                return false;
+            }
+            if (left.Equals(right))
+            {
+                return true;
+            }
+            return (left.IsReferenceType && right.Kind == EraTypeKind.Null)
+                || (right.IsReferenceType && left.Kind == EraTypeKind.Null);
+        }
+
+        public bool Equals(EraType other)
+        {
+            if (ReferenceEquals(other, null))
+            {
+                return false;
+            }
+            if (ReferenceEquals(this, other))
+            {
+                return true;
+            }
+            if (Kind != other.Kind)
+            {
+                return false;
+            }
+            if (Kind == EraTypeKind.List)
+            {
+                return Equals(ElementType, other.ElementType);
+            }
+            if (Kind == EraTypeKind.Object)
+            {
+                return ObjectTypeId == other.ObjectTypeId
+                    && string.Equals(Name, other.Name, StringComparison.Ordinal);
+            }
+            if (Kind == EraTypeKind.Function)
+            {
+                if (!Equals(ReturnType, other.ReturnType)) return false;
+                if (ParamTypes.Count != other.ParamTypes.Count) return false;
+                for (int i = 0; i < ParamTypes.Count; i++)
+                {
+                    if (!Equals(ParamTypes[i], other.ParamTypes[i])) return false;
+                }
+                return true;
+            }
+            return true;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return Equals(obj as EraType);
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = (int)Kind * 397;
+                if (ElementType != null) hash = hash * 31 + ElementType.GetHashCode();
+                if (Kind == EraTypeKind.Object)
+                {
+                    hash = hash * 31 + ObjectTypeId;
+                    hash = hash * 31 + (Name != null ? Name.GetHashCode() : 0);
+                }
+                if (Kind == EraTypeKind.Function)
+                {
+                    hash = hash * 31 + (ReturnType != null ? ReturnType.GetHashCode() : 0);
+                    for (int i = 0; i < ParamTypes.Count; i++)
+                    {
+                        hash = hash * 31 + ParamTypes[i].GetHashCode();
+                    }
+                }
+                return hash;
+            }
+        }
+
+        public static bool operator ==(EraType left, EraType right)
+        {
+            if (ReferenceEquals(left, right)) return true;
+            if (ReferenceEquals(left, null) || ReferenceEquals(right, null)) return false;
+            return left.Equals(right);
+        }
+
+        public static bool operator !=(EraType left, EraType right)
+        {
+            return !(left == right);
+        }
+
+        public override string ToString()
+        {
+            return Name;
+        }
+    }
+
+    public sealed class Diagnostic
+    {
+        public string Phase { get; private set; }
+        public string Message { get; private set; }
+        public SourceSpan Span { get; private set; }
+
+        public Diagnostic(string phase, string message, SourceSpan span)
+        {
+            Phase = phase ?? "semantic";
+            Message = message ?? string.Empty;
+            Span = span;
+        }
+
+        public override string ToString()
+        {
+            return string.Format("{0}:{1}:{2}: {3} error: {4}",
+                Span.File,
+                Span.Line,
+                Span.Column,
+                Phase,
+                Message);
+        }
+    }
+
+    public sealed class SemanticException : Exception
+    {
+        public SourceSpan Span { get; private set; }
+        public Diagnostic Diagnostic { get; private set; }
+
+        public SemanticException(string message, SourceSpan span)
+            : base(message)
+        {
+            Span = span;
+            Diagnostic = new Diagnostic("semantic", message, span);
+        }
+    }
+}

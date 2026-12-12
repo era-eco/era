@@ -1,0 +1,23 @@
+use io
+use collections
+use system
+
+function main returns int {
+    let started = clock_micros()
+    let values = list_new()
+    list_add(values, 1)
+    list_add(values, 2)
+    list_add(values, 3)
+    list_add(values, 4)
+    list_add(values, 5)
+    list_add(values, 6)
+    list_add(values, 7)
+    list_add(values, 8)
+    list_add(values, 9)
+    list_add(values, 30)
+    let elapsed = clock_micros() - started
+    print list_length(values)
+    print list_get(values, 9)
+    print elapsed
+    return 0
+}

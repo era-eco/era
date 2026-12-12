@@ -1,0 +1,60 @@
+# ERA Current Plan
+
+**Current direction:** AOT-native language and ERA-owned ecosystem  
+**Updated:** 2026-11-25
+
+Use these as the current planning documents:
+
+- [AOT ecosystem master-plan revision](MASTER_PLAN_AOT_REVISION_2026-11-25.md)
+- [Compiler and runtime architecture direction](docs/compiler-architecture/AOT_ECOSYSTEM_DIRECTION_2026-11-25.md)
+- [Business viability assessment](docs/product/ERA_BUSINESS_VIABILITY_2026-11-25.md)
+- [AOT ecosystem roadmap](project-management/ROADMAP_AOT_2026-11-25.md)
+
+Earlier planning files are preserved as historical drafts. Where they describe a Linux-only native compiler or a static concept showcase as the immediate engineering priority, this dated revision records the latest discussion and should be used for current direction.
+
+No compiler implementation is included in this revision.
+
+## Implementation update — 2026-11-30
+
+This append-only update supersedes the earlier statement that no compiler implementation is included. The readable Windows AOT compiler slice is implemented and verified. Current plan: project-management/IMPLEMENTATION_PLAN_READABLE_AOT_2026-11-30.md; stage report: docs/compiler-architecture/READABLE_AOT_STAGE1_2026-11-30.md. The bootstrap remains C# and the current integer backend is fixed-width; dynamic-width input integers are planned, not implemented.
+
+
+## Diagnostics progress — 2026-11-30
+
+The compiler now reports lexer/parser source line and column for malformed syntax. The Windows AOT readable demo continues to build and run. Static semantic diagnostics remain future work.
+
+## Semantic analysis progress — 2026-11-30
+
+A compile-time semantic pass now checks duplicate parameters and locals, unknown variables and functions, and incorrect function argument counts. All three Windows AOT syntax examples still build and run successfully.
+
+## Native string output progress — 2026-11-30
+
+The Windows AOT backend now supports printing string literals as well as integer expressions. A generated executable printed `ERA native AOT` and exited successfully. String variables and a self-hosted ERA compiler are still future work.
+
+## Standard-library progress — native Writer
+
+Generated executables now use native code and Windows `KERNEL32.dll` for integer and string-literal output; the C runtime import was removed. Component status is recorded under `stdlib/`. Reader, collections, and automatic integer sizing remain unimplemented.
+
+## Reader and Collections progress — 2026-11-30
+
+Added native `read_int()` input and an experimental growable integer list. The generated Reader, Writer, and list runtime call Windows `KERNEL32.dll`; generated ERA executables no longer import the C runtime. See `stdlib/io/README.md` and `stdlib/collections/README.md` for limits and current APIs.
+
+
+## Base libraries and self-hosting — 2026-11-30
+
+The approved Windows x64 AOT direction now includes ERA-owned foundational modules and staged self-hosting. Progress, verified examples, known object-list limitations, and the ordered remaining work are recorded in `project-management/IMPLEMENTATION_PLAN_READABLE_AOT_2026-11-30.md` and `project-management/DAILY_LOG/2026-11-30.md`. The C# bootstrap remains necessary while ERA gains strings, safe object collections, file/source reading, and compiler implementation support.
+
+## Language & Runtime Environment Pivot — 2026-12-11
+
+Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX_AND_RUNTIME_PIVOT_2026-12-11.md`:
+- Retiring the legacy `fn` / `let` / `as` / `->` syntax entirely in favor of natural-language class-based (`type`) syntax, `function ... using ... and ...`, implicit local declarations, and folder-based modules (`\service\service.era`).
+- Moving to a two-stage LLVM-free pipeline: `.era` -> `.ern` (**ERA Native Code**) -> **ERA Runtime Environment (ERE)** loading type metadata at startup and converting `.ern` IR to native x64 machine code (`era run` and `era build`), with `EraBackendFramework` HTTP support and staged self-hosting.
+
+## Architecture, Milestone 1, Local UDE & Milestone 2 Decision — 2026-12-12
+
+- **Milestone 1 Complete (`.erab` v1.0 + EVM):** Built modular C# 5 two-stage pipeline (`compiler/m1/`, `bytecode/`, `loader/`, `vm/`, `gc/`, `tests/m1/`) compiling `.era` -> register-based `.erab` v1.0 bytecode (`erac.cmd`) and executing via `VirtualMachine` (`era.cmd`), passing `49/49` tests.
+- **Strategic Sequencing & `stdlib/` Cleanup:** Realigned development order to **Core Language & Compiler -> EDK (ERA Development Kit) -> `Framework/` (`EraBackendFramework`)**. Cleared `.cs` files from `stdlib/` (`BuiltinPrint.cs` moved to `vm/`, legacy emitters moved to `compiler/bootstrap/windows-x64/`) and moved `stdlib/backend/framework.era` to `Framework/backend/framework.era`.
+- **Local UDE Phase 1 Complete:** Recorded in `docs/decisions/UDE_LOCAL_ARCHITECTURE_2026-12-12.md`. Implemented local WPF desktop IDE (`ude/desktop/` via `ude.cmd`), stdio LSP server (`ude/lsp/`), and VS Code extension (`ude/vscode/`) with ERA `.era` file icons (`assets/icons/`), passing `8/8` UDE tests.
+- **Accepted Milestone 2 Scope (`B1 + 2a + A1-Core + C1`):** Recorded in `docs/decisions/MILESTONE_2_AND_TOOLCHAIN_DECISION_2026-12-12.md`. Advance `.erab`/EVM on C# 5 (`Add-Type`) for Milestone 2 (`A1-Core` reader/writer/validator/VM hardening, deferring branches/`.erab` v1.1/`SourceMap` and `stage0`/stdlib/`Framework` convergence to Milestone 3+), and keep Local UDE at Phase 1 maintenance (`C1`).
+- **Milestone 3 Complete (Pass 3A Control Flow + Pass 3B Strings, Lists, Types & Mark-and-Sweep GC):** Recorded in `docs/decisions/MILESTONE_3_DECISION_2026-12-12.md`. Implemented `.erab` v1.1 opcodes (`0x0C..0x27`), `ParamKinds` & `ErabTypeDesc` serialization/validation, forward CFG dataflow verification in `ErabValidator`, `boolean`/`if`/`else`/`loop`/`break`/`continue`/`&&`/`||`/`!`/`++`/`--`, UTF-8 `string` (`.length`/`.byteAt`/`.slice`/value equality/`+`), `List<T>`, `type` declarations (fields/constructors/methods/`null`), and iterative BFS Mark-and-Sweep GC in `gc/GcHeap.cs`. Verified `80/80` core tests and `8/8` UDE tests passing cleanly with zero warnings.
+- **Milestone 4 Pass 4A–4C Complete (`use` Modules, From-Scratch `stdlib/`, Bytecode Optimizer & VM Profiler):** Recorded in `docs/decisions/MILESTONE_4_DECISION_2026-12-12.md`. Added `use` module resolution, `static`/`const` members, generics, lambdas/closures, `.erab` v1.2 (`SignatureEntry`, `0x28..0x2B`), native syscalls (`0..31`), removed legacy `stdlib/*.md` and wrote `System`/`Math`/`Io`/`Collections`/`Stream` from scratch in `.era`, and implemented `BytecodeOptimizer` plus `VmProfiler` (`era [--profile] <file>`). Verified `96/96` core tests and `8/8` UDE tests passing with zero warnings; native JIT/AOT backend (`Pass 4D`) remains an open architecture gate.

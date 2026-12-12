@@ -1,0 +1,455 @@
+type Optional<T> {
+    List<T> holder;
+
+    Optional using List<T> h {
+        set holder = h;
+    }
+
+    static function of<E> using E value returns Optional<E> {
+        List<E> h = new List<E>();
+        h.add(value);
+        return new Optional<E>(h);
+    }
+
+    static function empty<E> returns Optional<E> {
+        return new Optional<E>(new List<E>());
+    }
+
+    function isPresent returns boolean {
+        return holder.length > 0;
+    }
+
+    function get returns T {
+        return holder.get(0);
+    }
+
+    function orElse using T fallback returns T {
+        if holder.length > 0 {
+            return holder.get(0);
+        }
+        return fallback;
+    }
+}
+
+type Stack<T> {
+    List<T> items;
+    number top;
+
+    Stack {
+        set items = new List<T>();
+        set top = 0;
+    }
+
+    function push using T item returns void {
+        if top < items.length {
+            items.set(top, item);
+        } else {
+            items.add(item);
+        }
+        set top = top + 1;
+    }
+
+    function pop returns T {
+        if top <= 0 {
+            List<T> trap = new List<T>();
+            return trap.get(0);
+        }
+        set top = top - 1;
+        return items.get(top);
+    }
+
+    function peek returns T {
+        if top <= 0 {
+            List<T> trap = new List<T>();
+            return trap.get(0);
+        }
+        return items.get(top - 1);
+    }
+
+    function size returns number {
+        return top;
+    }
+
+    function isEmpty returns boolean {
+        return top == 0;
+    }
+}
+
+type Queue<T> {
+    Stack<T> inbox;
+    Stack<T> outbox;
+
+    Queue {
+        set inbox = new Stack<T>();
+        set outbox = new Stack<T>();
+    }
+
+    function shift returns void {
+        if outbox.isEmpty() {
+            loop !inbox.isEmpty() {
+                outbox.push(inbox.pop());
+            }
+        }
+    }
+
+    function enqueue using T item returns void {
+        inbox.push(item);
+    }
+
+    function dequeue returns T {
+        shift();
+        return outbox.pop();
+    }
+
+    function peek returns T {
+        shift();
+        return outbox.peek();
+    }
+
+    function size returns number {
+        return inbox.size() + outbox.size();
+    }
+
+    function isEmpty returns boolean {
+        return inbox.isEmpty() && outbox.isEmpty();
+    }
+}
+
+type StringMapNode<V> {
+    string key;
+    V val;
+    StringMapNode<V> next;
+
+    StringMapNode using string k, V v and StringMapNode<V> nxt {
+        set key = k;
+        set val = v;
+        set next = nxt;
+    }
+}
+
+type StringMap<V> {
+    List<StringMapNode<V>> buckets;
+    number capacity;
+    number count;
+
+    StringMap {
+        set capacity = 16;
+        set count = 0;
+        List<StringMapNode<V>> b = new List<StringMapNode<V>>();
+        loop number i = 0; i < 16; i++ {
+            b.add(null);
+        }
+        set buckets = b;
+    }
+
+    static function hashKey using string s and number modCap returns number {
+        number h = 2166136261;
+        loop number i = 0; i < s.length; i++ {
+            h = (h * 31 + s.byteAt(i) + 7) % 2147483647;
+        }
+        if h < 0 {
+            h = 0 - h;
+        }
+        return h % modCap;
+    }
+
+    function rehash returns void {
+        number newCap = capacity * 2;
+        List<StringMapNode<V>> newBuckets = new List<StringMapNode<V>>();
+        loop number i = 0; i < newCap; i++ {
+            newBuckets.add(null);
+        }
+        loop number i = 0; i < capacity; i++ {
+            StringMapNode<V> node = buckets.get(i);
+            loop node != null {
+                StringMapNode<V> nxt = node.next;
+                number idx = StringMap.hashKey(node.key, newCap);
+                node.next = newBuckets.get(idx);
+                newBuckets.set(idx, node);
+                node = nxt;
+            }
+        }
+        set buckets = newBuckets;
+        set capacity = newCap;
+    }
+
+    function put using string k and V v returns void {
+        if count * 4 >= capacity * 3 {
+            rehash();
+        }
+        number idx = StringMap.hashKey(k, capacity);
+        StringMapNode<V> cur = buckets.get(idx);
+        loop cur != null {
+            if cur.key == k {
+                cur.val = v;
+                return;
+            }
+            cur = cur.next;
+        }
+        StringMapNode<V> created = new StringMapNode<V>(k, v, buckets.get(idx));
+        buckets.set(idx, created);
+        set count = count + 1;
+    }
+
+    function containsKey using string k returns boolean {
+        number idx = StringMap.hashKey(k, capacity);
+        StringMapNode<V> cur = buckets.get(idx);
+        loop cur != null {
+            if cur.key == k {
+                return true;
+            }
+            cur = cur.next;
+        }
+        return false;
+    }
+
+    function get using string k returns V {
+        number idx = StringMap.hashKey(k, capacity);
+        StringMapNode<V> cur = buckets.get(idx);
+        loop cur != null {
+            if cur.key == k {
+                return cur.val;
+            }
+            cur = cur.next;
+        }
+        List<V> trap = new List<V>();
+        return trap.get(0);
+    }
+
+    function getOrDefault using string k and V fallback returns V {
+        number idx = StringMap.hashKey(k, capacity);
+        StringMapNode<V> cur = buckets.get(idx);
+        loop cur != null {
+            if cur.key == k {
+                return cur.val;
+            }
+            cur = cur.next;
+        }
+        return fallback;
+    }
+
+    function remove using string k returns boolean {
+        number idx = StringMap.hashKey(k, capacity);
+        StringMapNode<V> cur = buckets.get(idx);
+        StringMapNode<V> prev = null;
+        loop cur != null {
+            if cur.key == k {
+                if prev == null {
+                    buckets.set(idx, cur.next);
+                } else {
+                    prev.next = cur.next;
+                }
+                set count = count - 1;
+                return true;
+            }
+            prev = cur;
+            cur = cur.next;
+        }
+        return false;
+    }
+
+    function keys returns List<string> {
+        List<string> result = new List<string>();
+        loop number i = 0; i < capacity; i++ {
+            StringMapNode<V> cur = buckets.get(i);
+            loop cur != null {
+                result.add(cur.key);
+                cur = cur.next;
+            }
+        }
+        return result;
+    }
+
+    function size returns number {
+        return count;
+    }
+
+    function isEmpty returns boolean {
+        return count == 0;
+    }
+}
+
+type StringSet {
+    StringMap<boolean> inner;
+
+    StringSet {
+        set inner = new StringMap<boolean>();
+    }
+
+    function add using string item returns boolean {
+        if inner.containsKey(item) {
+            return false;
+        }
+        inner.put(item, true);
+        return true;
+    }
+
+    function contains using string item returns boolean {
+        return inner.containsKey(item);
+    }
+
+    function remove using string item returns boolean {
+        return inner.remove(item);
+    }
+
+    function toList returns List<string> {
+        return inner.keys();
+    }
+
+    function size returns number {
+        return inner.size();
+    }
+
+    function isEmpty returns boolean {
+        return inner.isEmpty();
+    }
+}
+
+type Collections {
+    static function indexOf<T> using List<T> values and T target returns number {
+        loop number i = 0; i < values.length; i++ {
+            if values.get(i) == target {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    static function lastIndexOf<T> using List<T> values and T target returns number {
+        number i = values.length - 1;
+        loop i >= 0 {
+            if values.get(i) == target {
+                return i;
+            }
+            i--;
+        }
+        return -1;
+    }
+
+    static function contains<T> using List<T> values and T target returns boolean {
+        return Collections.indexOf(values, target) >= 0;
+    }
+
+    static function reverse<T> using List<T> values returns void {
+        number lo = 0;
+        number hi = values.length - 1;
+        loop lo < hi {
+            T tmp = values.get(lo);
+            values.set(lo, values.get(hi));
+            values.set(hi, tmp);
+            lo++;
+            hi--;
+        }
+    }
+
+    static function copy<T> using List<T> values returns List<T> {
+        List<T> result = new List<T>();
+        loop number i = 0; i < values.length; i++ {
+            result.add(values.get(i));
+        }
+        return result;
+    }
+
+    static function fill<T> using List<T> values and T val returns void {
+        loop number i = 0; i < values.length; i++ {
+            values.set(i, val);
+        }
+    }
+
+    static function sortRange<T> using List<T> values, List<T> scratch, number lo, number hi and (T, T) -> number cmp returns void {
+        if hi - lo <= 1 {
+            return;
+        }
+        number mid = lo + (hi - lo - ((hi - lo) % 2)) / 2;
+        Collections.sortRange(values, scratch, lo, mid, cmp);
+        Collections.sortRange(values, scratch, mid, hi, cmp);
+
+        number left = lo;
+        number right = mid;
+        number outIdx = lo;
+        loop left < mid && right < hi {
+            if cmp(values.get(left), values.get(right)) <= 0 {
+                scratch.set(outIdx, values.get(left));
+                left++;
+            } else {
+                scratch.set(outIdx, values.get(right));
+                right++;
+            }
+            outIdx++;
+        }
+        loop left < mid {
+            scratch.set(outIdx, values.get(left));
+            left++;
+            outIdx++;
+        }
+        loop right < hi {
+            scratch.set(outIdx, values.get(right));
+            right++;
+            outIdx++;
+        }
+        loop number k = lo; k < hi; k++ {
+            values.set(k, scratch.get(k));
+        }
+    }
+
+    static function sortWith<T> using List<T> values and (T, T) -> number comparator returns void {
+        if values.length <= 1 {
+            return;
+        }
+        List<T> scratch = Collections.copy(values);
+        Collections.sortRange(values, scratch, 0, values.length, comparator);
+    }
+
+    static function sort using List<number> values returns void {
+        Collections.sortWith(values, (a, b) => a - b);
+    }
+
+    static function binarySearch using List<number> sorted and number target returns number {
+        number lo = 0;
+        number hi = sorted.length - 1;
+        loop lo <= hi {
+            number diff = hi - lo;
+            number mid = lo + (diff - (diff % 2)) / 2;
+            number midVal = sorted.get(mid);
+            if midVal == target {
+                return mid;
+            }
+            if midVal < target {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return -1;
+    }
+
+    static function sum using List<number> values returns number {
+        number total = 0;
+        loop number i = 0; i < values.length; i++ {
+            total = total + values.get(i);
+        }
+        return total;
+    }
+
+    static function min using List<number> values returns number {
+        number best = values.get(0);
+        loop number i = 1; i < values.length; i++ {
+            number v = values.get(i);
+            if v < best {
+                best = v;
+            }
+        }
+        return best;
+    }
+
+    static function max using List<number> values returns number {
+        number best = values.get(0);
+        loop number i = 1; i < values.length; i++ {
+            number v = values.get(i);
+            if v > best {
+                best = v;
+            }
+        }
+        return best;
+    }
+}

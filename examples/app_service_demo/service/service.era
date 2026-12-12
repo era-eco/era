@@ -1,0 +1,24 @@
+type Service {
+    Car featured;
+
+    Service {
+        set featured = new Car using "ERA-GT" and 256;
+    }
+
+    function hello returns String {
+        return "ERA Backend Service Ready";
+    }
+
+    function car returns Car {
+        return featured;
+    }
+
+    function greet using String name returns String {
+        return "Hello, " + name;
+    }
+
+    function add using int a, int b and int c returns int {
+        d = a + b + c;
+        return d;
+    }
+}

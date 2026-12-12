@@ -1,0 +1,348 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace Era.M1.Bytecode
+{
+    public static class ErabWriter
+    {
+        public const int MaxFileBytes = ErabModule.MaxFileBytes;
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
+        public static void Write(string path, ErabModule module)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                throw new ArgumentException("Output path must not be null or empty.", "path");
+            }
+
+            byte[] data = Serialize(module);
+            File.WriteAllBytes(path, data);
+        }
+
+        public static byte[] Serialize(ErabModule module)
+        {
+            if (module == null)
+            {
+                throw new ArgumentNullException("module");
+            }
+            if (module.Magic == null || module.Magic.Length != 4)
+            {
+                throw new ArgumentException("Module Magic must be exactly 4 bytes.", "module");
+            }
+            if (module.Symbols == null ||
+                module.Constants == null ||
+                module.Functions == null ||
+                module.Instructions == null ||
+                module.Types == null ||
+                module.Signatures == null)
+            {
+                throw new ArgumentException("Module contains uninitialized section list.", "module");
+            }
+
+            int symCount = module.Symbols.Count;
+            int constCount = module.Constants.Count;
+            int funcCount = module.Functions.Count;
+            int instrCount = module.Instructions.Count;
+
+            long totalSize = 32L
+                + (long)symCount * 4L
+                + (long)constCount * 9L
+                + (long)funcCount * 24L
+                + (long)instrCount * 8L;
+
+            if (totalSize > MaxFileBytes)
+            {
+                throw new InvalidOperationException("Serialized .erab module exceeds MaxFileBytes (16 MiB).");
+            }
+
+            for (int i = 0; i < constCount; i++)
+            {
+                ConstTag tag = module.Constants[i].Tag;
+                if (tag != ConstTag.Number && tag != ConstTag.Utf8String)
+                {
+                    throw new ArgumentException(
+                        string.Format(CultureInfo.InvariantCulture, "Invalid constant tag {0} at index {1}.", (byte)tag, i),
+                        "module");
+                }
+            }
+
+            long paramMetaSize = 0L;
+            long typeMetaSize = 0L;
+            long sigMetaSize = 0L;
+            bool includeV11Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V11MinorVersion);
+            bool includeV12Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V12MinorVersion);
+            for (int i = 0; i < funcCount; i++)
+            {
+                FunctionEntry fn = module.Functions[i];
+                if (fn == null)
+                {
+                    throw new ArgumentException("Module contains a null FunctionEntry.", "module");
+                }
+                if (includeV11Meta)
+                {
+                    if (fn.ParamKinds != null && fn.ParamKinds.Length != fn.Arity)
+                    {
+                        throw new ArgumentException("FunctionEntry.ParamKinds length must match Arity.", "module");
+                    }
+                    paramMetaSize += fn.Arity;
+                }
+            }
+
+            if (includeV11Meta)
+            {
+                if (module.Types.Count > ushort.MaxValue + 1)
+                {
+                    throw new ArgumentException("Module Types table exceeds maximum supported count.", "module");
+                }
+                typeMetaSize += 4L;
+                for (int i = 0; i < module.Types.Count; i++)
+                {
+                    ErabTypeDesc td = module.Types[i];
+                    if (td == null || td.Fields == null)
+                    {
+                        throw new ArgumentException("Module contains a null ErabTypeDesc or null Fields list.", "module");
+                    }
+                    if (td.Fields.Count > ushort.MaxValue)
+                    {
+                        throw new ArgumentException("ErabTypeDesc.Fields exceeds ushort.MaxValue.", "module");
+                    }
+                    for (int k = 0; k < td.Fields.Count; k++)
+                    {
+                        if (td.Fields[k] == null)
+                        {
+                            throw new ArgumentException("ErabTypeDesc contains a null ErabFieldDesc.", "module");
+                        }
+                    }
+                    typeMetaSize += 6L + (long)td.Fields.Count * 5L;
+                }
+            }
+
+            if (includeV12Meta)
+            {
+                if (module.Signatures.Count > 256)
+                {
+                    throw new ArgumentException("Module Signatures table exceeds maximum count (256).", "module");
+                }
+                sigMetaSize += 4L;
+                for (int i = 0; i < module.Signatures.Count; i++)
+                {
+                    ErabFuncSig sig = module.Signatures[i];
+                    if (sig == null || sig.ParamKinds == null)
+                    {
+                        throw new ArgumentException("Module contains a null ErabFuncSig or null ParamKinds.", "module");
+                    }
+                    if (sig.ParamKinds.Length > 254)
+                    {
+                        throw new ArgumentException("ErabFuncSig.ParamKinds exceeds 254 parameters.", "module");
+                    }
+                    sigMetaSize += 2L + (long)sig.ParamKinds.Length;
+                }
+            }
+
+            totalSize += paramMetaSize + typeMetaSize + sigMetaSize;
+            if (totalSize > MaxFileBytes)
+            {
+                throw new InvalidOperationException("Serialized .erab module exceeds MaxFileBytes (16 MiB).");
+            }
+
+            int[] symByteLengths = new int[symCount];
+            for (int i = 0; i < symCount; i++)
+            {
+                string sym = module.Symbols[i];
+                if (sym == null)
+                {
+                    throw new ArgumentException("Module contains a null symbol.", "module");
+                }
+
+                int byteLen;
+                try
+                {
+                    byteLen = StrictUtf8.GetByteCount(sym);
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new ArgumentException("Module symbol contains an invalid UTF-16 surrogate sequence.", "module", ex);
+                }
+
+                symByteLengths[i] = byteLen;
+                totalSize += byteLen;
+                if (totalSize > MaxFileBytes)
+                {
+                    throw new InvalidOperationException("Serialized .erab module exceeds MaxFileBytes (16 MiB).");
+                }
+            }
+
+            byte[] buffer = new byte[(int)totalSize];
+            int offset = 0;
+
+            // Header (32 bytes)
+            buffer[offset++] = module.Magic[0];
+            buffer[offset++] = module.Magic[1];
+            buffer[offset++] = module.Magic[2];
+            buffer[offset++] = module.Magic[3];
+            WriteUInt16LE(buffer, ref offset, module.MajorVersion);
+            WriteUInt16LE(buffer, ref offset, module.MinorVersion);
+            WriteUInt32LE(buffer, ref offset, module.Flags);
+            WriteInt32LE(buffer, ref offset, module.EntryFuncIndex);
+            WriteUInt32LE(buffer, ref offset, (uint)symCount);
+            WriteUInt32LE(buffer, ref offset, (uint)constCount);
+            WriteUInt32LE(buffer, ref offset, (uint)funcCount);
+            WriteUInt32LE(buffer, ref offset, (uint)instrCount);
+
+            // String/Symbol Table
+            for (int i = 0; i < symCount; i++)
+            {
+                int byteLen = symByteLengths[i];
+                WriteUInt32LE(buffer, ref offset, (uint)byteLen);
+                if (byteLen > 0)
+                {
+                    string sym = module.Symbols[i];
+                    try
+                    {
+                        int written = StrictUtf8.GetBytes(sym, 0, sym.Length, buffer, offset);
+                        if (written != byteLen)
+                        {
+                            throw new InvalidOperationException("Module symbols were modified during serialization.");
+                        }
+                        offset += written;
+                    }
+                    catch (EncoderFallbackException ex)
+                    {
+                        throw new ArgumentException("Module symbol contains an invalid UTF-16 surrogate sequence.", "module", ex);
+                    }
+                }
+            }
+
+            // Constant Pool (9 bytes each)
+            for (int i = 0; i < constCount; i++)
+            {
+                ConstantEntry c = module.Constants[i];
+                buffer[offset++] = (byte)c.Tag;
+                if (c.Tag == ConstTag.Number)
+                {
+                    WriteDoubleLE(buffer, ref offset, c.NumberValue);
+                }
+                else if (c.Tag == ConstTag.Utf8String)
+                {
+                    WriteUInt32LE(buffer, ref offset, c.StringSymIdx);
+                    WriteUInt32LE(buffer, ref offset, 0u);
+                }
+                else
+                {
+                    throw new ArgumentException(
+                        string.Format(CultureInfo.InvariantCulture, "Invalid constant tag {0} at index {1}.", (byte)c.Tag, i),
+                        "module");
+                }
+            }
+
+            // Function Table (24 bytes each)
+            for (int i = 0; i < funcCount; i++)
+            {
+                FunctionEntry f = module.Functions[i];
+                if (f == null)
+                {
+                    throw new ArgumentException("Module contains a null FunctionEntry.", "module");
+                }
+                WriteUInt32LE(buffer, ref offset, f.NameSymIdx);
+                WriteUInt16LE(buffer, ref offset, f.Arity);
+                buffer[offset++] = (byte)f.ReturnKind;
+                buffer[offset++] = f.Reserved;
+                WriteUInt16LE(buffer, ref offset, f.RegisterCount);
+                WriteUInt16LE(buffer, ref offset, f.Reserved2);
+                WriteUInt32LE(buffer, ref offset, f.CodeOffset);
+                WriteUInt32LE(buffer, ref offset, f.CodeLength);
+                WriteUInt32LE(buffer, ref offset, f.Reserved3);
+            }
+
+            // Instruction Stream (8 bytes each)
+            for (int i = 0; i < instrCount; i++)
+            {
+                Instruction ins = module.Instructions[i];
+                buffer[offset++] = (byte)ins.Op;
+                buffer[offset++] = ins.Aux;
+                WriteUInt16LE(buffer, ref offset, ins.A);
+                WriteUInt16LE(buffer, ref offset, ins.B);
+                WriteUInt16LE(buffer, ref offset, ins.C);
+            }
+
+            // Optional v1.1 parameter kind metadata and type descriptors
+            if (includeV11Meta)
+            {
+                for (int i = 0; i < funcCount; i++)
+                {
+                    FunctionEntry f = module.Functions[i];
+                    for (int p = 0; p < f.Arity; p++)
+                    {
+                        ErabValueKind kind = (f.ParamKinds != null) ? f.ParamKinds[p] : ErabValueKind.Number;
+                        buffer[offset++] = (byte)kind;
+                    }
+                }
+
+                WriteUInt32LE(buffer, ref offset, (uint)module.Types.Count);
+                for (int i = 0; i < module.Types.Count; i++)
+                {
+                    ErabTypeDesc td = module.Types[i];
+                    WriteUInt32LE(buffer, ref offset, td.NameSymIdx);
+                    WriteUInt16LE(buffer, ref offset, (ushort)td.Fields.Count);
+                    for (int k = 0; k < td.Fields.Count; k++)
+                    {
+                        ErabFieldDesc fd = td.Fields[k];
+                        WriteUInt32LE(buffer, ref offset, fd.NameSymIdx);
+                        buffer[offset++] = (byte)fd.Kind;
+                    }
+                }
+
+                if (includeV12Meta)
+                {
+                    WriteUInt32LE(buffer, ref offset, (uint)module.Signatures.Count);
+                    for (int i = 0; i < module.Signatures.Count; i++)
+                    {
+                        ErabFuncSig sig = module.Signatures[i];
+                        buffer[offset++] = (byte)sig.ReturnKind;
+                        buffer[offset++] = (byte)sig.ParamKinds.Length;
+                        for (int p = 0; p < sig.ParamKinds.Length; p++)
+                        {
+                            buffer[offset++] = (byte)sig.ParamKinds[p];
+                        }
+                    }
+                }
+            }
+
+            return buffer;
+        }
+
+        private static void WriteUInt16LE(byte[] buf, ref int offset, ushort value)
+        {
+            buf[offset++] = (byte)(value & 0xFF);
+            buf[offset++] = (byte)((value >> 8) & 0xFF);
+        }
+
+        private static void WriteUInt32LE(byte[] buf, ref int offset, uint value)
+        {
+            buf[offset++] = (byte)(value & 0xFF);
+            buf[offset++] = (byte)((value >> 8) & 0xFF);
+            buf[offset++] = (byte)((value >> 16) & 0xFF);
+            buf[offset++] = (byte)((value >> 24) & 0xFF);
+        }
+
+        private static void WriteInt32LE(byte[] buf, ref int offset, int value)
+        {
+            WriteUInt32LE(buf, ref offset, unchecked((uint)value));
+        }
+
+        private static void WriteDoubleLE(byte[] buf, ref int offset, double value)
+        {
+            ulong bits = unchecked((ulong)BitConverter.DoubleToInt64Bits(value));
+            buf[offset++] = (byte)(bits & 0xFF);
+            buf[offset++] = (byte)((bits >> 8) & 0xFF);
+            buf[offset++] = (byte)((bits >> 16) & 0xFF);
+            buf[offset++] = (byte)((bits >> 24) & 0xFF);
+            buf[offset++] = (byte)((bits >> 32) & 0xFF);
+            buf[offset++] = (byte)((bits >> 40) & 0xFF);
+            buf[offset++] = (byte)((bits >> 48) & 0xFF);
+            buf[offset++] = (byte)((bits >> 56) & 0xFF);
+        }
+    }
+}

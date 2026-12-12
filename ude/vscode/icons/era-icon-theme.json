@@ -1,0 +1,10 @@
+{
+  "iconDefinitions": {
+    "_era_file": {
+      "iconPath": "./era-logo-32.png"
+    }
+  },
+  "fileExtensions": {
+    "era": "_era_file"
+  }
+}

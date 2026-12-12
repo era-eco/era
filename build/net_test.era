@@ -1,0 +1,9 @@
+function main {
+    print "BEFORE_LISTEN";
+    s = _net_listen(18081);
+    print "AFTER_LISTEN";
+    print s;
+    if s >= 0 {
+        _net_close(s);
+    }
+}

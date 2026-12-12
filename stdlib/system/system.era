@@ -1,0 +1,29 @@
+type System {
+    static function exit using number status returns void {
+        _sys_exit(status);
+    }
+
+    static function currentTimeMillis returns number {
+        return _sys_clock_millis();
+    }
+
+    static function nanoTime returns number {
+        return _sys_clock_nanos();
+    }
+
+    static function getenv using string name returns string {
+        return _sys_getenv(name);
+    }
+
+    static function argCount returns number {
+        return _sys_arg_count();
+    }
+
+    static function arg using number index returns string {
+        return _sys_arg_get(index);
+    }
+
+    static function lineSeparator returns string {
+        return "\n";
+    }
+}

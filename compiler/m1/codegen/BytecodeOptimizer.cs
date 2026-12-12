@@ -1,0 +1,657 @@
+using System;
+using System.Collections.Generic;
+using Era.M1.Bytecode;
+using Era.M1.Compiler.Parser;
+using Era.M1.Compiler.Sema;
+
+namespace Era.M1.Compiler.Codegen
+{
+    /// <summary>
+    /// Performs local constant folding, algebraic/short-circuit simplification,
+    /// dead-branch pruning on resolved ASTs, and jump-threading/peephole passes on .erab bytecode.
+    /// </summary>
+    public static class BytecodeOptimizer
+    {
+        public static ResolvedProgram Optimize(ResolvedProgram program)
+        {
+            if (program == null)
+            {
+                throw new ArgumentNullException("program");
+            }
+
+            var optFunctions = new List<ResolvedFunction>(program.Functions.Count);
+            for (int i = 0; i < program.Functions.Count; i++)
+            {
+                ResolvedFunction fn = program.Functions[i];
+                if (fn == null)
+                {
+                    optFunctions.Add(null);
+                    continue;
+                }
+
+                bool dummyTerm;
+                List<ResolvedStmt> optBody = OptimizeBlock(fn.Body, out dummyTerm);
+                optFunctions.Add(new ResolvedFunction(
+                    fn.Index,
+                    fn.Name,
+                    fn.Arity,
+                    fn.ParamTypes,
+                    fn.ReturnType,
+                    fn.LocalCount,
+                    fn.LocalNames,
+                    optBody,
+                    fn.IsSynthesizedEntry,
+                    fn.Span));
+            }
+
+            return new ResolvedProgram(program.Types, optFunctions, program.EntryFuncIndex);
+        }
+
+        public static void OptimizeModule(ErabModule module)
+        {
+            if (module == null)
+            {
+                throw new ArgumentNullException("module");
+            }
+
+            if (module.Functions.Count == 0 || module.Instructions.Count == 0)
+            {
+                return;
+            }
+
+            var rebuilt = new List<Instruction>(module.Instructions.Count);
+            for (int f = 0; f < module.Functions.Count; f++)
+            {
+                FunctionEntry fn = module.Functions[f];
+                int offset = (int)fn.CodeOffset;
+                int len = (int)fn.CodeLength;
+                if (len <= 0 || offset < 0 || offset + len > module.Instructions.Count)
+                {
+                    fn.CodeOffset = (uint)rebuilt.Count;
+                    for (int k = 0; k < len && offset + k < module.Instructions.Count; k++)
+                    {
+                        rebuilt.Add(module.Instructions[offset + k]);
+                    }
+                    continue;
+                }
+
+                var slice = new Instruction[len];
+                for (int i = 0; i < len; i++)
+                {
+                    slice[i] = module.Instructions[offset + i];
+                }
+
+                List<Instruction> compacted = OptimizeFunctionSlice(slice);
+                fn.CodeOffset = (uint)rebuilt.Count;
+                fn.CodeLength = (uint)compacted.Count;
+                rebuilt.AddRange(compacted);
+            }
+
+            module.Instructions.Clear();
+            module.Instructions.AddRange(rebuilt);
+        }
+
+        private static List<Instruction> OptimizeFunctionSlice(Instruction[] slice)
+        {
+            int n = slice.Length;
+            if (n == 0)
+            {
+                return new List<Instruction>();
+            }
+
+            // 1. Thread JMP -> JMP and JMP_IF_FALSE -> JMP chains (bounded against infinite loops).
+            for (int i = 0; i < n; i++)
+            {
+                Instruction ins = slice[i];
+                if (ins.Op != Opcode.JMP && ins.Op != Opcode.JMP_IF_FALSE)
+                {
+                    continue;
+                }
+
+                uint tgt = DecodeJumpTarget(ins);
+                int steps = 0;
+                while (tgt < (uint)n && slice[tgt].Op == Opcode.JMP && steps < n)
+                {
+                    uint nextTgt = DecodeJumpTarget(slice[tgt]);
+                    if (nextTgt == tgt)
+                    {
+                        break;
+                    }
+                    tgt = nextTgt;
+                    steps++;
+                }
+                slice[i] = EncodeJump(ins.Op, ins.A, tgt);
+            }
+
+            // 2. Mark redundant instructions for removal while preserving final terminator.
+            bool[] keep = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                keep[i] = true;
+            }
+
+            for (int i = 0; i < n - 1; i++)
+            {
+                Instruction ins = slice[i];
+                if (ins.Op == Opcode.NOP || (ins.Op == Opcode.MOVE && ins.A == ins.B))
+                {
+                    keep[i] = false;
+                }
+            }
+
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                for (int i = 0; i < n - 1; i++)
+                {
+                    if (!keep[i] || slice[i].Op != Opcode.JMP)
+                    {
+                        continue;
+                    }
+
+                    uint tgt = DecodeJumpTarget(slice[i]);
+                    if (tgt <= (uint)i || tgt >= (uint)n)
+                    {
+                        continue;
+                    }
+
+                    int nextKept = FindNextKept(keep, i + 1);
+                    int targetKept = FindNextKept(keep, (int)tgt);
+                    if (nextKept >= 0 && targetKept == nextKept)
+                    {
+                        keep[i] = false;
+                        changed = true;
+                    }
+                }
+            }
+
+            // 3. Build old->new local IP remap pointing deleted slots at the next kept instruction.
+            int[] newIndexOfKept = new int[n];
+            int outCount = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (keep[i])
+                {
+                    newIndexOfKept[i] = outCount;
+                    outCount++;
+                }
+            }
+
+            int[] oldToNew = new int[n];
+            int nextValidNew = outCount - 1;
+            for (int i = n - 1; i >= 0; i--)
+            {
+                if (keep[i])
+                {
+                    nextValidNew = newIndexOfKept[i];
+                }
+                oldToNew[i] = nextValidNew;
+            }
+
+            var result = new List<Instruction>(outCount);
+            for (int i = 0; i < n; i++)
+            {
+                if (!keep[i])
+                {
+                    continue;
+                }
+
+                Instruction ins = slice[i];
+                if (ins.Op == Opcode.JMP || ins.Op == Opcode.JMP_IF_FALSE)
+                {
+                    uint oldTgt = DecodeJumpTarget(ins);
+                    uint newTgt = oldTgt < (uint)n ? (uint)oldToNew[(int)oldTgt] : oldTgt;
+                    result.Add(EncodeJump(ins.Op, ins.A, newTgt));
+                }
+                else
+                {
+                    result.Add(ins);
+                }
+            }
+
+            return result;
+        }
+
+        private static int FindNextKept(bool[] keep, int start)
+        {
+            for (int i = start; i < keep.Length; i++)
+            {
+                if (keep[i]) return i;
+            }
+            return -1;
+        }
+
+        private static uint DecodeJumpTarget(Instruction ins)
+        {
+            return (uint)ins.B | ((uint)ins.C << 16);
+        }
+
+        private static Instruction EncodeJump(Opcode op, ushort a, uint target)
+        {
+            ushort low = (ushort)(target & 0xFFFFu);
+            ushort high = (ushort)((target >> 16) & 0xFFFFu);
+            return new Instruction(op, 0, a, low, high);
+        }
+
+        private static List<ResolvedStmt> OptimizeBlock(List<ResolvedStmt> stmts, out bool guaranteesTermination)
+        {
+            guaranteesTermination = false;
+            if (stmts == null || stmts.Count == 0)
+            {
+                return new List<ResolvedStmt>();
+            }
+
+            var result = new List<ResolvedStmt>(stmts.Count);
+            for (int i = 0; i < stmts.Count; i++)
+            {
+                bool stmtTerminates;
+                AppendOptimizedStmt(stmts[i], result, out stmtTerminates);
+                if (stmtTerminates)
+                {
+                    guaranteesTermination = true;
+                    break;
+                }
+            }
+            return result;
+        }
+
+        private static void AppendOptimizedStmt(ResolvedStmt stmt, List<ResolvedStmt> dest, out bool guaranteesTermination)
+        {
+            guaranteesTermination = false;
+            if (stmt == null)
+            {
+                return;
+            }
+
+            if (stmt is ResolvedReturnStmt)
+            {
+                var r = (ResolvedReturnStmt)stmt;
+                dest.Add(new ResolvedReturnStmt(OptimizeExpr(r.Value), r.Span));
+                guaranteesTermination = true;
+                return;
+            }
+
+            if (stmt is ResolvedBreakStmt || stmt is ResolvedContinueStmt)
+            {
+                dest.Add(stmt);
+                guaranteesTermination = true;
+                return;
+            }
+
+            if (stmt is ResolvedPrintStmt)
+            {
+                var p = (ResolvedPrintStmt)stmt;
+                dest.Add(new ResolvedPrintStmt(OptimizeExpr(p.Expr), p.Span));
+                return;
+            }
+
+            if (stmt is ResolvedAssignStmt)
+            {
+                var a = (ResolvedAssignStmt)stmt;
+                dest.Add(new ResolvedAssignStmt(a.TargetSlot, a.Name, OptimizeExpr(a.Value), a.Span));
+                return;
+            }
+
+            if (stmt is ResolvedExprStmt)
+            {
+                var e = (ResolvedExprStmt)stmt;
+                dest.Add(new ResolvedExprStmt(OptimizeExpr(e.Expr), e.Span));
+                return;
+            }
+
+            if (stmt is ResolvedSetFieldStmt)
+            {
+                var sf = (ResolvedSetFieldStmt)stmt;
+                dest.Add(new ResolvedSetFieldStmt(
+                    OptimizeExpr(sf.TargetObject),
+                    sf.FieldIndex,
+                    sf.FieldName,
+                    sf.FieldType,
+                    OptimizeExpr(sf.Value),
+                    sf.Span));
+                return;
+            }
+
+            if (stmt is ResolvedIfStmt)
+            {
+                var ifs = (ResolvedIfStmt)stmt;
+                ResolvedExpr cond = OptimizeExpr(ifs.Condition);
+                bool thenTerm;
+                List<ResolvedStmt> thenBody = OptimizeBlock(ifs.ThenBody, out thenTerm);
+                bool elseTerm = false;
+                List<ResolvedStmt> elseBody = null;
+                if (ifs.ElseBody != null)
+                {
+                    elseBody = OptimizeBlock(ifs.ElseBody, out elseTerm);
+                }
+
+                var constCond = cond as ResolvedBoolExpr;
+                if (constCond != null)
+                {
+                    if (constCond.Value)
+                    {
+                        dest.AddRange(thenBody);
+                        guaranteesTermination = thenTerm;
+                    }
+                    else if (elseBody != null)
+                    {
+                        dest.AddRange(elseBody);
+                        guaranteesTermination = elseTerm;
+                    }
+                    return;
+                }
+
+                bool hasElse = elseBody != null && elseBody.Count > 0;
+                dest.Add(new ResolvedIfStmt(
+                    cond,
+                    thenBody,
+                    hasElse ? elseBody : null,
+                    thenTerm,
+                    hasElse && elseTerm,
+                    ifs.Span));
+                guaranteesTermination = thenTerm && hasElse && elseTerm;
+                return;
+            }
+
+            if (stmt is ResolvedLoopStmt)
+            {
+                var ls = (ResolvedLoopStmt)stmt;
+                ResolvedStmt optInit = null;
+                if (ls.Init != null)
+                {
+                    var initList = new List<ResolvedStmt>(1);
+                    bool initTerm;
+                    AppendOptimizedStmt(ls.Init, initList, out initTerm);
+                    if (initList.Count == 1)
+                    {
+                        optInit = initList[0];
+                    }
+                }
+
+                ResolvedExpr optCond = OptimizeExpr(ls.Condition);
+                ResolvedStmt optUpd = null;
+                if (ls.Update != null)
+                {
+                    var updList = new List<ResolvedStmt>(1);
+                    bool updTerm;
+                    AppendOptimizedStmt(ls.Update, updList, out updTerm);
+                    if (updList.Count == 1)
+                    {
+                        optUpd = updList[0];
+                    }
+                }
+
+                bool dummyBodyTerm;
+                List<ResolvedStmt> optBody = OptimizeBlock(ls.Body, out dummyBodyTerm);
+
+                var constCond = optCond as ResolvedBoolExpr;
+                if (constCond != null && !constCond.Value)
+                {
+                    if (optInit != null)
+                    {
+                        dest.Add(optInit);
+                    }
+                    return;
+                }
+
+                dest.Add(new ResolvedLoopStmt(optInit, optCond, optUpd, optBody, ls.Span));
+                return;
+            }
+
+            dest.Add(stmt);
+        }
+
+        private static ResolvedExpr OptimizeExpr(ResolvedExpr expr)
+        {
+            if (expr == null)
+            {
+                return null;
+            }
+
+            if (expr is ResolvedUnaryExpr)
+            {
+                var u = (ResolvedUnaryExpr)expr;
+                ResolvedExpr operand = OptimizeExpr(u.Operand);
+                if (u.Op == UnaryOp.Plus && operand is ResolvedNumberExpr)
+                {
+                    return new ResolvedNumberExpr(((ResolvedNumberExpr)operand).Value, u.Span);
+                }
+                if (u.Op == UnaryOp.Minus && operand is ResolvedNumberExpr)
+                {
+                    double neg = -((ResolvedNumberExpr)operand).Value;
+                    if (!double.IsNaN(neg) && !double.IsInfinity(neg))
+                    {
+                        return new ResolvedNumberExpr(neg, u.Span);
+                    }
+                }
+                if (u.Op == UnaryOp.Not)
+                {
+                    if (operand is ResolvedBoolExpr)
+                    {
+                        return new ResolvedBoolExpr(!((ResolvedBoolExpr)operand).Value, u.Span);
+                    }
+                    if (operand is ResolvedUnaryExpr && ((ResolvedUnaryExpr)operand).Op == UnaryOp.Not)
+                    {
+                        return ((ResolvedUnaryExpr)operand).Operand;
+                    }
+                }
+                return new ResolvedUnaryExpr(u.Op, operand, u.Type, u.Span);
+            }
+
+            if (expr is ResolvedBinaryExpr)
+            {
+                var b = (ResolvedBinaryExpr)expr;
+                ResolvedExpr left = OptimizeExpr(b.Left);
+                ResolvedExpr right = OptimizeExpr(b.Right);
+
+                // Constant folding: number op number
+                var lNum = left as ResolvedNumberExpr;
+                var rNum = right as ResolvedNumberExpr;
+                if (lNum != null && rNum != null)
+                {
+                    ResolvedExpr foldedNum = FoldNumberBinary(b.Op, lNum.Value, rNum.Value, b.Span);
+                    if (foldedNum != null) return foldedNum;
+                }
+
+                // Constant folding: boolean op boolean
+                var lBool = left as ResolvedBoolExpr;
+                var rBool = right as ResolvedBoolExpr;
+                if (lBool != null && rBool != null)
+                {
+                    switch (b.Op)
+                    {
+                        case BinaryOp.Eq: return new ResolvedBoolExpr(lBool.Value == rBool.Value, b.Span);
+                        case BinaryOp.Ne: return new ResolvedBoolExpr(lBool.Value != rBool.Value, b.Span);
+                        case BinaryOp.And: return new ResolvedBoolExpr(lBool.Value && rBool.Value, b.Span);
+                        case BinaryOp.Or: return new ResolvedBoolExpr(lBool.Value || rBool.Value, b.Span);
+                    }
+                }
+
+                // Constant folding: string op string
+                var lStr = left as ResolvedStringExpr;
+                var rStr = right as ResolvedStringExpr;
+                if (lStr != null && rStr != null)
+                {
+                    switch (b.Op)
+                    {
+                        case BinaryOp.Add: return new ResolvedStringExpr(lStr.Value + rStr.Value, b.Span);
+                        case BinaryOp.Eq: return new ResolvedBoolExpr(string.Equals(lStr.Value, rStr.Value, StringComparison.Ordinal), b.Span);
+                        case BinaryOp.Ne: return new ResolvedBoolExpr(!string.Equals(lStr.Value, rStr.Value, StringComparison.Ordinal), b.Span);
+                    }
+                }
+
+                // Short-circuit reductions (semantics-preserving for arbitrary RHS)
+                if (lBool != null)
+                {
+                    if (b.Op == BinaryOp.And)
+                    {
+                        return lBool.Value ? right : (ResolvedExpr)new ResolvedBoolExpr(false, b.Span);
+                    }
+                    if (b.Op == BinaryOp.Or)
+                    {
+                        return lBool.Value ? (ResolvedExpr)new ResolvedBoolExpr(true, b.Span) : right;
+                    }
+                }
+                if (rBool != null && IsSimplePure(left))
+                {
+                    if (b.Op == BinaryOp.And && !rBool.Value) return new ResolvedBoolExpr(false, b.Span);
+                    if (b.Op == BinaryOp.Or && rBool.Value) return new ResolvedBoolExpr(true, b.Span);
+                }
+
+                // Algebraic numeric identities (side-effect safe)
+                if (b.Type == EraType.Number)
+                {
+                    if (rNum != null)
+                    {
+                        if ((b.Op == BinaryOp.Add || b.Op == BinaryOp.Sub) && rNum.Value == 0.0) return left;
+                        if ((b.Op == BinaryOp.Mul || b.Op == BinaryOp.Div) && rNum.Value == 1.0) return left;
+                        if (b.Op == BinaryOp.Mul && rNum.Value == 0.0 && IsSimplePure(left)) return new ResolvedNumberExpr(0.0, b.Span);
+                    }
+                    if (lNum != null)
+                    {
+                        if (b.Op == BinaryOp.Add && lNum.Value == 0.0) return right;
+                        if (b.Op == BinaryOp.Mul && lNum.Value == 1.0) return right;
+                        if (b.Op == BinaryOp.Mul && lNum.Value == 0.0 && IsSimplePure(right)) return new ResolvedNumberExpr(0.0, b.Span);
+                    }
+                }
+
+                return new ResolvedBinaryExpr(b.Op, left, right, b.Type, b.Span);
+            }
+
+            if (expr is ResolvedCallExpr)
+            {
+                var c = (ResolvedCallExpr)expr;
+                return new ResolvedCallExpr(c.FunctionIndex, c.Callee, OptimizeExprList(c.Arguments), c.Type, c.Span);
+            }
+
+            if (expr is ResolvedSyscallExpr)
+            {
+                var sc = (ResolvedSyscallExpr)expr;
+                return new ResolvedSyscallExpr(sc.SyscallId, sc.SyscallName, OptimizeExprList(sc.Arguments), sc.Type, sc.Span);
+            }
+
+            if (expr is ResolvedLambdaExpr)
+            {
+                var l = (ResolvedLambdaExpr)expr;
+                return new ResolvedLambdaExpr(l.FunctionIndex, OptimizeExprList(l.Captures), l.Type, l.Span);
+            }
+
+            if (expr is ResolvedInvokeExpr)
+            {
+                var inv = (ResolvedInvokeExpr)expr;
+                return new ResolvedInvokeExpr(OptimizeExpr(inv.Target), OptimizeExprList(inv.Arguments), inv.Type, inv.Span);
+            }
+
+            if (expr is ResolvedNewObjectExpr)
+            {
+                var no = (ResolvedNewObjectExpr)expr;
+                return new ResolvedNewObjectExpr(no.TypeId, no.TypeName, no.CtorFuncIndex, OptimizeExprList(no.Arguments), no.Type, no.Span);
+            }
+
+            if (expr is ResolvedGetFieldExpr)
+            {
+                var gf = (ResolvedGetFieldExpr)expr;
+                return new ResolvedGetFieldExpr(OptimizeExpr(gf.TargetObject), gf.FieldIndex, gf.FieldName, gf.Type, gf.Span);
+            }
+
+            if (expr is ResolvedStringLenExpr)
+            {
+                var sl = (ResolvedStringLenExpr)expr;
+                return new ResolvedStringLenExpr(OptimizeExpr(sl.Target), sl.Span);
+            }
+
+            if (expr is ResolvedStringByteAtExpr)
+            {
+                var sb = (ResolvedStringByteAtExpr)expr;
+                return new ResolvedStringByteAtExpr(OptimizeExpr(sb.Target), OptimizeExpr(sb.Index), sb.Span);
+            }
+
+            if (expr is ResolvedStringSliceExpr)
+            {
+                var ss = (ResolvedStringSliceExpr)expr;
+                return new ResolvedStringSliceExpr(OptimizeExpr(ss.Target), OptimizeExpr(ss.Start), OptimizeExpr(ss.Length), ss.Span);
+            }
+
+            if (expr is ResolvedListLenExpr)
+            {
+                var ll = (ResolvedListLenExpr)expr;
+                return new ResolvedListLenExpr(OptimizeExpr(ll.Target), ll.Span);
+            }
+
+            if (expr is ResolvedListAddExpr)
+            {
+                var la = (ResolvedListAddExpr)expr;
+                return new ResolvedListAddExpr(OptimizeExpr(la.Target), OptimizeExpr(la.Item), la.ElementType, la.Span);
+            }
+
+            if (expr is ResolvedListGetExpr)
+            {
+                var lg = (ResolvedListGetExpr)expr;
+                return new ResolvedListGetExpr(OptimizeExpr(lg.Target), OptimizeExpr(lg.Index), lg.Type, lg.Span);
+            }
+
+            if (expr is ResolvedListSetExpr)
+            {
+                var ls = (ResolvedListSetExpr)expr;
+                return new ResolvedListSetExpr(OptimizeExpr(ls.Target), OptimizeExpr(ls.Index), OptimizeExpr(ls.Value), ls.ElementType, ls.Span);
+            }
+
+            return expr;
+        }
+
+        private static List<ResolvedExpr> OptimizeExprList(List<ResolvedExpr> args)
+        {
+            if (args == null) return new List<ResolvedExpr>();
+            var res = new List<ResolvedExpr>(args.Count);
+            for (int i = 0; i < args.Count; i++)
+            {
+                res.Add(OptimizeExpr(args[i]));
+            }
+            return res;
+        }
+
+        private static bool IsSimplePure(ResolvedExpr expr)
+        {
+            return expr is ResolvedNumberExpr
+                || expr is ResolvedBoolExpr
+                || expr is ResolvedStringExpr
+                || expr is ResolvedNullExpr
+                || expr is ResolvedVarExpr
+                || expr is ResolvedCaptureExpr;
+        }
+
+        private static ResolvedExpr FoldNumberBinary(BinaryOp op, double l, double r, Lexer.SourceSpan span)
+        {
+            double val;
+            switch (op)
+            {
+                case BinaryOp.Add: val = l + r; break;
+                case BinaryOp.Sub: val = l - r; break;
+                case BinaryOp.Mul: val = l * r; break;
+                case BinaryOp.Div:
+                    if (r == 0.0) return null;
+                    val = l / r;
+                    break;
+                case BinaryOp.Mod:
+                    if (r == 0.0) return null;
+                    val = l % r;
+                    break;
+                case BinaryOp.Eq: return new ResolvedBoolExpr(l == r, span);
+                case BinaryOp.Ne: return new ResolvedBoolExpr(l != r, span);
+                case BinaryOp.Lt: return new ResolvedBoolExpr(l < r, span);
+                case BinaryOp.Le: return new ResolvedBoolExpr(l <= r, span);
+                case BinaryOp.Gt: return new ResolvedBoolExpr(l > r, span);
+                case BinaryOp.Ge: return new ResolvedBoolExpr(l >= r, span);
+                default:
+                    return null;
+            }
+
+            if (double.IsNaN(val) || double.IsInfinity(val))
+            {
+                return null;
+            }
+            return new ResolvedNumberExpr(val, span);
+        }
+    }
+}

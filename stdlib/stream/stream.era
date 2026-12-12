@@ -1,0 +1,122 @@
+use Collections
+
+type Stream<T> {
+    List<T> items;
+
+    Stream using List<T> source {
+        set items = source;
+    }
+
+    static function of<E> using List<E> source returns Stream<E> {
+        return new Stream<E>(source);
+    }
+
+    static function empty<E> returns Stream<E> {
+        return new Stream<E>(new List<E>());
+    }
+
+    static function range using number start and number endExclusive returns Stream<number> {
+        List<number> xs = new List<number>();
+        loop number i = start; i < endExclusive; i++ {
+            xs.add(i);
+        }
+        return new Stream<number>(xs);
+    }
+
+    function filter using (T) -> boolean predicate returns Stream<T> {
+        List<T> out = new List<T>();
+        loop number i = 0; i < items.length; i++ {
+            T v = items.get(i);
+            if predicate(v) {
+                out.add(v);
+            }
+        }
+        return new Stream<T>(out);
+    }
+
+    function map<R> using (T) -> R mapper returns Stream<R> {
+        List<R> out = new List<R>();
+        loop number i = 0; i < items.length; i++ {
+            out.add(mapper(items.get(i)));
+        }
+        return new Stream<R>(out);
+    }
+
+    function flatMap<R> using (T) -> Stream<R> mapper returns Stream<R> {
+        List<R> out = new List<R>();
+        loop number i = 0; i < items.length; i++ {
+            List<R> sub = mapper(items.get(i)).toList();
+            loop number j = 0; j < sub.length; j++ {
+                out.add(sub.get(j));
+            }
+        }
+        return new Stream<R>(out);
+    }
+
+    function take using number limit returns Stream<T> {
+        List<T> out = new List<T>();
+        loop number i = 0; i < items.length && i < limit; i++ {
+            out.add(items.get(i));
+        }
+        return new Stream<T>(out);
+    }
+
+    function skip using number countToSkip returns Stream<T> {
+        List<T> out = new List<T>();
+        number start = countToSkip;
+        if start < 0 {
+            start = 0;
+        }
+        loop number i = start; i < items.length; i++ {
+            out.add(items.get(i));
+        }
+        return new Stream<T>(out);
+    }
+
+    function forEach using (T) -> void action returns void {
+        loop number i = 0; i < items.length; i++ {
+            action(items.get(i));
+        }
+    }
+
+    function reduce<R> using R identity and (R, T) -> R accumulator returns R {
+        R acc = identity;
+        loop number i = 0; i < items.length; i++ {
+            acc = accumulator(acc, items.get(i));
+        }
+        return acc;
+    }
+
+    function count returns number {
+        return items.length;
+    }
+
+    function anyMatch using (T) -> boolean predicate returns boolean {
+        loop number i = 0; i < items.length; i++ {
+            if predicate(items.get(i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function allMatch using (T) -> boolean predicate returns boolean {
+        loop number i = 0; i < items.length; i++ {
+            if !predicate(items.get(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function findFirst returns Optional<T> {
+        if items.length == 0 {
+            return Optional.empty<T>();
+        }
+        return Optional.of(items.get(0));
+    }
+
+    function toList returns List<T> {
+        return Collections.copy(items);
+    }
+}

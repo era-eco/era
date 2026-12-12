@@ -1,0 +1,252 @@
+type EraBackendFramework {
+    function start {
+        portText = System.env("ERA_PORT");
+        port = 8080;
+        if portText.length > 0 {
+            port = portText.toInt();
+        }
+        EraBackendFramework.startOn(port);
+    }
+
+    function startOn using int port {
+        serverSock = _net_listen(port);
+        if serverSock < 0 {
+            print "EraBackendFramework failed to listen on port " + port;
+            System.exit(1);
+        }
+
+        List<int> serviceTypes = new List<int>();
+        List<int> serviceInstances = new List<int>();
+
+        totalTypes = _type_count();
+        ti = 0;
+        loop ti < totalTypes {
+            if _type_is_service(ti) {
+                serviceTypes.add(ti);
+                inst = _type_new_default(ti);
+                serviceInstances.add(inst);
+                print "Loaded service: " + _type_name(ti);
+            }
+            ti++;
+        }
+
+        print "EraBackendFramework listening on http://127.0.0.1:" + port;
+
+        loop true {
+            clientSock = _net_accept(serverSock);
+            if clientSock >= 0 {
+                req = _net_recv_str(clientSock);
+                resp = EraBackendFramework.dispatch(req, serviceTypes, serviceInstances);
+                _net_send_str(clientSock, resp);
+                _net_close(clientSock);
+            }
+        }
+    }
+
+    function httpResponse using String status, String contentType and String body returns String {
+        return "HTTP/1.1 " + status + "\r\nContent-Type: " + contentType + "\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n" + body;
+    }
+
+    function dispatch using String req, List<int> serviceTypes and List<int> serviceInstances returns String {
+        sp1 = req.indexOf(" ");
+        if sp1 < 0 {
+            return EraBackendFramework.httpResponse("400 Bad Request", "application/json", "{\"error\":\"Bad request\"}");
+        }
+        rest = req.slice(sp1 + 1, req.length - (sp1 + 1));
+        sp2 = rest.indexOf(" ");
+        fullPath = rest;
+        if sp2 >= 0 {
+            fullPath = rest.slice(0, sp2);
+        }
+
+        qIdx = fullPath.indexOf("?");
+        routePath = fullPath;
+        query = "";
+        if qIdx >= 0 {
+            routePath = fullPath.slice(0, qIdx);
+            query = fullPath.slice(qIdx + 1, fullPath.length - (qIdx + 1));
+        }
+
+        if routePath == "/" {
+            return EraBackendFramework.indexResponse(serviceTypes);
+        }
+
+        endpoint = routePath;
+        if endpoint.startsWith("/") {
+            endpoint = endpoint.slice(1, endpoint.length - 1);
+        }
+
+        si = 0;
+        loop si < serviceTypes.length {
+            ti = serviceTypes.get(si);
+            inst = serviceInstances.get(si);
+            mc = _type_method_count(ti);
+            mi = 0;
+            loop mi < mc {
+                mName = _type_method_name(ti, mi);
+                if mName == endpoint {
+                    List<int> args = new List<int>();
+                    pc = _type_method_param_count(ti, mi);
+                    pi = 0;
+                    loop pi < pc {
+                        pName = _type_method_param_name(ti, mi, pi);
+                        pType = _type_method_param_type(ti, mi, pi);
+                        pVal = EraBackendFramework.queryParam(query, pName);
+                        if pType == 1 {
+                            args.add(pVal.toInt());
+                        } else if pType == 3 {
+                            if pVal == "true" {
+                                args.add(1);
+                            } else {
+                                args.add(0);
+                            }
+                        } else {
+                            args.add(_str_as_raw(pVal));
+                        }
+                        pi++;
+                    }
+                    rawRes = _type_method_invoke(ti, mi, inst, args);
+                    retType = _type_method_return_type(ti, mi);
+                    return EraBackendFramework.formatInvocationResult(rawRes, retType);
+                }
+                mi++;
+            }
+            si++;
+        }
+
+        return EraBackendFramework.httpResponse("404 Not Found", "application/json", "{\"error\":\"Route not found\",\"path\":\"" + EraBackendFramework.escapeJson(routePath) + "\"}");
+    }
+
+    function indexResponse using List<int> serviceTypes returns String {
+        body = "{\"framework\":\"EraBackendFramework\",\"services\":[";
+        si = 0;
+        loop si < serviceTypes.length {
+            ti = serviceTypes.get(si);
+            if si > 0 {
+                body = body + ",";
+            }
+            body = body + "{\"name\":\"" + EraBackendFramework.escapeJson(_type_name(ti)) + "\",\"endpoints\":[";
+            mc = _type_method_count(ti);
+            mi = 0;
+            loop mi < mc {
+                if mi > 0 {
+                    body = body + ",";
+                }
+                body = body + "\"/" + EraBackendFramework.escapeJson(_type_method_name(ti, mi)) + "\"";
+                mi++;
+            }
+            body = body + "]}";
+            si++;
+        }
+        body = body + "]}";
+        return EraBackendFramework.httpResponse("200 OK", "application/json", body);
+    }
+
+    function formatInvocationResult using int rawRes and int retType returns String {
+        if retType == 0 {
+            return EraBackendFramework.httpResponse("200 OK", "application/json", "{\"ok\":true}");
+        }
+        if retType == 1 {
+            return EraBackendFramework.httpResponse("200 OK", "text/plain; charset=utf-8", String.fromInt(rawRes));
+        }
+        if retType == 2 {
+            return EraBackendFramework.httpResponse("200 OK", "text/plain; charset=utf-8", _raw_as_str(rawRes));
+        }
+        if retType == 3 {
+            if rawRes != 0 {
+                return EraBackendFramework.httpResponse("200 OK", "text/plain; charset=utf-8", "true");
+            }
+            return EraBackendFramework.httpResponse("200 OK", "text/plain; charset=utf-8", "false");
+        }
+        json = EraBackendFramework.serializeObjectJson(rawRes);
+        return EraBackendFramework.httpResponse("200 OK", "application/json", json);
+    }
+
+    function serializeObjectJson using int obj returns String {
+        if obj == 0 {
+            return "null";
+        }
+        typeId = _obj_type_id(obj);
+        fc = _type_field_count(typeId);
+        out = "{";
+        fi = 0;
+        loop fi < fc {
+            if fi > 0 {
+                out = out + ",";
+            }
+            fname = _type_field_name(typeId, fi);
+            ftype = _type_field_type(typeId, fi);
+            fval = _obj_read_field(obj, fi);
+            out = out + "\"" + EraBackendFramework.escapeJson(fname) + "\":" + EraBackendFramework.valueToJson(fval, ftype);
+            fi++;
+        }
+        return out + "}";
+    }
+
+    function valueToJson using int rawVal and int typeId returns String {
+        if typeId == 1 {
+            return String.fromInt(rawVal);
+        }
+        if typeId == 2 {
+            return "\"" + EraBackendFramework.escapeJson(_raw_as_str(rawVal)) + "\"";
+        }
+        if typeId == 3 {
+            if rawVal != 0 {
+                return "true";
+            }
+            return "false";
+        }
+        if typeId >= 100 {
+            return EraBackendFramework.serializeObjectJson(rawVal);
+        }
+        return String.fromInt(rawVal);
+    }
+
+    function escapeJson using String text returns String {
+        out = "";
+        i = 0;
+        n = text.length;
+        loop i < n {
+            b = text.byteAt(i);
+            if b == 34 {
+                out = out + "\\\"";
+            } else if b == 92 {
+                out = out + "\\\\";
+            } else if b == 10 {
+                out = out + "\\n";
+            } else if b == 13 {
+                out = out + "\\r";
+            } else if b == 9 {
+                out = out + "\\t";
+            } else {
+                out = out + String.fromByte(b);
+            }
+            i++;
+        }
+        return out;
+    }
+
+    function queryParam using String query and String key returns String {
+        if query.length == 0 {
+            return "";
+        }
+        prefix = key + "=";
+        pos = 0;
+        loop pos < query.length {
+            rest = query.slice(pos, query.length - pos);
+            amp = rest.indexOf("&");
+            pair = rest;
+            if amp >= 0 {
+                pair = rest.slice(0, amp);
+            }
+            if pair.startsWith(prefix) {
+                return pair.slice(prefix.length, pair.length - prefix.length);
+            }
+            if amp < 0 {
+                break;
+            }
+            pos = pos + amp + 1;
+        }
+        return "";
+    }
+}

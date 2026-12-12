@@ -1,0 +1,17 @@
+use math
+
+function square using a {
+     print math.sqrt using a;
+}
+
+
+function add using a , b and c {
+    d = a + b + c;
+    print c;
+    print d;
+}
+
+function main {
+    add using 10, 20 and 30;
+	square using a;	
+}

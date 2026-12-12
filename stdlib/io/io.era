@@ -1,0 +1,175 @@
+type StringBuilder {
+    List<string> parts;
+
+    StringBuilder {
+        set parts = new List<string>();
+    }
+
+    function append using string text returns StringBuilder {
+        if text == null {
+            parts.add("null");
+        } else {
+            parts.add(text);
+        }
+        return this;
+    }
+
+    function appendLine using string text returns StringBuilder {
+        append(text);
+        parts.add("\n");
+        return this;
+    }
+
+    function appendNumber using number value returns StringBuilder {
+        parts.add(_str_from_number(value));
+        return this;
+    }
+
+    function appendBool using boolean value returns StringBuilder {
+        if value {
+            parts.add("true");
+        } else {
+            parts.add("false");
+        }
+        return this;
+    }
+
+    function appendByte using number b returns StringBuilder {
+        parts.add(_str_from_byte(b));
+        return this;
+    }
+
+    function count returns number {
+        return parts.length;
+    }
+
+    function clear returns void {
+        set parts = new List<string>();
+    }
+
+    function toString returns string {
+        return _str_join(parts, "");
+    }
+}
+
+type Io {
+    static function print using string text returns void {
+        _io_print(text);
+    }
+
+    static function println using string text returns void {
+        _io_print(text + "\n");
+    }
+
+    static function printNumber using number value returns void {
+        _io_print(_str_from_number(value));
+    }
+
+    static function readLine returns string {
+        return _io_read_line();
+    }
+
+    static function readByte returns number {
+        return _io_read_byte();
+    }
+
+    static function writeByte using number b returns void {
+        _io_write_byte(b);
+    }
+
+    static function isSpace using number ch returns boolean {
+        return ch == 32 || ch == 9 || ch == 10 || ch == 13;
+    }
+
+    static function readInt returns number {
+        number ch = _io_read_byte();
+        loop ch != -1 && Io.isSpace(ch) {
+            ch = _io_read_byte();
+        }
+
+        boolean negative = false;
+        if ch == 45 {
+            negative = true;
+            ch = _io_read_byte();
+        } else if ch == 43 {
+            ch = _io_read_byte();
+        }
+
+        number value = 0;
+        boolean hasDigits = false;
+        loop ch >= 48 && ch <= 57 {
+            number digit = ch - 48;
+            value = value * 10 + digit;
+            hasDigits = true;
+            ch = _io_read_byte();
+        }
+
+        if !hasDigits {
+            _sys_exit(2);
+        }
+        if negative {
+            return 0 - value;
+        }
+        return value;
+    }
+}
+
+type File {
+    static function exists using string path returns boolean {
+        return _file_exists(path);
+    }
+
+    static function readText using string path returns string {
+        return _file_read_text(path);
+    }
+
+    static function writeText using string path and string content returns void {
+        _file_write_text(path, content);
+    }
+
+    static function appendText using string path and string content returns void {
+        _file_append_text(path, content);
+    }
+
+    static function delete using string path returns boolean {
+        return _file_delete(path);
+    }
+
+    static function readBytes using string path returns List<number> {
+        return _file_read_bytes(path);
+    }
+
+    static function writeBytes using string path and List<number> bytes returns void {
+        _file_write_bytes(path, bytes);
+    }
+
+    static function readLines using string path returns List<string> {
+        string raw = _file_read_text(path);
+        List<string> lines = new List<string>();
+        number start = 0;
+        number len = raw.length;
+        loop number i = 0; i < len; i++ {
+            number b = raw.byteAt(i);
+            if b == 10 {
+                number endPos = i;
+                if endPos > start && raw.byteAt(endPos - 1) == 13 {
+                    endPos = endPos - 1;
+                }
+                lines.add(raw.slice(start, endPos - start));
+                start = i + 1;
+            }
+        }
+        if start <= len {
+            if start < len || len == 0 {
+                if len > 0 {
+                    number tailLen = len - start;
+                    if tailLen > 0 && raw.byteAt(len - 1) == 13 {
+                        tailLen = tailLen - 1;
+                    }
+                    lines.add(raw.slice(start, tailLen));
+                }
+            }
+        }
+        return lines;
+    }
+}

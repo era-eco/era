@@ -1,0 +1,26 @@
+type Car {
+    int number;
+    String name;
+
+    Car using name and number {
+        set number = number;
+        set name = name;
+    }
+
+    function describe {
+        print name;
+        print number;
+    }
+}
+
+function main {
+    car = new Car using "BMW" and 256;
+    car.describe;
+    print car;
+
+    List<Car> garage = new List<Car>();
+    garage.add(car);
+    loaded = garage.get(0);
+    print loaded.name;
+    print loaded.number;
+}

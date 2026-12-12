@@ -1,0 +1,13 @@
+type Car {
+    int number;
+    String name;
+
+    Car using name and number {
+        set number = number;
+        set name = name;
+    }
+}
+
+type Application {
+    EraBackendFramework.start;
+}

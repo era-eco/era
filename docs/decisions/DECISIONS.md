@@ -1,0 +1,45 @@
+﻿# Decision Register
+
+Record decisions here with date, status, context, options, consequences, and approver. A proposal is not an accepted decision.
+
+## Accepted product constraints (2026-11-24)
+
+- **Owner/product:** AISDOP owns ERA as a product.
+- **Beta target:** Public beta target is January 1, 2027.
+- **Domain:** `era.aisdop.tech` is the product domain.
+- **Frontend hosting:** Vercel; keep ERA separate from existing `gokulprasath.aisdop.tech` project.
+- **Backend direction:** Separately hosted Dockerized backend; local server and HTTPS support are planning requirements.
+- **Compiler independence:** LLVM is not a required dependency.
+- **Operating cadence:** Daily development work; weekly LinkedIn engineering updates focused on meaningful work and lessons.
+- **Subscription:** One paid subscription planned; coding agent selection remains open.
+
+## Accepted architecture and language pivot (2026-12-11)
+
+- **Decision:** [ERA_SYNTAX_AND_RUNTIME_PIVOT_2026-12-11.md](ERA_SYNTAX_AND_RUNTIME_PIVOT_2026-12-11.md) (approved `implementation_plan.md`).
+- **Supersedes:** [READABLE_LANGUAGE_AOT_DIRECTION_2026-11-30.md](READABLE_LANGUAGE_AOT_DIRECTION_2026-11-30.md).
+- **Summary:** Retire `fn`/`let`/`as`/`->` syntax; standardize `type` (classes), `function ... using ... and ...`, implicit typed locals (`x = expr;`), folder modules (`\service\service.era`), static compile-time type inference, `.ern` ERA Native Code, and the ERA Runtime Environment (ERE) loading types at startup and converting `.ern` to native x64 machine code without LLVM.
+
+## Accepted Local UDE Architecture (2026-12-12)
+
+- **Decision:** [UDE_LOCAL_ARCHITECTURE_2026-12-12.md](UDE_LOCAL_ARCHITECTURE_2026-12-12.md) (approved `ude_ide_plan.md`).
+- **Summary:** Build a 100% local ERA UDE (`ude/core/`, `ude/desktop/` WPF IDE via `ude.cmd`, and `ude/lsp/` + `ude/vscode/` thin LSP client) isolated under `ude/` for simultaneous development alongside Milestone 2+ (`compiler/`, `bytecode/`, `loader/`, `vm/`, `gc/`), keeping `era.aisdop.tech` separate.
+
+## Accepted Milestone 2 & Toolchain Decision (2026-12-12)
+
+- **Decision:** [MILESTONE_2_AND_TOOLCHAIN_DECISION_2026-12-12.md](MILESTONE_2_AND_TOOLCHAIN_DECISION_2026-12-12.md) (`Proposal Accepted` by Product Owner).
+- **Reconciles:** Selects **Option 2a** to advance **`.erab` v1.0 / EVM** (`compiler/m1/`, `bytecode/`, `loader/`, `vm/`, `ude/`) as the active Milestone 2 pipeline, superseding the `.ern`/ERE runtime execution track in [ERA_SYNTAX_AND_RUNTIME_PIVOT_2026-12-11.md](ERA_SYNTAX_AND_RUNTIME_PIVOT_2026-12-11.md) for Milestone 2 while deferring `stage0`/stdlib/`Framework` convergence to Milestone 3+.
+- **Summary (`B1 + 2a + A1-Core + C1`):** Stay on C# 5 / `.NET 4.0` (`csc.exe` + PowerShell `Add-Type`); scope Milestone 2 to `.erab` v1.0 (`0x00..0x0B`) reader/writer/validator/VM hardening (`A1-Core`); keep Local UDE at Phase 1 maintenance (`C1`); preserve `Language -> EDK -> Framework/` sequencing.
+
+## Accepted Milestone 3 Decision (2026-12-12)
+
+- **Decision:** [MILESTONE_3_DECISION_2026-12-12.md](MILESTONE_3_DECISION_2026-12-12.md) (approved `milestone_3_plan.md`).
+- **Summary (`Option 1: Pass 3A -> Pass 3B`):** Deliver control flow (`if`/`else`/`loop`/`break`/`continue`, `boolean`, `&&`/`||`/`!`, comparisons, `%`, `++`/`--`, CFG verifier) and heap-allocated reference types (`string`, `List<T>`, `type` objects/constructors/methods, `null`, `.erab` v1.1 `ParamKinds` + `ErabTypeDesc`, and iterative BFS Mark-and-Sweep GC in `gc/GcHeap.cs`), keeping `.erab` v1.0 backwards compatibility and deferring `use` module linking / `stdlib/` convergence and UDE Phase 2 to Milestone 4.
+
+### Milestone 4 — `use` Module System, From-Scratch `stdlib/`, Optimizer & Profiler (Accepted)
+
+- **Decision doc:** [MILESTONE_4_DECISION_2026-12-12.md](MILESTONE_4_DECISION_2026-12-12.md)
+- **Summary (`Pass 4A -> Pass 4B -> Pass 4C`):** Added `use` module resolution, `static`/`const` members, generic types/methods, lambdas/closures, `.erab` v1.2 opcodes (`0x28..0x2B`) + `SignatureEntry`, cleared legacy `stdlib/*.md` and implemented `System`/`Math`/`Io`/`Collections`/`Stream` in `.era` over VM syscalls `0..31`, and added resolved-AST + peephole `BytecodeOptimizer` plus `VmProfiler` (`era [--profile] <file>`).
+
+## Explicitly open
+
+Native machine-code JIT/AOT backend design (`Pass 4D`), Linux/Docker target emitter, UDE Phase 2 feature scope, backend cloud host selection, production security controls, and post-v0.1 arbitrary-precision `BigInt` promotion rules.
