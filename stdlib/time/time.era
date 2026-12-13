@@ -1,0 +1,81 @@
+type Time {
+    static function nowMillis returns long {
+        return _sys_now_millis_i64();
+    }
+
+    static function nowNanos returns long {
+        return _sys_now_nanos_i64();
+    }
+
+    static function sleep using long milliseconds returns void {
+        _sys_sleep_ms(milliseconds);
+    }
+
+    static function formatIso using long utcMillis returns String {
+        return _time_format_iso(utcMillis);
+    }
+}
+
+type DateTime {
+    long epochMillis;
+
+    DateTime using long utcMillis {
+        set epochMillis = utcMillis;
+    }
+
+    static function fromMillis using long utcMillis returns DateTime {
+        return new DateTime(utcMillis);
+    }
+
+    static function now returns DateTime {
+        return new DateTime(_sys_now_millis_i64());
+    }
+
+    function toMillis returns long {
+        return epochMillis;
+    }
+
+    function year returns int {
+        return _time_utc_part(epochMillis, 0);
+    }
+
+    function month returns int {
+        return _time_utc_part(epochMillis, 1);
+    }
+
+    function day returns int {
+        return _time_utc_part(epochMillis, 2);
+    }
+
+    function hour returns int {
+        return _time_utc_part(epochMillis, 3);
+    }
+
+    function minute returns int {
+        return _time_utc_part(epochMillis, 4);
+    }
+
+    function second returns int {
+        return _time_utc_part(epochMillis, 5);
+    }
+
+    function millisecond returns int {
+        return _time_utc_part(epochMillis, 6);
+    }
+
+    function dayOfWeek returns int {
+        return _time_utc_part(epochMillis, 7);
+    }
+
+    function dayOfYear returns int {
+        return _time_utc_part(epochMillis, 8);
+    }
+
+    function toIsoString returns String {
+        return _time_format_iso(epochMillis);
+    }
+
+    function toString returns String {
+        return _time_format_iso(epochMillis);
+    }
+}

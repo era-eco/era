@@ -1,29 +1,88 @@
 type System {
-    static function exit using number status returns void {
+    static function exit using int status returns void {
         _sys_exit(status);
     }
 
-    static function currentTimeMillis returns number {
-        return _sys_clock_millis();
+    static function currentTimeMillis returns long {
+        return _sys_now_millis_i64();
     }
 
-    static function nanoTime returns number {
-        return _sys_clock_nanos();
+    static function nanoTime returns long {
+        return _sys_now_nanos_i64();
     }
 
-    static function getenv using string name returns string {
+    static function sleepMillis using long milliseconds returns void {
+        _sys_sleep_ms(milliseconds);
+    }
+
+    static function getenv using String name returns String {
         return _sys_getenv(name);
     }
 
-    static function argCount returns number {
-        return _sys_arg_count();
+    static function argCount returns int {
+        return _sys_arg_count().toInt();
     }
 
-    static function arg using number index returns string {
+    static function arg using int index returns String {
         return _sys_arg_get(index);
     }
 
-    static function lineSeparator returns string {
+    static function lineSeparator returns String {
         return "\n";
+    }
+}
+
+type Convert {
+    static function parseInt using String text returns int {
+        return _str_to_i64(text).toInt();
+    }
+
+    static function parseLong using String text returns long {
+        return _str_to_i64(text);
+    }
+
+    static function parseDouble using String text returns double {
+        return _str_to_f64(text);
+    }
+
+    static function isInt using String text returns bool {
+        if !_str_is_i64(text) {
+            return false;
+        }
+        long value = _str_to_i64(text);
+        return value >= -2147483648L && value <= 2147483647L;
+    }
+
+    static function isLong using String text returns bool {
+        return _str_is_i64(text);
+    }
+
+    static function isDouble using String text returns bool {
+        return _str_is_f64(text);
+    }
+
+    static function tryParseInt using String text and int fallback returns int {
+        if !Convert.isInt(text) {
+            return fallback;
+        }
+        return _str_to_i64(text).toInt();
+    }
+
+    static function tryParseLong using String text and long fallback returns long {
+        if !_str_is_i64(text) {
+            return fallback;
+        }
+        return _str_to_i64(text);
+    }
+
+    static function tryParseDouble using String text and double fallback returns double {
+        if !_str_is_f64(text) {
+            return fallback;
+        }
+        return _str_to_f64(text);
+    }
+
+    static function toHexString using long value returns String {
+        return _str_to_hex(value);
     }
 }

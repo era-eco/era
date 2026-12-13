@@ -1,39 +1,39 @@
 type Math {
-    static number PI = 3.141592653589793;
-    static number E = 2.718281828459045;
+    static double PI = 3.141592653589793;
+    static double E = 2.718281828459045;
 
-    static function min using number left and number right returns number {
+    static function min using double left and double right returns double {
         if left < right {
             return left;
         }
         return right;
     }
 
-    static function max using number left and number right returns number {
+    static function max using double left and double right returns double {
         if left > right {
             return left;
         }
         return right;
     }
 
-    static function abs using number value returns number {
-        if value < 0 {
-            return 0 - value;
+    static function abs using double value returns double {
+        if value < 0.0 {
+            return 0.0 - value;
         }
         return value;
     }
 
-    static function sign using number value returns number {
-        if value > 0 {
-            return 1;
+    static function sign using double value returns double {
+        if value > 0.0 {
+            return 1.0;
         }
-        if value < 0 {
-            return -1;
+        if value < 0.0 {
+            return -1.0;
         }
-        return 0;
+        return 0.0;
     }
 
-    static function clamp using number value, number lower and number upper returns number {
+    static function clamp using double value, double lower and double upper returns double {
         if value < lower {
             return lower;
         }
@@ -43,98 +43,122 @@ type Math {
         return value;
     }
 
-    static function isEven using number value returns boolean {
-        return value % 2 == 0;
+    static function isEven using double value returns bool {
+        return Math.floor(value) == value && value % 2.0 == 0.0;
     }
 
-    static function isOdd using number value returns boolean {
-        return value % 2 != 0;
+    static function isOdd using double value returns bool {
+        return Math.floor(value) == value && value % 2.0 != 0.0;
     }
 
-    static function gcd using number a and number b returns number {
-        number x = Math.abs(Math.floor(a));
-        number y = Math.abs(Math.floor(b));
-        loop y != 0 {
-            number r = x % y;
+    static function gcd using double first and double second returns double {
+        double x = Math.abs(Math.floor(first));
+        double y = Math.abs(Math.floor(second));
+        loop y != 0.0 {
+            double r = x % y;
             x = y;
             y = r;
         }
         return x;
     }
 
-    static function lcm using number a and number b returns number {
-        if a == 0 || b == 0 {
-            return 0;
+    static function lcm using double first and double second returns double {
+        if first == 0.0 || second == 0.0 {
+            return 0.0;
         }
-        number g = Math.gcd(a, b);
-        return Math.abs(Math.floor(a) / g * Math.floor(b));
+        double g = Math.gcd(first, second);
+        return Math.abs(Math.floor(first) / g * Math.floor(second));
     }
 
-    static function factorial using number n returns number {
-        number res = 1;
-        loop number i = 2; i <= n; i++ {
-            res = res * i;
+    static function factorial using double n returns double {
+        double result = 1.0;
+        loop int i = 2; i <= n; i++ {
+            result = result * i;
         }
-        return res;
+        return result;
     }
 
-    static function sqrt using number x returns number {
-        return _math_sqrt(x);
+    static function sqrt using double value returns double {
+        return _math_sqrt(value);
     }
 
-    static function pow using number baseVal and number exponent returns number {
-        return _math_pow(baseVal, exponent);
+    static function cbrt using double value returns double {
+        return _math_cbrt(value);
     }
 
-    static function sin using number radians returns number {
+    static function pow using double baseValue and double exponent returns double {
+        return _math_pow(baseValue, exponent);
+    }
+
+    static function hypot using double x and double y returns double {
+        return _math_hypot(x, y);
+    }
+
+    static function exp using double value returns double {
+        return _math_exp(value);
+    }
+
+    static function log using double value returns double {
+        return _math_log(value);
+    }
+
+    static function log10 using double value returns double {
+        return _math_log(value) / _math_log(10.0);
+    }
+
+    static function log2 using double value returns double {
+        return _math_log(value) / _math_log(2.0);
+    }
+
+    static function sin using double radians returns double {
         return _math_sin(radians);
     }
 
-    static function cos using number radians returns number {
+    static function cos using double radians returns double {
         return _math_cos(radians);
     }
 
-    static function tan using number radians returns number {
+    static function tan using double radians returns double {
         return _math_tan(radians);
     }
 
-    static function atan2 using number y and number x returns number {
+    static function asin using double value returns double {
+        return _math_asin(value);
+    }
+
+    static function acos using double value returns double {
+        return _math_acos(value);
+    }
+
+    static function atan using double value returns double {
+        return _math_atan(value);
+    }
+
+    static function atan2 using double y and double x returns double {
         return _math_atan2(y, x);
     }
 
-    static function log using number x returns number {
-        return _math_log(x);
+    static function floor using double value returns double {
+        return _math_floor(value);
     }
 
-    static function log10 using number x returns number {
-        return _math_log(x) / _math_log(10);
+    static function ceil using double value returns double {
+        return _math_ceil(value);
     }
 
-    static function exp using number x returns number {
-        return _math_exp(x);
+    static function round using double value returns double {
+        return _math_round(value);
     }
 
-    static function floor using number x returns number {
-        return _math_floor(x);
-    }
-
-    static function ceil using number x returns number {
-        return _math_ceil(x);
-    }
-
-    static function round using number x returns number {
-        return _math_round(x);
-    }
-
-    static function random returns number {
+    static function random returns double {
         return _math_random();
     }
 
-    static function toRadians using number degrees returns number {
-        return degrees * Math.PI / 180;
+    static function toRadians using double degrees returns double {
+        return degrees * Math.PI / 180.0;
     }
 
-    static function toDegrees using number radians returns number {
-        return radians * 180 / Math.PI;
+    static function toDegrees using double radians returns double {
+        return radians * 180.0 / Math.PI;
     }
 }
