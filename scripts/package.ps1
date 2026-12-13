@@ -88,11 +88,12 @@ try {
     }
 
     $BinDir = Join-Path $TargetDir 'bin'
+    $SrcOut = Join-Path $TargetDir 'src'
     $StdlibOut = Join-Path $TargetDir 'stdlib'
     $ExamplesOut = Join-Path $TargetDir 'examples'
 
     New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
-    foreach ($sub in @($BinDir, $StdlibOut, $ExamplesOut)) {
+    foreach ($sub in @($BinDir, $SrcOut, $StdlibOut, $ExamplesOut)) {
         if (Test-Path -LiteralPath $sub) {
             Remove-Item -LiteralPath $sub -Recurse -Force
         }
@@ -124,6 +125,27 @@ try {
         throw "dotnet publish failed for $VmProj (exit code $LASTEXITCODE)"
     }
 
+    # Copy minimal C# 5 core sources for standalone PowerShell Add-Type fallback (Windows WDAC hosts)
+    $CoreSourceRelDirs = @(
+        'bytecode',
+        'loader',
+        'gc',
+        'vm',
+        'compiler\m1\lexer',
+        'compiler\m1\parser',
+        'compiler\m1\sema',
+        'compiler\m1\codegen',
+        'compiler\m1\cli'
+    )
+    foreach ($relDir in $CoreSourceRelDirs) {
+        $srcDir = Join-Path $RepoRoot $relDir
+        $dstDir = Join-Path $SrcOut $relDir
+        New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
+        Get-ChildItem -LiteralPath $srcDir -Filter '*.cs' -File | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $dstDir -Force
+        }
+    }
+
     # Copy stdlib/
     $StdlibSrc = Join-Path $RepoRoot 'stdlib'
     if (Test-Path -LiteralPath $StdlibSrc) {
@@ -149,22 +171,70 @@ try {
 
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
-    if ($SelfContained.IsPresent) {
-        $eraCmd = @(
-            '@echo off',
-            'setlocal',
-            'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
-            '"%~dp0bin\Era.Vm.exe" %*',
-            'exit /b %errorlevel%'
-        ) -join "`r`n"
+    $eraPs1 = @(
+        '$ErrorActionPreference = ''Stop''',
+        '',
+        '$cliArgs = [string[]]@($args)',
+        '$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot ''..'')).Path',
+        'if ([string]::IsNullOrEmpty($env:ERA_STDLIB_DIR)) {',
+        '    $env:ERA_STDLIB_DIR = Join-Path $DistRoot ''stdlib''',
+        '}',
+        'if ([string]::IsNullOrEmpty($env:ERA_COMPILER)) {',
+        '    $env:ERA_COMPILER = Join-Path $DistRoot ''erac.cmd''',
+        '}',
+        '',
+        '$SourceDirs = @(',
+        '    (Join-Path $DistRoot ''src\bytecode''),',
+        '    (Join-Path $DistRoot ''src\loader''),',
+        '    (Join-Path $DistRoot ''src\gc''),',
+        '    (Join-Path $DistRoot ''src\vm'')',
+        ')',
+        '',
+        '$SourceFiles = @()',
+        'foreach ($dir in $SourceDirs) {',
+        '    $SourceFiles += Get-ChildItem -LiteralPath $dir -Filter ''*.cs'' -File | Sort-Object Name | ForEach-Object { $_.FullName }',
+        '}',
+        '',
+        'Add-Type -Path $SourceFiles',
+        '$code = [Era.M1.Vm.EraMain]::Main($cliArgs)',
+        'exit $code'
+    ) -join "`r`n"
 
-        $eracCmd = @(
-            '@echo off',
-            'setlocal',
-            'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
-            '"%~dp0bin\Era.Compiler.exe" %*',
-            'exit /b %errorlevel%'
-        ) -join "`r`n"
+    $eracPs1 = @(
+        '$ErrorActionPreference = ''Stop''',
+        '',
+        '$cliArgs = [string[]]@($args)',
+        '$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot ''..'')).Path',
+        'if ([string]::IsNullOrEmpty($env:ERA_STDLIB_DIR)) {',
+        '    $env:ERA_STDLIB_DIR = Join-Path $DistRoot ''stdlib''',
+        '}',
+        '',
+        '$SourceDirs = @(',
+        '    (Join-Path $DistRoot ''src\bytecode''),',
+        '    (Join-Path $DistRoot ''src\loader''),',
+        '    (Join-Path $DistRoot ''src\compiler\m1\lexer''),',
+        '    (Join-Path $DistRoot ''src\compiler\m1\parser''),',
+        '    (Join-Path $DistRoot ''src\compiler\m1\sema''),',
+        '    (Join-Path $DistRoot ''src\compiler\m1\codegen''),',
+        '    (Join-Path $DistRoot ''src\compiler\m1\cli'')',
+        ')',
+        '',
+        '$SourceFiles = @()',
+        'foreach ($dir in $SourceDirs) {',
+        '    $SourceFiles += Get-ChildItem -LiteralPath $dir -Filter ''*.cs'' -File | Sort-Object Name | ForEach-Object { $_.FullName }',
+        '}',
+        '',
+        'Add-Type -Path $SourceFiles',
+        '$code = [Era.M1.Compiler.Cli.EracMain]::Main($cliArgs)',
+        'exit $code'
+    ) -join "`r`n"
+
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'era.ps1'), $eraPs1 + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'erac.ps1'), $eracPs1 + "`r`n", $utf8NoBom)
+
+    if ($SelfContained.IsPresent) {
+        $eraFastInvoke = '"%~dp0bin\Era.Vm.exe" %* 2>"%ERA_ERR%"'
+        $eracFastInvoke = '"%~dp0bin\Era.Compiler.exe" %* 2>"%ERA_ERR%"'
 
         $eraSh = @(
             '#!/usr/bin/env bash',
@@ -182,21 +252,8 @@ try {
             'exec "$SCRIPT_DIR/bin/Era.Compiler" "$@"'
         ) -join "`n"
     } else {
-        $eraCmd = @(
-            '@echo off',
-            'setlocal',
-            'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
-            'dotnet "%~dp0bin\Era.Vm.dll" %*',
-            'exit /b %errorlevel%'
-        ) -join "`r`n"
-
-        $eracCmd = @(
-            '@echo off',
-            'setlocal',
-            'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
-            'dotnet "%~dp0bin\Era.Compiler.dll" %*',
-            'exit /b %errorlevel%'
-        ) -join "`r`n"
+        $eraFastInvoke = 'dotnet "%~dp0bin\Era.Vm.dll" %* 2>"%ERA_ERR%"'
+        $eracFastInvoke = 'dotnet "%~dp0bin\Era.Compiler.dll" %* 2>"%ERA_ERR%"'
 
         $eraSh = @(
             '#!/usr/bin/env bash',
@@ -214,6 +271,61 @@ try {
             'exec dotnet "$SCRIPT_DIR/bin/Era.Compiler.dll" "$@"'
         ) -join "`n"
     }
+
+    $eraCmd = @(
+        '@echo off',
+        'setlocal',
+        'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
+        'set "ERA_TMP=%TEMP%"',
+        'if "%ERA_TMP%"=="" set "ERA_TMP=%TMP%"',
+        'if "%ERA_TMP%"=="" set "ERA_TMP=%~dp0"',
+        'set "ERA_ERR=%ERA_TMP%\era_vm_err_%RANDOM%_%RANDOM%_%RANDOM%.tmp"',
+        $eraFastInvoke,
+        'set "ERA_RC=%errorlevel%"',
+        'if "%ERA_RC%"=="9009" goto :fallback',
+        'if "%ERA_RC%"=="5" goto :fallback',
+        'if "%ERA_RC%"=="4551" goto :fallback',
+        'if "%ERA_RC%"=="-532462766" goto :fallback',
+        'if exist "%ERA_ERR%" (',
+        '    findstr /i /c:"0x800711C7" /c:"Application Control" /c:"FileLoadException" "%ERA_ERR%" >nul 2>&1',
+        '    if not errorlevel 1 goto :fallback',
+        '    for %%I in ("%ERA_ERR%") do if %%~zI gtr 0 type "%ERA_ERR%" 1>&2',
+        '    del /f /q "%ERA_ERR%" >nul 2>&1',
+        ')',
+        'exit /b %ERA_RC%',
+        ':fallback',
+        'if exist "%ERA_ERR%" del /f /q "%ERA_ERR%" >nul 2>&1',
+        'if "%ERA_COMPILER%"=="" set "ERA_COMPILER=%~dp0erac.cmd"',
+        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\era.ps1" %*',
+        'exit /b %errorlevel%'
+    ) -join "`r`n"
+
+    $eracCmd = @(
+        '@echo off',
+        'setlocal',
+        'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
+        'set "ERA_TMP=%TEMP%"',
+        'if "%ERA_TMP%"=="" set "ERA_TMP=%TMP%"',
+        'if "%ERA_TMP%"=="" set "ERA_TMP=%~dp0"',
+        'set "ERA_ERR=%ERA_TMP%\erac_err_%RANDOM%_%RANDOM%_%RANDOM%.tmp"',
+        $eracFastInvoke,
+        'set "ERA_RC=%errorlevel%"',
+        'if "%ERA_RC%"=="9009" goto :fallback',
+        'if "%ERA_RC%"=="5" goto :fallback',
+        'if "%ERA_RC%"=="4551" goto :fallback',
+        'if "%ERA_RC%"=="-532462766" goto :fallback',
+        'if exist "%ERA_ERR%" (',
+        '    findstr /i /c:"0x800711C7" /c:"Application Control" /c:"FileLoadException" "%ERA_ERR%" >nul 2>&1',
+        '    if not errorlevel 1 goto :fallback',
+        '    for %%I in ("%ERA_ERR%") do if %%~zI gtr 0 type "%ERA_ERR%" 1>&2',
+        '    del /f /q "%ERA_ERR%" >nul 2>&1',
+        ')',
+        'exit /b %ERA_RC%',
+        ':fallback',
+        'if exist "%ERA_ERR%" del /f /q "%ERA_ERR%" >nul 2>&1',
+        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\erac.ps1" %*',
+        'exit /b %errorlevel%'
+    ) -join "`r`n"
 
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'era.cmd'), $eraCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'erac.cmd'), $eracCmd + "`r`n", $utf8NoBom)
