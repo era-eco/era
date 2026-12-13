@@ -29,4 +29,10 @@ Following the `v0.1.0` syntax freeze in [SYNTAX_FREEZ.md](../../SYNTAX_FREEZ.md)
 ## Verification Status
 
 - **Wave 1 (`compiler/`, `vm/`, `bytecode/`, `loader/`, `gc/`, `ude/` — commits `516d931`, `6cb7bc6`):** Compiler, runtime, validator, and UDE changes implemented under strict C# 5 (`/warn:4 /warnaserror+`) and merged to `preview-0.2`.
-- **Wave 2 (`stdlib/`, `docs/`, `tests/`, `examples/`, `benchmarks/`):** `[Pending final post-Wave-2 verification]` — full repository build, test suite, and documentation example verification run at the Wave 2 integration gate.
+- **Wave 2 (`stdlib/`, `docs/`, `tests/`, `examples/`, `benchmarks/`) — Post-Wave-2 Integration Gate PASSED on `preview-0.2`:**
+  - `compiler\m1\build.ps1`: exit `0` (`Built E:\Era\build\m1\erac.exe and E:\Era\build\m1\era.exe`)
+  - `tests\m1\run_tests.ps1`: `116 passed, 0 failed, 116 total` (`102` migrated baseline + `10` `V02SyntaxAndTypesTests` + `4` `V02StdlibTests`, zero warnings on `csc.exe /warn:4 /warnaserror+`)
+  - `ude\tests\run_ude_tests.ps1`: `8 passed, 0 failed, 8 total`
+  - `dotnet build Era.sln --configuration Release`: `0 Warning(s), 0 Error(s)` across all 6 `net10.0` projects
+  - `scripts\package.ps1` standalone bundle outside `E:\Era`: `examples\program.era` (`Gokulprasath 10`), `examples\hello_era.era`, and `examples\stdlib_showcase.era` all exit `0`
+  - Linux CI execution remains unverified locally until pushed to GitHub Actions.
