@@ -4,10 +4,14 @@ on:
   push:
     branches:
       - main
+      - master
       - "preview-*"
+    tags:
+      - "v*"
   pull_request:
     branches:
       - main
+      - master
       - "preview-*"
 
 jobs:
@@ -34,3 +38,42 @@ jobs:
 
       - name: Run M1 test suite
         run: dotnet run --project tests/m1/Era.M1.Tests.csproj --configuration Release --no-build
+
+      - name: CLI and packaging smoke check (Linux)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ERA_STDLIB_DIR="$PWD/stdlib"
+          export ERA_M1_BIN_DIR="$PWD/compiler/m1/bin/Release/net10.0"
+          COMPILER_DLL="compiler/m1/bin/Release/net10.0/Era.Compiler.dll"
+          VM_DLL="vm/bin/Release/net10.0/Era.Vm.dll"
+
+          dotnet "$COMPILER_DLL" --version
+          dotnet "$COMPILER_DLL" --help
+          dotnet "$VM_DLL" --version
+          dotnet "$VM_DLL" --help
+
+          TMP_SMOKE="$(mktemp -d)"
+          trap 'rm -rf "$TMP_SMOKE"' EXIT
+
+          dotnet "$VM_DLL" build examples/hello_era.era -o "$TMP_SMOKE/hello_era.erab"
+          dotnet "$VM_DLL" "$TMP_SMOKE/hello_era.erab"
+          dotnet "$VM_DLL" run examples/hello_era.era
+          dotnet "$VM_DLL" run examples/stdlib_showcase.era
+
+          if [ -f scripts/package.sh ]; then
+            STAGE_DIR="$TMP_SMOKE/dist"
+            bash scripts/package.sh "$STAGE_DIR"
+            (
+              unset ERA_STDLIB_DIR ERA_M1_BIN_DIR
+              "$STAGE_DIR/erac" --version
+              "$STAGE_DIR/erac" --help
+              "$STAGE_DIR/era" --version
+              "$STAGE_DIR/era" --help
+              "$STAGE_DIR/era" run "$STAGE_DIR/examples/hello_era.era"
+              "$STAGE_DIR/era" run "$STAGE_DIR/examples/stdlib_showcase.era"
+            )
+          fi
+
+      - name: Benchmark smoke check (Linux)
+        run: bash benchmarks/run_benchmarks.sh --warmups 1 --runs 1 --no-build
