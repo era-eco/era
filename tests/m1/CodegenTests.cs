@@ -113,7 +113,7 @@ namespace Era.M1.Tests
             Assert.Equal(Opcode.HALT, entryLast.Op, "Synthesized entry ends with HALT");
 
             // Library-only module
-            ErabModule lib = CompileSource("function add using a and b returns number. return a + b.");
+            ErabModule lib = CompileSource("function add using a and b returns int. return a + b.");
             ErabValidator.Validate(lib);
             Assert.Equal(-1, lib.EntryFuncIndex, "Library EntryFuncIndex is -1");
         }
@@ -122,10 +122,10 @@ namespace Era.M1.Tests
         public void BytecodeEmitter_NestedCalls_DoNotClobberArgumentRegisters()
         {
             string src =
-                "function mix using a, b and c returns number {\n" +
+                "function mix using a, b and c returns int {\n" +
                 "    return a * 100 + b * 10 + c;\n" +
                 "}\n" +
-                "function add using x and y returns number.\n" +
+                "function add using x and y returns int.\n" +
                 "    return x + y.\n" +
                 "print mix(add(1, 2), mix(3, 4, 5), add(6, 7)).\n";
 
@@ -147,9 +147,9 @@ namespace Era.M1.Tests
         public void BytecodeEmitter_DeduplicatesConstants_And_RespectsZeroRegisterEntry()
         {
             string src =
-                "function f returns number. return 42.\n" +
-                "print 42.\n" +
-                "print 42.\n";
+                "function f returns double. return 42.0.\n" +
+                "print 42.0.\n" +
+                "print 42.0.\n";
 
             ErabModule mod = CompileSource(src);
             ErabValidator.Validate(mod);

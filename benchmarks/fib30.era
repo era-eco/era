@@ -1,15 +1,14 @@
 use System
-use Math
 
-function fib using number n returns number {
+function fib using int n returns int {
     if n <= 1 {
         return n;
     }
     return fib(n - 1) + fib(n - 2);
 }
 
-number started = System.nanoTime();
-number result = fib(30);
-number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+long started = System.nanoTime();
+int result = fib(30);
+long elapsed = (System.nanoTime() - started) / 1000L;
 print result;
 print elapsed;

@@ -97,7 +97,7 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string src =
-                    "function add using A and B returns number.\n" +
+                    "function add using A and B returns int.\n" +
                     "    return A + B.\n" +
                     "\n" +
                     "print add using 2 and 3.\n";
@@ -112,11 +112,11 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string src =
-                    "function mul using number a, number b returns number {\n" +
+                    "function mul using int a, int b returns int {\n" +
                     "    return a * b;\n" +
                     "}\n" +
                     "\n" +
-                    "function sub using a, b returns number {\n" +
+                    "function sub using a, b returns int {\n" +
                     "    return a - b\n" +
                     "}\n" +
                     "\n" +
@@ -134,7 +134,7 @@ namespace Era.M1.Tests
             {
                 string src =
                     "print 1 + 2 * 3 - 4 / 2.\n" +
-                    "print (1 + 2) * (3 - 4) / 2.\n" +
+                    "print (1.0 + 2.0) * (3.0 - 4.0) / 2.0.\n" +
                     "print -5 + +3.\n" +
                     "print --4.\n" +
                     "print -(2 + 3) * 4.\n";
@@ -150,11 +150,11 @@ namespace Era.M1.Tests
             {
                 string src =
                     "print 0.\n" +
-                    "print -0.\n" +
-                    "print -1 * 0.\n" +
+                    "print -0.0.\n" +
+                    "print -1.0 * 0.0.\n" +
                     "print -42.\n" +
-                    "print 5 / 2.\n" +
-                    "print 1000000000000.\n" +
+                    "print 5.0 / 2.0.\n" +
+                    "print 1000000000000L.\n" +
                     "print 3.14159.\n";
 
                 CompileAndRunSuccess(ws, src, "0\n0\n0\n-42\n2.5\n1000000000000\n3.14159\n");
@@ -167,7 +167,7 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string src =
-                    "function sum3 using a, b and c returns number.\n" +
+                    "function sum3 using a, b and c returns int.\n" +
                     "    return a + b + c.\n" +
                     "\n" +
                     "function greet.\n" +
@@ -211,13 +211,13 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string src =
-                    "function first using x returns number.\n" +
+                    "function first using x returns int.\n" +
                     "    return second(x) + 1.\n" +
                     "\n" +
-                    "function second using y returns number.\n" +
+                    "function second using y returns int.\n" +
                     "    return third using y and 2.\n" +
                     "\n" +
-                    "function third using a and b returns number.\n" +
+                    "function third using a and b returns int.\n" +
                     "    return a * b.\n" +
                     "\n" +
                     "print first(5).\n";
@@ -258,7 +258,7 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string libOnly =
-                    "function helper using x returns number.\n" +
+                    "function helper using x returns int.\n" +
                     "    return x + 1.\n";
                 CompileAndRunSuccess(ws, libOnly, string.Empty);
             }
@@ -270,17 +270,17 @@ namespace Era.M1.Tests
             using (TempWorkspace ws = new TempWorkspace())
             {
                 string src =
-                    "function combine using a, b and c returns number {\n" +
-                    "    number local = a * 100 + b * 10 + c;\n" +
+                    "function combine using a, b and c returns int {\n" +
+                    "    int local = a * 100 + b * 10 + c;\n" +
                     "    local = local + 1;\n" +
                     "    return local;\n" +
                     "}\n" +
                     "\n" +
-                    "function dbl using x returns number.\n" +
+                    "function dbl using x returns int.\n" +
                     "    return x * 2.\n" +
                     "\n" +
                     "x = 1\n" +
-                    "number y = x + 1\n" +
+                    "int y = x + 1\n" +
                     "x = x + 2\n" +
                     "print combine(dbl(x), y + 1, combine(1, 2, 3)).\n" +
                     "print x.\n";
@@ -298,7 +298,7 @@ namespace Era.M1.Tests
                     "// Line comment\n" +
                     "/* Multi-line\n" +
                     "   block comment */\n" +
-                    "function f using a returns number.\n" +
+                    "function f using double a returns double.\n" +
                     "    return a +\n" +
                     "        42.\n" +
                     "\n" +
@@ -345,19 +345,19 @@ namespace Era.M1.Tests
                 new string[] { "syntax_missing_expr", "x = .\n" },
                 new string[] { "syntax_bad_function_header", "function 123.\n" },
                 new string[] { "undefined_function", "print nope(1).\n" },
-                new string[] { "arity_mismatch", "function f using a returns number.\n    return a.\nprint f(1, 2).\n" },
+                new string[] { "arity_mismatch", "function f using a returns int.\n    return a.\nprint f(1, 2).\n" },
                 new string[] { "void_in_assignment", "function v.\n    print 1.\nend.\nx = v().\n" },
                 new string[] { "void_in_print", "function v.\n    print 1.\nend.\nprint v().\n" },
                 new string[] { "return_top_level", "return 1.\n" },
                 new string[] { "return_value_in_void", "function v.\n    return 1.\n" },
-                new string[] { "bare_return_in_number_func", "function f returns number.\n    return.\n" },
-                new string[] { "missing_return_in_braced_number_func", "function f returns number {\n    x = 1;\n}\n" },
-                new string[] { "unreachable_after_return_braced", "function f returns number {\n    return 1;\n    print 2;\n}\n" },
+                new string[] { "bare_return_in_int_func", "function f returns int.\n    return.\n" },
+                new string[] { "missing_return_in_braced_int_func", "function f returns int {\n    x = 1;\n}\n" },
+                new string[] { "unreachable_after_return_braced", "function f returns int {\n    return 1;\n    print 2;\n}\n" },
                 new string[] { "undefined_variable", "print unknownVar.\n" },
                 new string[] { "self_referential_first_assign", "x = x + 1.\n" },
-                new string[] { "self_referential_typed_decl", "number x = x + 1.\n" },
-                new string[] { "redeclare_local_number", "number x = 1.\nnumber x = 2.\n" },
-                new string[] { "param_shadows_function", "function f using f returns number.\n    return f.\n" },
+                new string[] { "self_referential_typed_decl", "int x = x + 1.\n" },
+                new string[] { "redeclare_local_int", "int x = 1.\nint x = 2.\n" },
+                new string[] { "param_shadows_function", "function f using f returns int.\n    return f.\n" },
                 new string[] { "duplicate_function", "function f.\n    print 1.\nend.\nfunction f.\n    print 2.\nend.\n" },
                 new string[] { "main_with_params", "function main using x.\n    print x.\n" }
             };
@@ -495,7 +495,7 @@ namespace Era.M1.Tests
             {
                 string smallSrc = ws.WriteFile(
                     "small.era",
-                    "number s = 0;\nloop number i = 0; i < 10; i++ {\n    s = s + i;\n}\nprint s;\n");
+                    "int s = 0;\nloop int i = 0; i < 10; i++ {\n    s = s + i;\n}\nprint s;\n");
                 ToolResult compSmall = TestToolRunner.RunTool("erac", ws.Root, smallSrc);
                 Assert.Equal(0, compSmall.ExitCode, "small compile should succeed: " + compSmall.StdErr);
                 string smallErab = ws.PathOf("small.erab");

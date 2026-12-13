@@ -30,9 +30,9 @@ namespace Era.M1.Tests
         public void ForwardReferences_And_MutualRecursion_Pass1()
         {
             string src =
-                "function a using x returns number.\n" +
+                "function a using x returns int.\n" +
                 "    return b(x) + 1.\n" +
-                "function b using y returns number.\n" +
+                "function b using y returns int.\n" +
                 "    return a(y - 1).\n" +
                 "print a(5).\n";
 
@@ -48,37 +48,37 @@ namespace Era.M1.Tests
         {
             string valid =
                 "x = 10.\n" +
-                "number y = x + 5.\n" +
+                "int y = x + 5.\n" +
                 "x = x + y.\n";
             ResolvedProgram ok = AnalyzeSource(valid);
             ResolvedFunction entry = ok.Functions[ok.EntryFuncIndex];
             Assert.Equal(2, entry.LocalCount, "2 local slots (x, y)");
 
             ExpectSemanticError("x = x + 1.", "self-referential implicit assign");
-            ExpectSemanticError("number x = x + 1.", "self-referential typed decl");
-            ExpectSemanticError("number x = 1. number x = 2.", "duplicate typed decl");
+            ExpectSemanticError("int x = x + 1.", "self-referential typed decl");
+            ExpectSemanticError("int x = 1. int x = 2.", "duplicate typed decl");
         }
 
         [Test]
         public void ShadowingFunctions_Rejected_EvenForwardDeclared()
         {
             ExpectSemanticError(
-                "function helper using x returns number. return x.\n" +
+                "function helper using x returns int. return x.\n" +
                 "helper = 5.",
                 "local shadows earlier function");
 
             ExpectSemanticError(
                 "foo = 5.\n" +
-                "function foo returns number. return 1.",
+                "function foo returns int. return 1.",
                 "local shadows forward function");
 
             ExpectSemanticError(
-                "function f using g returns number. return g.\n" +
-                "function g returns number. return 2.",
+                "function f using g returns int. return g.\n" +
+                "function g returns int. return 2.",
                 "param shadows forward function");
 
             ExpectSemanticError(
-                "function f returns number. return 1.\n" +
+                "function f returns int. return 1.\n" +
                 "x = f.",
                 "function used as value");
         }
@@ -90,12 +90,12 @@ namespace Era.M1.Tests
             ExpectSemanticError("function v. print 1.\nend.\nprint v().", "void in print");
             ExpectSemanticError("function v. print 1.\nend.\nx = 1 + v().", "void in binary expr");
             ExpectSemanticError("function v. print 1.\nend.\nx = -v().", "void in unary expr");
-            ExpectSemanticError("function v. print 1.\nend.\nfunction f using a returns number. return a.\nprint f(v()).", "void as call arg");
-            ExpectSemanticError("function v. print 1.\nend.\nfunction f returns number. return v().", "void in return");
+            ExpectSemanticError("function v. print 1.\nend.\nfunction f using a returns int. return a.\nprint f(v()).", "void as call arg");
+            ExpectSemanticError("function v. print 1.\nend.\nfunction f returns int. return v().", "void in return");
 
             ExpectSemanticError("print nope(1).", "undefined function");
             ExpectSemanticError("print undefVar.", "undefined variable");
-            ExpectSemanticError("function f using a returns number. return a.\nprint f(1, 2).", "arity mismatch");
+            ExpectSemanticError("function f using a returns int. return a.\nprint f(1, 2).", "arity mismatch");
         }
 
         [Test]
@@ -104,9 +104,9 @@ namespace Era.M1.Tests
             ExpectSemanticError("return 1.", "top-level return with value");
             ExpectSemanticError("return.", "top-level bare return");
             ExpectSemanticError("function v. return 1.", "return value in void");
-            ExpectSemanticError("function f returns number. return.", "bare return in number func");
-            ExpectSemanticError("function f returns number { x = 1; }", "missing return in number func");
-            ExpectSemanticError("function f returns number { return 1; x = 2; }", "unreachable after return in number func");
+            ExpectSemanticError("function f returns int. return.", "bare return in int func");
+            ExpectSemanticError("function f returns int { x = 1; }", "missing return in int func");
+            ExpectSemanticError("function f returns int { return 1; x = 2; }", "unreachable after return in int func");
             ExpectSemanticError("function v { return; print 1; }", "unreachable after return in void func");
         }
 
@@ -132,7 +132,7 @@ namespace Era.M1.Tests
             ExpectSemanticError("function need1 using a. print a.\nend.\nneed1.", "bare ident call to non-zero arity");
             ExpectSemanticError("unknownStmt.", "bare undefined ident");
             ExpectSemanticError("function dup. print 1.\nend.\nfunction dup. print 2.\nend.", "duplicate function");
-            ExpectSemanticError("function f using a and a returns number. return a.", "duplicate param");
+            ExpectSemanticError("function f using a and a returns int. return a.", "duplicate param");
 
             // Arity > 255
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
@@ -170,7 +170,7 @@ namespace Era.M1.Tests
             Assert.False(p2.Functions[1].IsSynthesizedEntry, "main is not synthesized");
 
             // Case 3: library only -> EntryFuncIndex == -1
-            ResolvedProgram p3 = AnalyzeSource("function helper using x returns number. return x + 1.");
+            ResolvedProgram p3 = AnalyzeSource("function helper using x returns int. return x + 1.");
             Assert.Equal(-1, p3.EntryFuncIndex, "Library-only EntryFuncIndex is -1");
 
             // Case 4: main with arity > 0 rejected

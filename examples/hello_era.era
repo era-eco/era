@@ -1,27 +1,36 @@
 use System
 use Io
 
-function add using number a and number b returns number {
+function add using int a and int b returns int {
     return a + b;
 }
 
-function sumUpTo using number limit returns number {
-    number total = 0;
-    loop number i = 1; i <= limit; i++ {
+function sumUpTo using int limit returns int {
+    int total = 0;
+    loop int i = 1; i <= limit; i++ {
         total = total + i;
     }
     return total;
 }
 
-function main returns void {
-    Io.println("Hello, ERA v0.1.0!");
-    number combined = add(20, 22);
-    number triangular = sumUpTo(10);
+type HelloEra {
+    function main {
+        Io.println("Hello, ERA v0.2.0!");
+        int combined = add using 20 and 22;
+        int triangular = sumUpTo using 10;
 
-    StringBuilder sb = new StringBuilder();
-    sb.append("add(20, 22) = ").appendNumber(combined);
-    sb.append(", sum(1..10) = ").appendNumber(triangular);
-    Io.println(sb.toString());
+        List of String names = new List;
+        names.add using "ERA";
+        names.add using "v0.2.0";
 
-    System.exit(0);
+        StringBuilder sb = new StringBuilder;
+        sb.append("add(20, 22) = ").appendInt(combined);
+        sb.append(", sum(1..10) = ").appendInt(triangular);
+        Io.println(sb.toString());
+        String first = names.get using 0;
+        String second = names.get using 1;
+        print "Team:", first, second;
+
+        System.exit(0);
+    }
 }

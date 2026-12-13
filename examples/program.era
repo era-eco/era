@@ -1,0 +1,17 @@
+type Main {
+    function main {
+        int roll = 10;
+        String fullName = "Gokulprasath";
+        Student student = new Student using fullName and roll;
+        print student.name, student.number;
+    }
+}
+
+type Student {
+    int number;
+    String name;
+    Student using name and number {
+        set name = name;
+        set number = number;
+    }
+}

@@ -59,12 +59,12 @@ namespace Era.M1.Tests
         public void BooleanAndRelationalOperators_ExecuteCorrectly()
         {
             string src =
-                "function isEven using number n returns boolean {\n" +
+                "function isEven using int n returns bool {\n" +
                 "    return n % 2 == 0;\n" +
                 "}\n" +
                 "\n" +
-                "boolean t = true;\n" +
-                "boolean f = false;\n" +
+                "bool t = true;\n" +
+                "bool f = false;\n" +
                 "print t;\n" +
                 "print f;\n" +
                 "print !t;\n" +
@@ -83,17 +83,17 @@ namespace Era.M1.Tests
         public void ShortCircuit_LogicalAndOr_SkipsRightHandSide()
         {
             string src =
-                "function boom using number x returns boolean {\n" +
+                "function boom using int x returns bool {\n" +
                 "    print 999;\n" +
                 "    return x > 0;\n" +
                 "}\n" +
                 "\n" +
-                "boolean a = false && boom(1);\n" +
-                "boolean b = true || boom(1);\n" +
-                "boolean c = false && (10 / 0 == 1);\n" +
-                "boolean d = true || (10 / 0 == 1);\n" +
-                "boolean e = true && boom(2);\n" +
-                "boolean g = false || boom(0);\n" +
+                "bool a = false && boom(1);\n" +
+                "bool b = true || boom(1);\n" +
+                "bool c = false && (10 / 0 == 1);\n" +
+                "bool d = true || (10 / 0 == 1);\n" +
+                "bool e = true && boom(2);\n" +
+                "bool g = false || boom(0);\n" +
                 "print a; print b; print c; print d; print e; print g;\n";
 
             string output = CompileRoundTripAndExecute(src);
@@ -104,15 +104,15 @@ namespace Era.M1.Tests
         public void IfElseIfElse_AndBlockScoping_AndIncDec()
         {
             string src =
-                "function classify using number n returns number {\n" +
+                "function classify using int n returns int {\n" +
                 "    if n < 0 {\n" +
-                "        number localTag = 100;\n" +
+                "        int localTag = 100;\n" +
                 "        return -1 * localTag;\n" +
                 "    } else if n == 0 {\n" +
-                "        number localTag = 0;\n" +
+                "        int localTag = 0;\n" +
                 "        return localTag;\n" +
                 "    } else {\n" +
-                "        number localTag = 1;\n" +
+                "        int localTag = 1;\n" +
                 "        localTag++;\n" +
                 "        localTag++;\n" +
                 "        localTag--;\n" +
@@ -132,8 +132,8 @@ namespace Era.M1.Tests
         public void Loops_ConditionAndThreePart_WithBreakAndContinue()
         {
             string src =
-                "number sum = 0;\n" +
-                "loop number i = 0; i < 10; i++ {\n" +
+                "int sum = 0;\n" +
+                "loop int i = 0; i < 10; i++ {\n" +
                 "    if i % 2 == 0 {\n" +
                 "        continue;\n" +
                 "    }\n" +
@@ -144,8 +144,8 @@ namespace Era.M1.Tests
                 "}\n" +
                 "print sum;\n" +
                 "\n" +
-                "number countdown = 4;\n" +
-                "number whileSum = 0;\n" +
+                "int countdown = 4;\n" +
+                "int whileSum = 0;\n" +
                 "loop countdown > 0 {\n" +
                 "    countdown--;\n" +
                 "    if countdown == 1 {\n" +
@@ -156,9 +156,9 @@ namespace Era.M1.Tests
                 "print whileSum;\n" +
                 "\n" +
                 "// Nested loop break only breaks inner loop\n" +
-                "number outerHits = 0;\n" +
-                "loop number a = 0; a < 3; a++ {\n" +
-                "    loop number b = 0; b < 5; b++ {\n" +
+                "int outerHits = 0;\n" +
+                "loop int a = 0; a < 3; a++ {\n" +
+                "    loop int b = 0; b < 5; b++ {\n" +
                 "        if b == 2 {\n" +
                 "            break;\n" +
                 "        }\n" +
@@ -208,28 +208,28 @@ namespace Era.M1.Tests
             string[] badPrograms = new string[]
             {
                 "if 1 { print 1. }\n",
-                "boolean b = 1.\n",
-                "number n = true.\n",
+                "bool b = 1.\n",
+                "int n = true.\n",
                 "print !5.\n",
                 "print true + false.\n",
                 "print 1 < true.\n",
                 "print 1 && true.\n",
                 "break.\n",
                 "continue.\n",
-                "boolean b = true. b++.\n",
-                "function f using number x returns number { if x > 0 { return 1. } }\n",
-                "if true { number inside = 5. }\nprint inside.\n",
-                "number a = 1.\nnumber a = 2.\n"
+                "bool b = true. b++.\n",
+                "function f using int x returns int { if x > 0 { return 1. } }\n",
+                "if true { int inside = 5. }\nprint inside.\n",
+                "int a = 1.\nint a = 2.\n"
             };
             string[] expectedFragments = new string[]
             {
-                "boolean",
-                "boolean",
-                "number",
-                "boolean",
-                "number",
-                "number",
-                "boolean",
+                "bool",
+                "bool",
+                "int",
+                "bool",
+                "numeric",
+                "numeric",
+                "bool",
                 "break",
                 "continue",
                 "++",
@@ -260,11 +260,11 @@ namespace Era.M1.Tests
         [Test]
         public void Versioning_M1StaysV10_And_M3EmitsV11WithParamKinds()
         {
-            ErabModule m1Mod = CompileToModule("function add using a and b returns number. return a + b.\nprint add(2, 3).\n");
+            ErabModule m1Mod = CompileToModule("function add using double a and double b returns double. return a + b.\nprint add(2.0, 3.0).\n");
             Assert.Equal((ushort)1, m1Mod.MajorVersion, "M1 major");
-            Assert.Equal((ushort)0, m1Mod.MinorVersion, "Pure M1 stays v1.0");
+            Assert.Equal((ushort)0, m1Mod.MinorVersion, "Pure double M1 stays v1.0");
 
-            ErabModule v11Mod = CompileToModule("function neg using boolean b returns boolean { return !b; }\nprint neg(false).\n");
+            ErabModule v11Mod = CompileToModule("function neg using bool b returns bool { return !b; }\nprint neg(false).\n");
             Assert.Equal((ushort)1, v11Mod.MajorVersion, "M3 major");
             Assert.Equal((ushort)1, v11Mod.MinorVersion, "M3 emits v1.1");
 
@@ -272,15 +272,18 @@ namespace Era.M1.Tests
             ErabModule roundTripped = ErabReader.Deserialize(serialized);
             Assert.Equal((ushort)1, roundTripped.MinorVersion, "Round-trip MinorVersion");
             Assert.Equal(ErabValueKind.Bool, roundTripped.Functions[0].ParamKinds[0], "Round-trip ParamKind");
+
+            ErabModule v13Mod = CompileToModule("function add using int a and int b returns int { return a + b; }\nprint add(2, 3);\n");
+            Assert.Equal((ushort)3, v13Mod.MinorVersion, "v0.2.0 int emits v1.3");
         }
 
         [Test]
         public void Validator_CfgAdversarialRejections()
         {
-            // 1. Version 1.3 rejected vs 1.0/1.1/1.2 accepted
+            // 1. Version 1.4 rejected vs 1.0/1.1/1.2/1.3 accepted
             ErabModule badVer = new ErabModule();
             badVer.MajorVersion = 1;
-            badVer.MinorVersion = 3;
+            badVer.MinorVersion = 4;
             uint fnSym = badVer.InternSymbol("f");
             badVer.Functions.Add(new FunctionEntry(fnSym, 0, ReturnKind.Void, 0, 0, 1));
             badVer.Instructions.Add(new Instruction(Opcode.RET));
@@ -368,7 +371,7 @@ namespace Era.M1.Tests
                 string srcPath = Path.Combine(tempDir, "fib_bool.era");
                 string erabPath = Path.Combine(tempDir, "fib_bool.erab");
                 string src =
-                    "function fib using number n returns number {\n" +
+                    "function fib using int n returns int {\n" +
                     "    if n <= 1 {\n" +
                     "        return n;\n" +
                     "    }\n" +

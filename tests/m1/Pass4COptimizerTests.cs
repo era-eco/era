@@ -28,12 +28,12 @@ namespace Era.M1.Tests
         public void AstOptimizer_ConstantFolding_AlgebraicSimplification_And_DeadBranches()
         {
             string src =
-                "function bump using List<number> hits returns boolean {\n" +
+                "function bump using List<int> hits returns bool {\n" +
                 "    hits.add(1);\n" +
                 "    return true;\n" +
                 "}\n" +
                 "\n" +
-                "function compute using number x returns number {\n" +
+                "function compute using int x returns int {\n" +
                 "    if true {\n" +
                 "        return (x + 0) * 1 - 0 + (2 + 3 * 4);\n" +
                 "    } else {\n" +
@@ -42,15 +42,15 @@ namespace Era.M1.Tests
                 "    }\n" +
                 "}\n" +
                 "\n" +
-                "List<number> hits = new List<number>();\n" +
+                "List<int> hits = new List<int>();\n" +
                 "print compute(6);\n" +
                 "print -(5) + +8;\n" +
                 "print \"alpha\" + \"-\" + \"beta\";\n" +
                 "print !(\"a\" == \"b\") && (10 < 20);\n" +
                 "\n" +
-                "boolean a = false && bump(hits);\n" +
-                "boolean b = true || bump(hits);\n" +
-                "boolean c = !(!true) && (true && a);\n" +
+                "bool a = false && bump(hits);\n" +
+                "bool b = true || bump(hits);\n" +
+                "bool c = !(!true) && (true && a);\n" +
                 "print a;\n" +
                 "print b;\n" +
                 "print c;\n" +
@@ -68,7 +68,7 @@ namespace Era.M1.Tests
                 "    print \"PRUNED_ELSE_BRANCH\";\n" +
                 "}\n" +
                 "\n" +
-                "loop number k = 0; false; k++ {\n" +
+                "loop int k = 0; false; k++ {\n" +
                 "    print \"PRUNED_LOOP_BODY\";\n" +
                 "}\n";
 
@@ -112,7 +112,7 @@ namespace Era.M1.Tests
         {
             string verSrc =
                 "if true {\n" +
-                "    print 1.\n" +
+                "    print true.\n" +
                 "}\n";
             ProgramNode verAst = ModuleLoader.LoadSource(verSrc, "ver_preserve.era");
             ResolvedProgram verResolved = SemanticAnalyzer.Analyze(verAst);
@@ -199,12 +199,12 @@ namespace Era.M1.Tests
         {
             string src =
                 "use Math\n" +
-                "function work using number n returns number {\n" +
+                "function work using int n returns int {\n" +
                 "    return n + 1;\n" +
                 "}\n" +
-                "(number) -> number fn = (x) => work(x) * 2;\n" +
-                "number acc = 0;\n" +
-                "loop number i = 0; i < 60; i++ {\n" +
+                "(int) -> int fn = (x) => work(x) * 2;\n" +
+                "int acc = 0;\n" +
+                "loop int i = 0; i < 60; i++ {\n" +
                 "    acc = acc + fn(i);\n" +
                 "}\n" +
                 "print Math.floor(acc);\n";
@@ -247,8 +247,8 @@ namespace Era.M1.Tests
                 string src =
                     "use Collections\n" +
                     "use Stream\n" +
-                    "List<number> xs = Stream.range(1, 21).filter((n) => n % 2 == 0).toList();\n" +
-                    "print Collections.sum(xs);\n";
+                    "List<int> xs = Stream.range(1, 21).filter((n) => n % 2 == 0).toList();\n" +
+                    "print Collections.sumInts(xs);\n";
                 File.WriteAllText(srcPath, src, new UTF8Encoding(false));
 
                 ToolResult compRes = TestToolRunner.RunTool("erac", tempDir, srcPath, "-o", erabPath);

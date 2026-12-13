@@ -154,7 +154,7 @@ namespace Era.M1.Tests
                     "use Collections\n" +
                     "use Io\n" +
                     "\n" +
-                    "List<number> xs = new List<number>();\n" +
+                    "List<double> xs = new List<double>();\n" +
                     "xs.add(Math.pow(2, 3));\n" +
                     "xs.add(Math.sqrt(81));\n" +
                     "Collections.sort(xs);\n" +
@@ -214,12 +214,26 @@ namespace Era.M1.Tests
             string examplesDir = Path.Combine(repoRoot, "examples");
             string helloSrc = Path.Combine(examplesDir, "hello_era.era");
             string showcaseSrc = Path.Combine(examplesDir, "stdlib_showcase.era");
+            string programSrc = Path.Combine(examplesDir, "program.era");
 
             Assert.True(File.Exists(helloSrc), "Expected example file at " + helloSrc);
             Assert.True(File.Exists(showcaseSrc), "Expected example file at " + showcaseSrc);
+            Assert.True(File.Exists(programSrc), "Expected example file at " + programSrc);
 
             using (TempWorkspace ws = new TempWorkspace())
             {
+                string programErab = ws.PathOf("program.erab");
+                ToolResult programComp = TestToolRunner.RunTool("erac", ws.Root, programSrc, "-o", programErab);
+                Assert.Equal(0, programComp.ExitCode, "erac program.era failed: " + programComp.StdErr);
+                AssertValidErabFile(programErab);
+
+                ToolResult programRun = TestToolRunner.RunTool("era", ws.Root, programErab);
+                Assert.Equal(0, programRun.ExitCode, "era program.erab failed: " + programRun.StdErr);
+                Assert.Equal(
+                    "Gokulprasath 10\n",
+                    NormalizeLines(programRun.StdOut),
+                    "program.era stdout");
+
                 string helloErab = ws.PathOf("hello_era.erab");
                 ToolResult helloComp = TestToolRunner.RunTool("erac", ws.Root, helloSrc, "-o", helloErab);
                 Assert.Equal(0, helloComp.ExitCode, "erac hello_era.era failed: " + helloComp.StdErr);
@@ -228,7 +242,7 @@ namespace Era.M1.Tests
                 ToolResult helloRun = TestToolRunner.RunTool("era", ws.Root, helloErab);
                 Assert.Equal(0, helloRun.ExitCode, "era hello_era.erab failed: " + helloRun.StdErr);
                 Assert.Equal(
-                    "Hello, ERA v0.1.0!\nadd(20, 22) = 42, sum(1..10) = 55\n",
+                    "Hello, ERA v0.2.0!\nadd(20, 22) = 42, sum(1..10) = 55\nTeam: ERA v0.2.0\n",
                     NormalizeLines(helloRun.StdOut),
                     "hello_era.era stdout");
 
@@ -240,7 +254,7 @@ namespace Era.M1.Tests
                 ToolResult showcaseRun = TestToolRunner.RunTool("era", ws.Root, showcaseErab);
                 Assert.Equal(0, showcaseRun.ExitCode, "era stdlib_showcase.erab failed: " + showcaseRun.StdErr);
                 Assert.Equal(
-                    "ERA v0.1.0 Stdlib Showcase\n" +
+                    "ERA v0.2.0 Stdlib Showcase\n" +
                     "Math: sqrt(144)=12, pow(2,8)=256, gcd(48,18)=6\n" +
                     "Stream even squares sorted: [4, 16, 36, 64, 100] (reversed: [100, 64, 36, 16, 4])\n" +
                     "Collections: sum=220, min=4, max=100, first>30=36\n",
