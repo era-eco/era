@@ -30,6 +30,7 @@ namespace Era.M1.Compiler.Sema
             public readonly HashSet<string> LoadedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public readonly List<ProgramNode> ImportedModules = new List<ProgramNode>();
             public readonly HashSet<string> KnownImportedTypeNames = new HashSet<string>(StringComparer.Ordinal);
+            public readonly Dictionary<string, int> KnownImportedGenericArities = new Dictionary<string, int>(StringComparer.Ordinal);
 
             public LoadContext(IEnumerable<string> extraRoots)
             {
@@ -72,19 +73,82 @@ namespace Era.M1.Compiler.Sema
             List<Token> entryTokens = new Lexer.Lexer(effectivePath, sourceText ?? string.Empty).Tokenize();
             List<ImportRequest> entryImports = ExtractUseImports(entryTokens);
 
+            string baseDir = TryGetDirectoryName(effectivePath);
+            if (ShouldAutoImportCollections(entryTokens, entryImports))
+            {
+                string colPath = ResolveImportPath("Collections", false, baseDir, ctx.ExtraRoots);
+                if (colPath != null)
+                {
+                    SourceSpan autoSpan = entryTokens.Count > 0 ? entryTokens[0].Span : new SourceSpan(effectivePath, 1, 1);
+                    entryImports.Add(new ImportRequest("Collections", false, autoSpan));
+                }
+            }
+
             if (entryImports.Count == 0)
             {
                 return new Parser.Parser(entryTokens).ParseProgram();
             }
 
-            string baseDir = TryGetDirectoryName(effectivePath);
             for (int i = 0; i < entryImports.Count; i++)
             {
                 LoadImportRecursive(entryImports[i], baseDir, ctx);
             }
 
-            ProgramNode entryAst = new Parser.Parser(entryTokens, ctx.KnownImportedTypeNames).ParseProgram();
+            ProgramNode entryAst = new Parser.Parser(entryTokens, ctx.KnownImportedTypeNames, ctx.KnownImportedGenericArities).ParseProgram();
             return MergeModules(ctx.ImportedModules, entryAst);
+        }
+
+        private static bool ShouldAutoImportCollections(List<Token> tokens, List<ImportRequest> explicitImports)
+        {
+            for (int i = 0; i < explicitImports.Count; i++)
+            {
+                string spec = explicitImports[i].ModuleSpec;
+                if (string.Equals(spec, "Collections", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("collections.era", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("/collections", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("\\collections", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            var locallyDeclaredTypes = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                if (tokens[i].Kind == TokenKind.KwType)
+                {
+                    int j = i + 1;
+                    while (j < tokens.Count && tokens[j].Kind == TokenKind.Newline) j++;
+                    if (j < tokens.Count && tokens[j].Kind == TokenKind.Ident)
+                    {
+                        locallyDeclaredTypes.Add(tokens[j].Lexeme);
+                    }
+                }
+            }
+
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                Token tok = tokens[i];
+                if (tok.Kind != TokenKind.Ident) continue;
+
+                if (string.Equals(tok.Lexeme, "Map", StringComparison.Ordinal) && !locallyDeclaredTypes.Contains("Map"))
+                {
+                    return true;
+                }
+                if (string.Equals(tok.Lexeme, "Set", StringComparison.Ordinal) && !locallyDeclaredTypes.Contains("Set"))
+                {
+                    return true;
+                }
+                if (string.Equals(tok.Lexeme, "Collections", StringComparison.Ordinal) &&
+                    !locallyDeclaredTypes.Contains("Collections") &&
+                    i + 1 < tokens.Count &&
+                    tokens[i + 1].Kind == TokenKind.Dot)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static string TryNormalizePathIfValid(string path)
@@ -147,7 +211,7 @@ namespace Era.M1.Compiler.Sema
                     LoadImportRecursive(subImports[i], nextDir, ctx);
                 }
 
-                ProgramNode ast = new Parser.Parser(tokens, ctx.KnownImportedTypeNames).ParseProgram();
+                ProgramNode ast = new Parser.Parser(tokens, ctx.KnownImportedTypeNames, ctx.KnownImportedGenericArities).ParseProgram();
                 if (ast.TopLevelStatements.Count > 0)
                 {
                     throw new SemanticException(
@@ -158,6 +222,10 @@ namespace Era.M1.Compiler.Sema
                 for (int t = 0; t < ast.Types.Count; t++)
                 {
                     ctx.KnownImportedTypeNames.Add(ast.Types[t].Name);
+                    if (ast.Types[t].TypeParams.Count > 0)
+                    {
+                        ctx.KnownImportedGenericArities[ast.Types[t].Name] = ast.Types[t].TypeParams.Count;
+                    }
                 }
 
                 ctx.LoadedPaths.Add(canonical);
@@ -217,7 +285,16 @@ namespace Era.M1.Compiler.Sema
                         }
                         else if (target.Kind == TokenKind.Ident)
                         {
-                            requests.Add(new ImportRequest(target.Lexeme, false, tok.Span));
+                            string spec = target.Lexeme;
+                            while (j + 2 < tokens.Count &&
+                                   tokens[j + 1].Kind == TokenKind.Dot &&
+                                   tokens[j + 2].Kind == TokenKind.Ident &&
+                                   tokens[j + 2].Span.Line == tokens[j + 1].Span.Line)
+                            {
+                                spec = spec + "." + tokens[j + 2].Lexeme;
+                                j += 2;
+                            }
+                            requests.Add(new ImportRequest(spec, false, tok.Span));
                         }
                     }
                 }
@@ -369,6 +446,36 @@ namespace Era.M1.Compiler.Sema
         private static string ProbeModuleNameInDir(string dir, string moduleName)
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
+
+            if (moduleName.IndexOf('.') >= 0)
+            {
+                string[] parts = moduleName.Split('.');
+                string relOrig = dir;
+                string relLower = dir;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    if (string.IsNullOrEmpty(parts[i])) return null;
+                    relOrig = Path.Combine(relOrig, parts[i]);
+                    relLower = Path.Combine(relLower, parts[i].ToLowerInvariant());
+                }
+                string lastOrig = parts[parts.Length - 1];
+                string lastLower = lastOrig.ToLowerInvariant();
+                string[] dottedCandidates = new string[]
+                {
+                    relOrig + ".era",
+                    relLower + ".era",
+                    Path.Combine(relOrig, lastOrig + ".era"),
+                    Path.Combine(relLower, lastLower + ".era")
+                };
+                for (int i = 0; i < dottedCandidates.Length; i++)
+                {
+                    if (File.Exists(dottedCandidates[i]))
+                    {
+                        return dottedCandidates[i];
+                    }
+                }
+                return null;
+            }
 
             string lower = moduleName.ToLowerInvariant();
             string[] candidates = new string[]

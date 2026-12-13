@@ -409,20 +409,66 @@ namespace Era.M1.Compiler.Codegen
                 return null;
             }
 
+            if (expr is ResolvedConvertExpr)
+            {
+                var c = (ResolvedConvertExpr)expr;
+                ResolvedExpr op = OptimizeExpr(c.Operand);
+                ResolvedExpr folded = FoldConvert(op, c.Conversion, c.Span);
+                if (folded != null) return folded;
+                return new ResolvedConvertExpr(op, c.Type, c.Conversion, c.Span);
+            }
+
+            if (expr is ResolvedTernaryExpr)
+            {
+                var t = (ResolvedTernaryExpr)expr;
+                ResolvedExpr cond = OptimizeExpr(t.Condition);
+                ResolvedExpr thenE = OptimizeExpr(t.ThenExpr);
+                ResolvedExpr elseE = OptimizeExpr(t.ElseExpr);
+                var constCond = cond as ResolvedBoolExpr;
+                if (constCond != null)
+                {
+                    return constCond.Value ? thenE : elseE;
+                }
+                return new ResolvedTernaryExpr(cond, thenE, elseE, t.Type, t.Span);
+            }
+
             if (expr is ResolvedUnaryExpr)
             {
                 var u = (ResolvedUnaryExpr)expr;
                 ResolvedExpr operand = OptimizeExpr(u.Operand);
-                if (u.Op == UnaryOp.Plus && operand is ResolvedNumberExpr)
+                if (u.Op == UnaryOp.Plus)
                 {
-                    return new ResolvedNumberExpr(((ResolvedNumberExpr)operand).Value, u.Span);
-                }
-                if (u.Op == UnaryOp.Minus && operand is ResolvedNumberExpr)
-                {
-                    double neg = -((ResolvedNumberExpr)operand).Value;
-                    if (!double.IsNaN(neg) && !double.IsInfinity(neg))
+                    if (operand is ResolvedInt32Expr || operand is ResolvedInt64Expr ||
+                        operand is ResolvedFloat32Expr || operand is ResolvedNumberExpr)
                     {
-                        return new ResolvedNumberExpr(neg, u.Span);
+                        return operand;
+                    }
+                }
+                if (u.Op == UnaryOp.Minus)
+                {
+                    if (operand is ResolvedInt32Expr)
+                    {
+                        return new ResolvedInt32Expr(unchecked(-((ResolvedInt32Expr)operand).Value), u.Span);
+                    }
+                    if (operand is ResolvedInt64Expr)
+                    {
+                        return new ResolvedInt64Expr(unchecked(-((ResolvedInt64Expr)operand).Value), u.Span);
+                    }
+                    if (operand is ResolvedFloat32Expr)
+                    {
+                        float negF = -((ResolvedFloat32Expr)operand).Value;
+                        if (!float.IsNaN(negF) && !float.IsInfinity(negF))
+                        {
+                            return new ResolvedFloat32Expr(negF, u.Span);
+                        }
+                    }
+                    if (operand is ResolvedNumberExpr)
+                    {
+                        double neg = -((ResolvedNumberExpr)operand).Value;
+                        if (!double.IsNaN(neg) && !double.IsInfinity(neg))
+                        {
+                            return new ResolvedNumberExpr(neg, u.Span);
+                        }
                     }
                 }
                 if (u.Op == UnaryOp.Not)
@@ -445,7 +491,34 @@ namespace Era.M1.Compiler.Codegen
                 ResolvedExpr left = OptimizeExpr(b.Left);
                 ResolvedExpr right = OptimizeExpr(b.Right);
 
-                // Constant folding: number op number
+                // Constant folding: int op int (preserving wrap semantics & div-by-zero traps)
+                var lI32 = left as ResolvedInt32Expr;
+                var rI32 = right as ResolvedInt32Expr;
+                if (lI32 != null && rI32 != null)
+                {
+                    ResolvedExpr foldedI32 = FoldInt32Binary(b.Op, lI32.Value, rI32.Value, b.Span);
+                    if (foldedI32 != null) return foldedI32;
+                }
+
+                // Constant folding: long op long
+                var lI64 = left as ResolvedInt64Expr;
+                var rI64 = right as ResolvedInt64Expr;
+                if (lI64 != null && rI64 != null)
+                {
+                    ResolvedExpr foldedI64 = FoldInt64Binary(b.Op, lI64.Value, rI64.Value, b.Span);
+                    if (foldedI64 != null) return foldedI64;
+                }
+
+                // Constant folding: float op float
+                var lF32 = left as ResolvedFloat32Expr;
+                var rF32 = right as ResolvedFloat32Expr;
+                if (lF32 != null && rF32 != null)
+                {
+                    ResolvedExpr foldedF32 = FoldFloat32Binary(b.Op, lF32.Value, rF32.Value, b.Span);
+                    if (foldedF32 != null) return foldedF32;
+                }
+
+                // Constant folding: double op double
                 var lNum = left as ResolvedNumberExpr;
                 var rNum = right as ResolvedNumberExpr;
                 if (lNum != null && rNum != null)
@@ -454,7 +527,7 @@ namespace Era.M1.Compiler.Codegen
                     if (foldedNum != null) return foldedNum;
                 }
 
-                // Constant folding: boolean op boolean
+                // Constant folding: bool op bool
                 var lBool = left as ResolvedBoolExpr;
                 var rBool = right as ResolvedBoolExpr;
                 if (lBool != null && rBool != null)
@@ -468,7 +541,7 @@ namespace Era.M1.Compiler.Codegen
                     }
                 }
 
-                // Constant folding: string op string
+                // Constant folding: String op String
                 var lStr = left as ResolvedStringExpr;
                 var rStr = right as ResolvedStringExpr;
                 if (lStr != null && rStr != null)
@@ -500,7 +573,37 @@ namespace Era.M1.Compiler.Codegen
                 }
 
                 // Algebraic numeric identities (side-effect safe)
-                if (b.Type == EraType.Number)
+                if (b.Type == EraType.Int32)
+                {
+                    if (rI32 != null)
+                    {
+                        if ((b.Op == BinaryOp.Add || b.Op == BinaryOp.Sub) && rI32.Value == 0) return left;
+                        if ((b.Op == BinaryOp.Mul || b.Op == BinaryOp.Div) && rI32.Value == 1) return left;
+                        if (b.Op == BinaryOp.Mul && rI32.Value == 0 && IsSimplePure(left)) return new ResolvedInt32Expr(0, b.Span);
+                    }
+                    if (lI32 != null)
+                    {
+                        if (b.Op == BinaryOp.Add && lI32.Value == 0) return right;
+                        if (b.Op == BinaryOp.Mul && lI32.Value == 1) return right;
+                        if (b.Op == BinaryOp.Mul && lI32.Value == 0 && IsSimplePure(right)) return new ResolvedInt32Expr(0, b.Span);
+                    }
+                }
+                else if (b.Type == EraType.Int64)
+                {
+                    if (rI64 != null)
+                    {
+                        if ((b.Op == BinaryOp.Add || b.Op == BinaryOp.Sub) && rI64.Value == 0L) return left;
+                        if ((b.Op == BinaryOp.Mul || b.Op == BinaryOp.Div) && rI64.Value == 1L) return left;
+                        if (b.Op == BinaryOp.Mul && rI64.Value == 0L && IsSimplePure(left)) return new ResolvedInt64Expr(0L, b.Span);
+                    }
+                    if (lI64 != null)
+                    {
+                        if (b.Op == BinaryOp.Add && lI64.Value == 0L) return right;
+                        if (b.Op == BinaryOp.Mul && lI64.Value == 1L) return right;
+                        if (b.Op == BinaryOp.Mul && lI64.Value == 0L && IsSimplePure(right)) return new ResolvedInt64Expr(0L, b.Span);
+                    }
+                }
+                else if (b.Type == EraType.Double)
                 {
                     if (rNum != null)
                     {
@@ -573,6 +676,18 @@ namespace Era.M1.Compiler.Codegen
                 return new ResolvedStringSliceExpr(OptimizeExpr(ss.Target), OptimizeExpr(ss.Start), OptimizeExpr(ss.Length), ss.Span);
             }
 
+            if (expr is ResolvedStringSubstringExpr)
+            {
+                var ss = (ResolvedStringSubstringExpr)expr;
+                return new ResolvedStringSubstringExpr(OptimizeExpr(ss.Target), OptimizeExpr(ss.Start), OptimizeExpr(ss.End), ss.Span);
+            }
+
+            if (expr is ResolvedStringEndsWithExpr)
+            {
+                var ew = (ResolvedStringEndsWithExpr)expr;
+                return new ResolvedStringEndsWithExpr(OptimizeExpr(ew.Target), OptimizeExpr(ew.Suffix), ew.Span);
+            }
+
             if (expr is ResolvedListLenExpr)
             {
                 var ll = (ResolvedListLenExpr)expr;
@@ -597,6 +712,18 @@ namespace Era.M1.Compiler.Codegen
                 return new ResolvedListSetExpr(OptimizeExpr(ls.Target), OptimizeExpr(ls.Index), OptimizeExpr(ls.Value), ls.ElementType, ls.Span);
             }
 
+            if (expr is ResolvedListInsertExpr)
+            {
+                var li = (ResolvedListInsertExpr)expr;
+                return new ResolvedListInsertExpr(OptimizeExpr(li.Target), OptimizeExpr(li.Index), OptimizeExpr(li.Value), li.ElementType, li.Span);
+            }
+
+            if (expr is ResolvedListIndexOfExpr)
+            {
+                var io = (ResolvedListIndexOfExpr)expr;
+                return new ResolvedListIndexOfExpr(OptimizeExpr(io.Target), OptimizeExpr(io.Item), io.ElementType, io.Span);
+            }
+
             return expr;
         }
 
@@ -613,12 +740,176 @@ namespace Era.M1.Compiler.Codegen
 
         private static bool IsSimplePure(ResolvedExpr expr)
         {
-            return expr is ResolvedNumberExpr
+            return expr is ResolvedInt32Expr
+                || expr is ResolvedInt64Expr
+                || expr is ResolvedFloat32Expr
+                || expr is ResolvedNumberExpr
                 || expr is ResolvedBoolExpr
                 || expr is ResolvedStringExpr
                 || expr is ResolvedNullExpr
                 || expr is ResolvedVarExpr
                 || expr is ResolvedCaptureExpr;
+        }
+
+        private static ResolvedExpr FoldConvert(ResolvedExpr op, ConvKind conv, Lexer.SourceSpan span)
+        {
+            switch (conv)
+            {
+                case ConvKind.I2L:
+                    if (op is ResolvedInt32Expr) return new ResolvedInt64Expr((long)((ResolvedInt32Expr)op).Value, span);
+                    return null;
+                case ConvKind.I2F:
+                    if (op is ResolvedInt32Expr) return new ResolvedFloat32Expr((float)((ResolvedInt32Expr)op).Value, span);
+                    return null;
+                case ConvKind.I2D:
+                    if (op is ResolvedInt32Expr) return new ResolvedNumberExpr((double)((ResolvedInt32Expr)op).Value, span);
+                    return null;
+                case ConvKind.L2I:
+                    if (op is ResolvedInt64Expr) return new ResolvedInt32Expr(unchecked((int)((ResolvedInt64Expr)op).Value), span);
+                    return null;
+                case ConvKind.L2F:
+                    if (op is ResolvedInt64Expr) return new ResolvedFloat32Expr((float)((ResolvedInt64Expr)op).Value, span);
+                    return null;
+                case ConvKind.L2D:
+                    if (op is ResolvedInt64Expr) return new ResolvedNumberExpr((double)((ResolvedInt64Expr)op).Value, span);
+                    return null;
+                case ConvKind.F2D:
+                    if (op is ResolvedFloat32Expr) return new ResolvedNumberExpr((double)((ResolvedFloat32Expr)op).Value, span);
+                    return null;
+                case ConvKind.D2F:
+                    if (op is ResolvedNumberExpr)
+                    {
+                        float fv = (float)((ResolvedNumberExpr)op).Value;
+                        if (!float.IsNaN(fv) && !float.IsInfinity(fv))
+                        {
+                            return new ResolvedFloat32Expr(fv, span);
+                        }
+                    }
+                    return null;
+                case ConvKind.F2I:
+                    if (op is ResolvedFloat32Expr)
+                    {
+                        float fv = ((ResolvedFloat32Expr)op).Value;
+                        if (!float.IsNaN(fv) && !float.IsInfinity(fv) && fv >= int.MinValue && fv <= int.MaxValue)
+                        {
+                            return new ResolvedInt32Expr(unchecked((int)fv), span);
+                        }
+                    }
+                    return null;
+                case ConvKind.F2L:
+                    if (op is ResolvedFloat32Expr)
+                    {
+                        float fv = ((ResolvedFloat32Expr)op).Value;
+                        if (!float.IsNaN(fv) && !float.IsInfinity(fv) && fv >= long.MinValue && fv < 9223372036854775808.0f)
+                        {
+                            return new ResolvedInt64Expr(unchecked((long)fv), span);
+                        }
+                    }
+                    return null;
+                case ConvKind.D2I:
+                    if (op is ResolvedNumberExpr)
+                    {
+                        double dv = ((ResolvedNumberExpr)op).Value;
+                        if (!double.IsNaN(dv) && !double.IsInfinity(dv) && dv >= int.MinValue && dv <= int.MaxValue)
+                        {
+                            return new ResolvedInt32Expr(unchecked((int)dv), span);
+                        }
+                    }
+                    return null;
+                case ConvKind.D2L:
+                    if (op is ResolvedNumberExpr)
+                    {
+                        double dv = ((ResolvedNumberExpr)op).Value;
+                        if (!double.IsNaN(dv) && !double.IsInfinity(dv) && dv >= long.MinValue && dv < 9223372036854775808.0)
+                        {
+                            return new ResolvedInt64Expr(unchecked((long)dv), span);
+                        }
+                    }
+                    return null;
+                default:
+                    return null;
+            }
+        }
+
+        private static ResolvedExpr FoldInt32Binary(BinaryOp op, int l, int r, Lexer.SourceSpan span)
+        {
+            switch (op)
+            {
+                case BinaryOp.Add: return new ResolvedInt32Expr(unchecked(l + r), span);
+                case BinaryOp.Sub: return new ResolvedInt32Expr(unchecked(l - r), span);
+                case BinaryOp.Mul: return new ResolvedInt32Expr(unchecked(l * r), span);
+                case BinaryOp.Div:
+                    if (r == 0 || (l == int.MinValue && r == -1)) return null;
+                    return new ResolvedInt32Expr(l / r, span);
+                case BinaryOp.Mod:
+                    if (r == 0 || (l == int.MinValue && r == -1)) return null;
+                    return new ResolvedInt32Expr(l % r, span);
+                case BinaryOp.Eq: return new ResolvedBoolExpr(l == r, span);
+                case BinaryOp.Ne: return new ResolvedBoolExpr(l != r, span);
+                case BinaryOp.Lt: return new ResolvedBoolExpr(l < r, span);
+                case BinaryOp.Le: return new ResolvedBoolExpr(l <= r, span);
+                case BinaryOp.Gt: return new ResolvedBoolExpr(l > r, span);
+                case BinaryOp.Ge: return new ResolvedBoolExpr(l >= r, span);
+                default:
+                    return null;
+            }
+        }
+
+        private static ResolvedExpr FoldInt64Binary(BinaryOp op, long l, long r, Lexer.SourceSpan span)
+        {
+            switch (op)
+            {
+                case BinaryOp.Add: return new ResolvedInt64Expr(unchecked(l + r), span);
+                case BinaryOp.Sub: return new ResolvedInt64Expr(unchecked(l - r), span);
+                case BinaryOp.Mul: return new ResolvedInt64Expr(unchecked(l * r), span);
+                case BinaryOp.Div:
+                    if (r == 0L || (l == long.MinValue && r == -1L)) return null;
+                    return new ResolvedInt64Expr(l / r, span);
+                case BinaryOp.Mod:
+                    if (r == 0L || (l == long.MinValue && r == -1L)) return null;
+                    return new ResolvedInt64Expr(l % r, span);
+                case BinaryOp.Eq: return new ResolvedBoolExpr(l == r, span);
+                case BinaryOp.Ne: return new ResolvedBoolExpr(l != r, span);
+                case BinaryOp.Lt: return new ResolvedBoolExpr(l < r, span);
+                case BinaryOp.Le: return new ResolvedBoolExpr(l <= r, span);
+                case BinaryOp.Gt: return new ResolvedBoolExpr(l > r, span);
+                case BinaryOp.Ge: return new ResolvedBoolExpr(l >= r, span);
+                default:
+                    return null;
+            }
+        }
+
+        private static ResolvedExpr FoldFloat32Binary(BinaryOp op, float l, float r, Lexer.SourceSpan span)
+        {
+            float val;
+            switch (op)
+            {
+                case BinaryOp.Add: val = l + r; break;
+                case BinaryOp.Sub: val = l - r; break;
+                case BinaryOp.Mul: val = l * r; break;
+                case BinaryOp.Div:
+                    if (r == 0.0f) return null;
+                    val = l / r;
+                    break;
+                case BinaryOp.Mod:
+                    if (r == 0.0f) return null;
+                    val = l % r;
+                    break;
+                case BinaryOp.Eq: return new ResolvedBoolExpr(l == r, span);
+                case BinaryOp.Ne: return new ResolvedBoolExpr(l != r, span);
+                case BinaryOp.Lt: return new ResolvedBoolExpr(l < r, span);
+                case BinaryOp.Le: return new ResolvedBoolExpr(l <= r, span);
+                case BinaryOp.Gt: return new ResolvedBoolExpr(l > r, span);
+                case BinaryOp.Ge: return new ResolvedBoolExpr(l >= r, span);
+                default:
+                    return null;
+            }
+
+            if (float.IsNaN(val) || float.IsInfinity(val))
+            {
+                return null;
+            }
+            return new ResolvedFloat32Expr(val, span);
         }
 
         private static ResolvedExpr FoldNumberBinary(BinaryOp op, double l, double r, Lexer.SourceSpan span)

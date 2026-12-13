@@ -384,12 +384,24 @@ namespace Era.Ude.Core
             for (int i = 0; i < ast.Functions.Count; i++)
             {
                 FunctionDeclNode fn = ast.Functions[i];
-                string sig = BuildSignature(fn);
+                string sig = BuildSignature(fn.Name, fn);
                 target.Add(new FunctionSymbolInfo(fn.Name, sig, fn.ReturnTypeName, fn.Span.Line, fn.Span.Column));
+            }
+
+            for (int t = 0; t < ast.Types.Count; t++)
+            {
+                TypeDeclNode td = ast.Types[t];
+                for (int m = 0; m < td.Methods.Count; m++)
+                {
+                    FunctionDeclNode method = td.Methods[m];
+                    string qualified = td.Name + "." + method.Name;
+                    string sig = BuildSignature(qualified, method);
+                    target.Add(new FunctionSymbolInfo(qualified, sig, method.ReturnTypeName, method.Span.Line, method.Span.Column));
+                }
             }
         }
 
-        private static string BuildSignature(FunctionDeclNode fn)
+        private static string BuildSignature(string displayName, FunctionDeclNode fn)
         {
             var parts = new string[fn.Params.Count];
             for (int i = 0; i < fn.Params.Count; i++)
@@ -400,7 +412,7 @@ namespace Era.Ude.Core
             return string.Format(
                 CultureInfo.InvariantCulture,
                 "{0}({1}) -> {2}",
-                fn.Name,
+                displayName,
                 string.Join(", ", parts),
                 fn.ReturnTypeName);
         }

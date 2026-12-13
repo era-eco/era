@@ -8,13 +8,26 @@ namespace Era.Ude.Desktop
     public static class EditorHelper
     {
         public const string DefaultSampleCode =
-            "// ERA Milestone 1 Sample\r\n" +
-            "function add using A and B returns number.\r\n" +
-            "    return A + B.\r\n" +
+            "// ERA v0.2.0 Sample\r\n" +
+            "// Tip: import standard library modules with: use Math\r\n" +
+            "function add using int a and int b returns int {\r\n" +
+            "    return a + b;\r\n" +
+            "}\r\n" +
             "\r\n" +
-            "function main.\r\n" +
-            "    total = add(15, 27).\r\n" +
-            "    print total.\r\n";
+            "function main {\r\n" +
+            "    int total = add using 15 and 27;\r\n" +
+            "    long big = 3000000000L;\r\n" +
+            "    float ratio = 0.5f;\r\n" +
+            "    double exact = ratio + 1.5;\r\n" +
+            "    bool ready = big > 0L && exact > 1.0;\r\n" +
+            "    List of String tags = new List of String;\r\n" +
+            "    tags.add using \"ERA\";\r\n" +
+            "    loop int i = 0; i < tags.size; i++ {\r\n" +
+            "        if ready {\r\n" +
+            "            print tags.get(i), total;\r\n" +
+            "        }\r\n" +
+            "    }\r\n" +
+            "}\r\n";
 
         public static string BuildLineNumbersText(string text)
         {

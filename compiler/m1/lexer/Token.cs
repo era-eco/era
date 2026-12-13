@@ -11,10 +11,13 @@ namespace Era.M1.Compiler.Lexer
         KwReturns,
         KwReturn,
         KwPrint,
-        KwNumber,
+        KwInt,
+        KwLong,
+        KwFloat,
+        KwDouble,
+        KwBool,
         KwVoid,
         KwEnd,
-        KwBoolean,
         KwTrue,
         KwFalse,
         KwIf,
@@ -22,7 +25,6 @@ namespace Era.M1.Compiler.Lexer
         KwLoop,
         KwBreak,
         KwContinue,
-        KwString,
         KwList,
         KwType,
         KwSet,
@@ -31,10 +33,14 @@ namespace Era.M1.Compiler.Lexer
         KwUse,
         KwStatic,
         KwConst,
+        ReservedKeyword,
 
         // Identifiers & Literals
         Ident,
-        Number,
+        IntLiteral,
+        LongLiteral,
+        FloatLiteral,
+        DoubleLiteral,
         StringLiteral,
 
         // Operators
@@ -57,12 +63,16 @@ namespace Era.M1.Compiler.Lexer
         MinusMinus,
         Arrow,
         FatArrow,
+        Question,
+        Colon,
 
         // Punctuation
         LParen,
         RParen,
         LBrace,
         RBrace,
+        LBracket,
+        RBracket,
         Comma,
         Dot,
         Semicolon,
@@ -134,18 +144,46 @@ namespace Era.M1.Compiler.Lexer
         public TokenKind Kind { get; private set; }
         public string Lexeme { get; private set; }
         public double NumberValue { get; private set; }
+        public long Int64Value { get; private set; }
+        public float Float32Value { get; private set; }
+        public bool IsMinMagnitude { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public Token(TokenKind kind, string lexeme, SourceSpan span)
-            : this(kind, lexeme, 0.0, span)
+            : this(kind, lexeme, 0.0, 0L, 0.0f, false, span)
         {
         }
 
         public Token(TokenKind kind, string lexeme, double numberValue, SourceSpan span)
+            : this(kind, lexeme, numberValue, 0L, 0.0f, false, span)
+        {
+        }
+
+        public Token(TokenKind kind, string lexeme, long int64Value, bool isMinMagnitude, SourceSpan span)
+            : this(kind, lexeme, (double)int64Value, int64Value, (float)int64Value, isMinMagnitude, span)
+        {
+        }
+
+        public Token(TokenKind kind, string lexeme, float float32Value, SourceSpan span)
+            : this(kind, lexeme, (double)float32Value, 0L, float32Value, false, span)
+        {
+        }
+
+        private Token(
+            TokenKind kind,
+            string lexeme,
+            double numberValue,
+            long int64Value,
+            float float32Value,
+            bool isMinMagnitude,
+            SourceSpan span)
         {
             Kind = kind;
             Lexeme = lexeme ?? string.Empty;
             NumberValue = numberValue;
+            Int64Value = int64Value;
+            Float32Value = float32Value;
+            IsMinMagnitude = isMinMagnitude;
             Span = span;
         }
 

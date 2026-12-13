@@ -29,7 +29,7 @@
       "patterns": [
         {
           "name": "keyword.control.era",
-          "match": "\\b(function|using|and|returns|return|print|end|if|else|loop|break|continue|use|type|set|new)\\b"
+          "match": "\\b(function|using|and|returns|return|print|end|if|else|loop|break|continue|use|type|set|new|of|static|const|true|false|null)\\b"
         }
       ]
     },
@@ -37,7 +37,7 @@
       "patterns": [
         {
           "name": "storage.type.era",
-          "match": "\\b(number|void|boolean|string|int|bool|String|List)\\b"
+          "match": "\\b(int|long|float|double|bool|void|String|Integer|Long|Float|Double|Boolean|List|Map|Set|Collections)\\b"
         }
       ]
     },
@@ -45,7 +45,7 @@
       "patterns": [
         {
           "name": "constant.numeric.era",
-          "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+          "match": "\\b[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?[lLfFdD]?\\b"
         }
       ]
     },
@@ -53,7 +53,7 @@
       "patterns": [
         {
           "name": "keyword.operator.era",
-          "match": "(\\+|-|\\*|/|=|==|!=|<=|>=|<|>)"
+          "match": "(\\+\\+|--|->|=>|&&|\\|\\||==|!=|<=|>=|\\+|-|\\*|/|%|=|<|>|!|\\?|:)"
         }
       ]
     }

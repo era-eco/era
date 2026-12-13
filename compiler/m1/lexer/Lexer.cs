@@ -21,10 +21,13 @@ namespace Era.M1.Compiler.Lexer
             { "returns", TokenKind.KwReturns },
             { "return", TokenKind.KwReturn },
             { "print", TokenKind.KwPrint },
-            { "number", TokenKind.KwNumber },
+            { "int", TokenKind.KwInt },
+            { "long", TokenKind.KwLong },
+            { "float", TokenKind.KwFloat },
+            { "double", TokenKind.KwDouble },
+            { "bool", TokenKind.KwBool },
             { "void", TokenKind.KwVoid },
             { "end", TokenKind.KwEnd },
-            { "boolean", TokenKind.KwBoolean },
             { "true", TokenKind.KwTrue },
             { "false", TokenKind.KwFalse },
             { "if", TokenKind.KwIf },
@@ -32,7 +35,6 @@ namespace Era.M1.Compiler.Lexer
             { "loop", TokenKind.KwLoop },
             { "break", TokenKind.KwBreak },
             { "continue", TokenKind.KwContinue },
-            { "string", TokenKind.KwString },
             { "List", TokenKind.KwList },
             { "type", TokenKind.KwType },
             { "set", TokenKind.KwSet },
@@ -41,6 +43,39 @@ namespace Era.M1.Compiler.Lexer
             { "use", TokenKind.KwUse },
             { "static", TokenKind.KwStatic },
             { "const", TokenKind.KwConst }
+        };
+
+        private static readonly HashSet<string> ReservedFutureKeywords = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "class",
+            "Class",
+            "try",
+            "catch",
+            "finally",
+            "throw",
+            "extends",
+            "implements",
+            "interface",
+            "abstract",
+            "override",
+            "public",
+            "private",
+            "protected",
+            "super",
+            "enum",
+            "match",
+            "async",
+            "await",
+            "package",
+            "import",
+            "final",
+            "byte",
+            "short",
+            "char",
+            "own",
+            "move",
+            "borrow",
+            "with"
         };
 
         public Lexer(string file, string source)
@@ -244,6 +279,14 @@ namespace Era.M1.Compiler.Lexer
                         Advance();
                         tokens.Add(new Token(TokenKind.PipePipe, "||", tokSpan));
                         break;
+                    case '?':
+                        Advance();
+                        tokens.Add(new Token(TokenKind.Question, "?", tokSpan));
+                        break;
+                    case ':':
+                        Advance();
+                        tokens.Add(new Token(TokenKind.Colon, ":", tokSpan));
+                        break;
                     case '(':
                         Advance();
                         tokens.Add(new Token(TokenKind.LParen, "(", tokSpan));
@@ -259,6 +302,14 @@ namespace Era.M1.Compiler.Lexer
                     case '}':
                         Advance();
                         tokens.Add(new Token(TokenKind.RBrace, "}", tokSpan));
+                        break;
+                    case '[':
+                        Advance();
+                        tokens.Add(new Token(TokenKind.LBracket, "[", tokSpan));
+                        break;
+                    case ']':
+                        Advance();
+                        tokens.Add(new Token(TokenKind.RBracket, "]", tokSpan));
                         break;
                     case ',':
                         Advance();
@@ -332,6 +383,8 @@ namespace Era.M1.Compiler.Lexer
         {
             var startSpan = CurrentSpan();
             int startPos = _pos;
+            bool hasDot = false;
+            bool hasExp = false;
 
             while (!IsAtEnd() && IsDigit(Peek()))
             {
@@ -341,6 +394,7 @@ namespace Era.M1.Compiler.Lexer
             // Dot-disambiguation invariant: consume '.' only if followed by a digit.
             if (!IsAtEnd() && Peek() == '.' && IsDigit(PeekNext()))
             {
+                hasDot = true;
                 Advance(); // '.'
                 while (!IsAtEnd() && IsDigit(Peek()))
                 {
@@ -348,33 +402,163 @@ namespace Era.M1.Compiler.Lexer
                 }
             }
 
-            string lexeme = _source.Substring(startPos, _pos - startPos);
-            double value;
-            try
+            if (!IsAtEnd() && (Peek() == 'e' || Peek() == 'E'))
             {
-                value = double.Parse(lexeme, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+                char next = PeekNext();
+                if (IsDigit(next) || ((next == '+' || next == '-') && IsDigit(PeekAt(2))))
+                {
+                    hasExp = true;
+                    Advance(); // 'e' or 'E'
+                    if (Peek() == '+' || Peek() == '-')
+                    {
+                        Advance();
+                    }
+                    while (!IsAtEnd() && IsDigit(Peek()))
+                    {
+                        Advance();
+                    }
+                }
             }
-            catch (OverflowException)
+
+            int numericEndPos = _pos;
+            char suffix = '\0';
+            if (!IsAtEnd())
             {
-                throw new LexerException(
-                    string.Format("Numeric literal '{0}' overflows IEEE-754 double", lexeme),
-                    startSpan);
+                char p = Peek();
+                if (p == 'L' || p == 'l' || p == 'f' || p == 'F' || p == 'd' || p == 'D')
+                {
+                    suffix = p;
+                    Advance();
+                }
             }
-            catch (FormatException)
+
+            if (!IsAtEnd() && IsIdentPart(Peek()))
             {
+                while (!IsAtEnd() && IsIdentPart(Peek()))
+                {
+                    Advance();
+                }
+                string badLexeme = _source.Substring(startPos, _pos - startPos);
                 throw new LexerException(
-                    string.Format("Invalid numeric literal '{0}'", lexeme),
+                    string.Format("Invalid numeric literal '{0}'", badLexeme),
                     startSpan);
             }
 
-            if (double.IsInfinity(value) || double.IsNaN(value))
+            string numericPart = _source.Substring(startPos, numericEndPos - startPos);
+            string fullLexeme = _source.Substring(startPos, _pos - startPos);
+
+            if (suffix == 'L' || suffix == 'l')
             {
+                if (hasDot || hasExp)
+                {
+                    throw new LexerException(
+                        string.Format("Invalid long literal '{0}'", fullLexeme),
+                        startSpan);
+                }
+                ulong uval;
+                if (!ulong.TryParse(numericPart, NumberStyles.None, CultureInfo.InvariantCulture, out uval))
+                {
+                    throw new LexerException(
+                        string.Format("Long literal '{0}' is out of range for 64-bit signed long", fullLexeme),
+                        startSpan);
+                }
+                if (uval <= (ulong)long.MaxValue)
+                {
+                    return new Token(TokenKind.LongLiteral, fullLexeme, (long)uval, false, startSpan);
+                }
+                if (uval == 9223372036854775808UL)
+                {
+                    return new Token(TokenKind.LongLiteral, fullLexeme, 0L, true, startSpan);
+                }
                 throw new LexerException(
-                    string.Format("Numeric literal '{0}' overflows IEEE-754 double", lexeme),
+                    string.Format("Long literal '{0}' is out of range for 64-bit signed long", fullLexeme),
                     startSpan);
             }
 
-            return new Token(TokenKind.Number, lexeme, value, startSpan);
+            if (suffix == 'f' || suffix == 'F')
+            {
+                float fval;
+                try
+                {
+                    fval = float.Parse(
+                        numericPart,
+                        NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
+                        CultureInfo.InvariantCulture);
+                }
+                catch (OverflowException)
+                {
+                    throw new LexerException(
+                        string.Format("Float literal '{0}' overflows IEEE-754 float", fullLexeme),
+                        startSpan);
+                }
+                catch (FormatException)
+                {
+                    throw new LexerException(
+                        string.Format("Invalid float literal '{0}'", fullLexeme),
+                        startSpan);
+                }
+
+                if (float.IsInfinity(fval) || float.IsNaN(fval))
+                {
+                    throw new LexerException(
+                        string.Format("Float literal '{0}' overflows IEEE-754 float", fullLexeme),
+                        startSpan);
+                }
+
+                return new Token(TokenKind.FloatLiteral, fullLexeme, fval, startSpan);
+            }
+
+            if (suffix == 'd' || suffix == 'D' || hasDot || hasExp)
+            {
+                double dval;
+                try
+                {
+                    dval = double.Parse(
+                        numericPart,
+                        NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
+                        CultureInfo.InvariantCulture);
+                }
+                catch (OverflowException)
+                {
+                    throw new LexerException(
+                        string.Format("Numeric literal '{0}' overflows IEEE-754 double", fullLexeme),
+                        startSpan);
+                }
+                catch (FormatException)
+                {
+                    throw new LexerException(
+                        string.Format("Invalid numeric literal '{0}'", fullLexeme),
+                        startSpan);
+                }
+
+                if (double.IsInfinity(dval) || double.IsNaN(dval))
+                {
+                    throw new LexerException(
+                        string.Format("Numeric literal '{0}' overflows IEEE-754 double", fullLexeme),
+                        startSpan);
+                }
+
+                return new Token(TokenKind.DoubleLiteral, fullLexeme, dval, startSpan);
+            }
+
+            ulong intVal;
+            if (!ulong.TryParse(numericPart, NumberStyles.None, CultureInfo.InvariantCulture, out intVal))
+            {
+                throw new LexerException(
+                    string.Format("Integer literal '{0}' is out of range for 32-bit int (-2147483648..2147483647); use '{0}L' for long", fullLexeme),
+                    startSpan);
+            }
+            if (intVal <= (ulong)int.MaxValue)
+            {
+                return new Token(TokenKind.IntLiteral, fullLexeme, (long)intVal, false, startSpan);
+            }
+            if (intVal == 2147483648UL)
+            {
+                return new Token(TokenKind.IntLiteral, fullLexeme, 2147483648L, true, startSpan);
+            }
+            throw new LexerException(
+                string.Format("Integer literal '{0}' is out of range for 32-bit int (-2147483648..2147483647); use '{0}L' for long", fullLexeme),
+                startSpan);
         }
 
         private Token ReadIdentifierOrKeyword()
@@ -392,6 +576,10 @@ namespace Era.M1.Compiler.Lexer
             if (Keywords.TryGetValue(lexeme, out kwKind))
             {
                 return new Token(kwKind, lexeme, startSpan);
+            }
+            if (ReservedFutureKeywords.Contains(lexeme))
+            {
+                return new Token(TokenKind.ReservedKeyword, lexeme, startSpan);
             }
 
             return new Token(TokenKind.Ident, lexeme, startSpan);
@@ -462,6 +650,12 @@ namespace Era.M1.Compiler.Lexer
         private char PeekNext()
         {
             return (_pos + 1) < _source.Length ? _source[_pos + 1] : '\0';
+        }
+
+        private char PeekAt(int offset)
+        {
+            int idx = _pos + offset;
+            return (idx >= 0 && idx < _source.Length) ? _source[idx] : '\0';
         }
 
         private void Advance()

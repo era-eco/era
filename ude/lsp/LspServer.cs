@@ -10,6 +10,21 @@ namespace Era.Ude.Lsp
     // Stdio JSON-RPC 2.0 Language Server for ERA backed by EraWorkspaceService.
     public sealed class LspServer
     {
+        private static readonly string[] EraKeywords = new string[]
+        {
+            "function", "using", "and", "returns", "return", "print", "end",
+            "if", "else", "loop", "break", "continue",
+            "type", "set", "new", "null", "true", "false",
+            "use", "static", "const", "of"
+        };
+
+        private static readonly string[] EraTypes = new string[]
+        {
+            "int", "long", "float", "double", "bool", "void",
+            "String", "Integer", "Long", "Float", "Double", "Boolean",
+            "List", "Map", "Set", "Collections"
+        };
+
         private readonly Stream _input;
         private readonly Stream _output;
         private readonly Dictionary<string, string> _documents = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -80,10 +95,11 @@ namespace Era.Ude.Lsp
                 var caps = new Dictionary<string, object>();
                 caps["textDocumentSync"] = 1; // Full sync
                 caps["documentSymbolProvider"] = true;
+                caps["completionProvider"] = new Dictionary<string, object>();
 
                 var serverInfo = new Dictionary<string, object>();
                 serverInfo["name"] = "era-lsp";
-                serverInfo["version"] = "0.1.0";
+                serverInfo["version"] = "0.2.0";
 
                 var res = new Dictionary<string, object>();
                 res["capabilities"] = caps;
@@ -188,6 +204,27 @@ namespace Era.Ude.Lsp
                 }
 
                 if (hasId) SendResponse(idObj, symbols);
+                return;
+            }
+
+            if (string.Equals(method, "textDocument/completion", StringComparison.Ordinal))
+            {
+                var items = new List<object>(EraKeywords.Length + EraTypes.Length);
+                for (int i = 0; i < EraKeywords.Length; i++)
+                {
+                    var item = new Dictionary<string, object>();
+                    item["label"] = EraKeywords[i];
+                    item["kind"] = 14; // Keyword
+                    items.Add(item);
+                }
+                for (int i = 0; i < EraTypes.Length; i++)
+                {
+                    var item = new Dictionary<string, object>();
+                    item["label"] = EraTypes[i];
+                    item["kind"] = 7; // Class / Type
+                    items.Add(item);
+                }
+                if (hasId) SendResponse(idObj, items);
                 return;
             }
 
