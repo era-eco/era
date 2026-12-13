@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Text;
+using System.Threading;
 using Era.M1.Bytecode;
 using Era.M1.Loader;
 
@@ -9,22 +13,173 @@ namespace Era.M1.Vm
 {
     public static class EraMain
     {
+        public const string Version = "0.1.0";
         private const string UsageText = "Usage: era [--profile] [--max-steps <N>] <file>";
+        private const string BuildUsageText = "Usage: era build <file.era> [-o <out.erab>]";
+        private const string RunUsageText = "Usage: era run [--profile] [--max-steps <N>] <file.era|file.erab>";
+
+        private sealed class CompilerCandidate
+        {
+            public readonly string FileName;
+            public readonly string[] PrefixArgs;
+            public readonly bool ViaComSpec;
+
+            public CompilerCandidate(string fileName, string[] prefixArgs, bool viaComSpec)
+            {
+                FileName = fileName;
+                PrefixArgs = prefixArgs ?? new string[0];
+                ViaComSpec = viaComSpec;
+            }
+        }
 
         public static int Main(string[] args)
         {
-            bool enableProfile = false;
-            bool hasMaxSteps = false;
-            long maxSteps = VirtualMachine.DefaultMaxExecutionSteps;
-            string inputPath = null;
-
             if (args == null || args.Length == 0)
             {
                 Console.Error.WriteLine(UsageText);
                 return 2;
             }
 
-            for (int i = 0; i < args.Length; i++)
+            if (args.Length == 1)
+            {
+                if (string.Equals(args[0], "--version", StringComparison.Ordinal) ||
+                    string.Equals(args[0], "-v", StringComparison.Ordinal))
+                {
+                    Console.WriteLine("era " + Version);
+                    return 0;
+                }
+
+                if (string.Equals(args[0], "--help", StringComparison.Ordinal) ||
+                    string.Equals(args[0], "-h", StringComparison.Ordinal))
+                {
+                    PrintHelp(Console.Out);
+                    return 0;
+                }
+            }
+
+            if (string.Equals(args[0], "build", StringComparison.Ordinal))
+            {
+                return HandleBuild(args);
+            }
+
+            if (string.Equals(args[0], "run", StringComparison.Ordinal))
+            {
+                return HandleRun(args, 1, true);
+            }
+
+            return HandleRun(args, 0, false);
+        }
+
+        private static int HandleBuild(string[] args)
+        {
+            if (args.Length == 1)
+            {
+                Console.Error.WriteLine("era build: error: missing input file");
+                Console.Error.WriteLine(BuildUsageText);
+                return 2;
+            }
+
+            if (args.Length == 2 &&
+                (string.Equals(args[1], "--help", StringComparison.Ordinal) ||
+                 string.Equals(args[1], "-h", StringComparison.Ordinal)))
+            {
+                PrintHelp(Console.Out);
+                return 0;
+            }
+
+            string inputPath = null;
+            string outputPath = null;
+            bool outputExplicit = false;
+
+            for (int i = 1; i < args.Length; i++)
+            {
+                string arg = args[i];
+                if (string.Equals(arg, "-o", StringComparison.Ordinal))
+                {
+                    if (outputExplicit)
+                    {
+                        Console.Error.WriteLine("era build: error: duplicate '-o' option");
+                        Console.Error.WriteLine(BuildUsageText);
+                        return 2;
+                    }
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("era build: error: missing output path after '-o'");
+                        Console.Error.WriteLine(BuildUsageText);
+                        return 2;
+                    }
+                    outputExplicit = true;
+                    outputPath = args[++i];
+                }
+                else if (arg != null && arg.Length > 0 && arg[0] == '-')
+                {
+                    Console.Error.WriteLine("era build: unknown option: " + arg);
+                    Console.Error.WriteLine(BuildUsageText);
+                    return 2;
+                }
+                else if (string.IsNullOrEmpty(arg))
+                {
+                    Console.Error.WriteLine("era build: error: empty argument");
+                    Console.Error.WriteLine(BuildUsageText);
+                    return 2;
+                }
+                else if (inputPath != null)
+                {
+                    Console.Error.WriteLine("era build: error: unexpected argument: " + arg);
+                    Console.Error.WriteLine(BuildUsageText);
+                    return 2;
+                }
+                else
+                {
+                    inputPath = arg;
+                }
+            }
+
+            if (string.IsNullOrEmpty(inputPath))
+            {
+                Console.Error.WriteLine("era build: error: missing input file");
+                Console.Error.WriteLine(BuildUsageText);
+                return 2;
+            }
+
+            if (!File.Exists(inputPath))
+            {
+                Console.Error.WriteLine("era build: error: input file not found: " + inputPath);
+                return 2;
+            }
+
+            string[] compilerArgs = outputExplicit
+                ? new string[] { inputPath, "-o", outputPath }
+                : new string[] { inputPath };
+
+            return InvokeCompiler(compilerArgs);
+        }
+
+        private static int HandleRun(string[] args, int startIndex, bool isRunSubcommand)
+        {
+            string usage = isRunSubcommand ? RunUsageText : UsageText;
+
+            if (isRunSubcommand && args.Length == startIndex + 1 &&
+                (string.Equals(args[startIndex], "--help", StringComparison.Ordinal) ||
+                 string.Equals(args[startIndex], "-h", StringComparison.Ordinal)))
+            {
+                PrintHelp(Console.Out);
+                return 0;
+            }
+
+            if (args.Length <= startIndex)
+            {
+                Console.Error.WriteLine("era: error: missing input file");
+                Console.Error.WriteLine(usage);
+                return 2;
+            }
+
+            bool enableProfile = false;
+            bool hasMaxSteps = false;
+            long maxSteps = VirtualMachine.DefaultMaxExecutionSteps;
+            string inputPath = null;
+
+            for (int i = startIndex; i < args.Length; i++)
             {
                 string arg = args[i];
                 if (string.Equals(arg, "--profile", StringComparison.Ordinal))
@@ -32,7 +187,7 @@ namespace Era.M1.Vm
                     if (enableProfile)
                     {
                         Console.Error.WriteLine("era: error: duplicate '--profile' option");
-                        Console.Error.WriteLine(UsageText);
+                        Console.Error.WriteLine(usage);
                         return 2;
                     }
                     enableProfile = true;
@@ -42,13 +197,13 @@ namespace Era.M1.Vm
                     if (hasMaxSteps)
                     {
                         Console.Error.WriteLine("era: error: duplicate '--max-steps' option");
-                        Console.Error.WriteLine(UsageText);
+                        Console.Error.WriteLine(usage);
                         return 2;
                     }
                     if (i + 1 >= args.Length)
                     {
                         Console.Error.WriteLine("era: error: missing value after '--max-steps'");
-                        Console.Error.WriteLine(UsageText);
+                        Console.Error.WriteLine(usage);
                         return 2;
                     }
                     string rawSteps = args[++i];
@@ -56,7 +211,7 @@ namespace Era.M1.Vm
                     if (!TryParsePositiveSteps(rawSteps, out parsedSteps))
                     {
                         Console.Error.WriteLine("era: error: invalid '--max-steps' value: " + (rawSteps ?? string.Empty));
-                        Console.Error.WriteLine(UsageText);
+                        Console.Error.WriteLine(usage);
                         return 2;
                     }
                     hasMaxSteps = true;
@@ -67,7 +222,7 @@ namespace Era.M1.Vm
                     if (hasMaxSteps)
                     {
                         Console.Error.WriteLine("era: error: duplicate '--max-steps' option");
-                        Console.Error.WriteLine(UsageText);
+                        Console.Error.WriteLine(usage);
                         return 2;
                     }
                     string rawSteps = arg.Substring("--max-steps=".Length);
@@ -75,7 +230,7 @@ namespace Era.M1.Vm
                     if (!TryParsePositiveSteps(rawSteps, out parsedSteps))
                     {
                         Console.Error.WriteLine("era: error: invalid '--max-steps' value: " + rawSteps);
-                        Console.Error.WriteLine(UsageText);
+                        Console.Error.WriteLine(usage);
                         return 2;
                     }
                     hasMaxSteps = true;
@@ -84,19 +239,19 @@ namespace Era.M1.Vm
                 else if (arg != null && arg.Length > 0 && arg[0] == '-')
                 {
                     Console.Error.WriteLine("era: unknown option: " + arg);
-                    Console.Error.WriteLine(UsageText);
+                    Console.Error.WriteLine(usage);
                     return 2;
                 }
                 else if (string.IsNullOrEmpty(arg))
                 {
                     Console.Error.WriteLine("era: error: empty argument");
-                    Console.Error.WriteLine(UsageText);
+                    Console.Error.WriteLine(usage);
                     return 2;
                 }
                 else if (inputPath != null)
                 {
                     Console.Error.WriteLine("era: error: unexpected argument: " + arg);
-                    Console.Error.WriteLine(UsageText);
+                    Console.Error.WriteLine(usage);
                     return 2;
                 }
                 else
@@ -108,23 +263,129 @@ namespace Era.M1.Vm
             if (inputPath == null)
             {
                 Console.Error.WriteLine("era: error: missing input file");
-                Console.Error.WriteLine(UsageText);
+                Console.Error.WriteLine(usage);
                 return 2;
             }
 
-            string resolvedPath = ResolveBytecodePath(inputPath);
-            if (resolvedPath == null)
+            string resolvedPath;
+            bool isSource;
+            if (!TryResolveInputPath(inputPath, isRunSubcommand, out resolvedPath, out isSource))
             {
                 Console.Error.WriteLine("era: error: file not found: " + inputPath);
-                Console.Error.WriteLine(UsageText);
+                Console.Error.WriteLine(usage);
                 return 2;
             }
 
+            if (!isSource)
+            {
+                return ExecuteBytecodeFile(resolvedPath, enableProfile, maxSteps);
+            }
+
+            string tempErab = Path.Combine(
+                Path.GetTempPath(),
+                "era_run_" + Guid.NewGuid().ToString("N") + ".erab");
+
+            try
+            {
+                int compileExit = InvokeCompiler(new string[] { resolvedPath, "-o", tempErab });
+                if (compileExit != 0)
+                {
+                    return compileExit;
+                }
+                return ExecuteBytecodeFile(tempErab, enableProfile, maxSteps);
+            }
+            finally
+            {
+                TryDeleteFile(tempErab);
+            }
+        }
+
+        private static bool TryResolveInputPath(string inputPath, bool isRunSubcommand, out string resolvedPath, out bool isSource)
+        {
+            resolvedPath = null;
+            isSource = false;
+
+            if (string.IsNullOrEmpty(inputPath))
+            {
+                return false;
+            }
+
+            if (inputPath.EndsWith(".erab", StringComparison.OrdinalIgnoreCase))
+            {
+                if (File.Exists(inputPath))
+                {
+                    resolvedPath = inputPath;
+                    isSource = false;
+                    return true;
+                }
+                return false;
+            }
+
+            if (inputPath.EndsWith(".era", StringComparison.OrdinalIgnoreCase))
+            {
+                if (File.Exists(inputPath))
+                {
+                    resolvedPath = inputPath;
+                    isSource = true;
+                    return true;
+                }
+                return false;
+            }
+
+            if (File.Exists(inputPath))
+            {
+                resolvedPath = inputPath;
+                isSource = isRunSubcommand && !HasErabMagic(inputPath);
+                return true;
+            }
+
+            string withErab = inputPath + ".erab";
+            if (File.Exists(withErab))
+            {
+                resolvedPath = withErab;
+                isSource = false;
+                return true;
+            }
+
+            string withEra = inputPath + ".era";
+            if (File.Exists(withEra))
+            {
+                resolvedPath = withEra;
+                isSource = true;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool HasErabMagic(string path)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    byte[] magic = new byte[4];
+                    int read = fs.Read(magic, 0, 4);
+                    return read == 4 &&
+                           magic[0] == (byte)'E' &&
+                           magic[1] == (byte)'R' &&
+                           magic[2] == (byte)'A' &&
+                           magic[3] == (byte)'B';
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static int ExecuteBytecodeFile(string bytecodePath, bool enableProfile, long maxSteps)
+        {
             ErabModule module = null;
             VirtualMachine vm = null;
             try
             {
-                module = ErabReader.Read(resolvedPath);
+                module = ErabReader.Read(bytecodePath);
                 ErabValidator.Validate(module);
                 vm = new VirtualMachine(module, Console.Out, VirtualMachine.DefaultMaxCallDepth, maxSteps);
                 vm.Execute();
@@ -161,6 +422,656 @@ namespace Era.M1.Vm
                     WriteProfileSummary(module, vm);
                 }
             }
+        }
+
+        private static int InvokeCompiler(string[] compilerArgs)
+        {
+            bool isWindows = Path.DirectorySeparatorChar == '\\';
+            List<CompilerCandidate> candidates = DiscoverCompilerCandidates(isWindows);
+
+            if (candidates.Count == 0)
+            {
+                Console.Error.WriteLine("era: error: could not locate ERA compiler (erac). Set ERA_COMPILER or ERA_M1_BIN_DIR.");
+                return 1;
+            }
+
+            string lastError = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                CompilerCandidate cand = candidates[i];
+                int exitCode;
+                string stdOut;
+                string stdErr;
+                string startError;
+
+                if (!TryRunProcess(cand, compilerArgs, out exitCode, out stdOut, out stdErr, out startError))
+                {
+                    lastError = startError;
+                    continue;
+                }
+
+                if (isWindows && exitCode != 0 && IsWdacBlocked(stdErr) && i + 1 < candidates.Count)
+                {
+                    lastError = stdErr;
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(stdOut))
+                {
+                    Console.Out.Write(stdOut);
+                }
+                if (!string.IsNullOrEmpty(stdErr))
+                {
+                    Console.Error.Write(stdErr);
+                }
+                return exitCode;
+            }
+
+            Console.Error.WriteLine("era: error: failed to invoke ERA compiler (erac): " + (lastError ?? "unknown error"));
+            return 1;
+        }
+
+        private static bool IsWdacBlocked(string stdErr)
+        {
+            if (string.IsNullOrEmpty(stdErr))
+            {
+                return false;
+            }
+            return stdErr.IndexOf("0x800711C7", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stdErr.IndexOf("Application Control", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stdErr.IndexOf("FileLoadException", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool TryRunProcess(
+            CompilerCandidate candidate,
+            string[] args,
+            out int exitCode,
+            out string stdOut,
+            out string stdErr,
+            out string startError)
+        {
+            exitCode = -1;
+            stdOut = string.Empty;
+            stdErr = string.Empty;
+            startError = null;
+
+            string[] combinedArgs = CombineArgs(candidate.PrefixArgs, args);
+
+            ProcessStartInfo psi = new ProcessStartInfo();
+            if (candidate.ViaComSpec)
+            {
+                string comspec = Environment.GetEnvironmentVariable("ComSpec");
+                psi.FileName = string.IsNullOrEmpty(comspec) ? "cmd.exe" : comspec;
+                string inner = "\"" + candidate.FileName + "\"";
+                if (combinedArgs.Length > 0)
+                {
+                    inner = inner + " " + JoinArgs(combinedArgs);
+                }
+                psi.Arguments = "/c \"" + inner + "\"";
+            }
+            else
+            {
+                psi.FileName = candidate.FileName;
+                psi.Arguments = JoinArgs(combinedArgs);
+            }
+
+            psi.WorkingDirectory = Environment.CurrentDirectory;
+            psi.UseShellExecute = false;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.CreateNoWindow = true;
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            psi.StandardErrorEncoding = Encoding.UTF8;
+
+            try
+            {
+                using (Process proc = Process.Start(psi))
+                {
+                    if (proc == null)
+                    {
+                        startError = "Process.Start returned null for " + candidate.FileName;
+                        return false;
+                    }
+
+                    string capturedOut = string.Empty;
+                    Exception outEx = null;
+                    Thread outThread = new Thread(delegate()
+                    {
+                        try
+                        {
+                            capturedOut = proc.StandardOutput.ReadToEnd();
+                        }
+                        catch (Exception ex)
+                        {
+                            outEx = ex;
+                        }
+                    });
+                    outThread.Start();
+
+                    string capturedErr = proc.StandardError.ReadToEnd();
+                    proc.WaitForExit();
+                    outThread.Join();
+
+                    if (outEx != null)
+                    {
+                        startError = outEx.Message;
+                        return false;
+                    }
+
+                    exitCode = proc.ExitCode;
+                    stdOut = capturedOut ?? string.Empty;
+                    stdErr = capturedErr ?? string.Empty;
+                    return true;
+                }
+            }
+            catch (Win32Exception ex)
+            {
+                startError = ex.Message;
+                return false;
+            }
+            catch (IOException ex)
+            {
+                startError = ex.Message;
+                return false;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                startError = ex.Message;
+                return false;
+            }
+        }
+
+        private static List<CompilerCandidate> DiscoverCompilerCandidates(bool isWindows)
+        {
+            List<CompilerCandidate> list = new List<CompilerCandidate>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string dotnetHost = ResolveDotnetHost(isWindows);
+
+            // 1. Explicit ERA_COMPILER override
+            string envCompiler = Environment.GetEnvironmentVariable("ERA_COMPILER");
+            if (!string.IsNullOrEmpty(envCompiler) && File.Exists(envCompiler))
+            {
+                AddExplicitCompilerPath(list, seen, envCompiler, dotnetHost, isWindows);
+            }
+
+            // 2. Explicit ERA_M1_BIN_DIR override
+            string envBinDir = Environment.GetEnvironmentVariable("ERA_M1_BIN_DIR");
+            if (!string.IsNullOrEmpty(envBinDir) && Directory.Exists(envBinDir))
+            {
+                AddCandidatesFromDir(list, seen, envBinDir, dotnetHost, isWindows, true);
+            }
+
+            // 3. Sibling directories (assembly location and AppDomain BaseDirectory) and their parents
+            string asmDir = GetAssemblyDir();
+            string baseDir = NormalizeDirectoryPath(AppDomain.CurrentDomain.BaseDirectory);
+
+            if (!string.IsNullOrEmpty(asmDir))
+            {
+                AddCandidatesFromDir(list, seen, asmDir, dotnetHost, isWindows, false);
+                AddWrapperCandidatesFromParent(list, seen, asmDir, isWindows);
+            }
+
+            if (!string.IsNullOrEmpty(baseDir))
+            {
+                AddCandidatesFromDir(list, seen, baseDir, dotnetHost, isWindows, false);
+                AddWrapperCandidatesFromParent(list, seen, baseDir, isWindows);
+            }
+
+            // 4. Repo root fallback (for dotnet build outputs, build/m1/erac.exe, and Windows erac.cmd WDAC fallback)
+            string repoRoot = TryFindRepoRoot(asmDir, baseDir);
+            if (!string.IsNullOrEmpty(repoRoot))
+            {
+                string[] configs = new string[] { "Release", "Debug" };
+                for (int c = 0; c < configs.Length; c++)
+                {
+                    string binDir = Path.Combine(
+                        Path.Combine(Path.Combine(Path.Combine(repoRoot, "compiler"), "m1"), "bin"),
+                        Path.Combine(configs[c], "net10.0"));
+                    if (Directory.Exists(binDir))
+                    {
+                        AddCandidatesFromDir(list, seen, binDir, dotnetHost, isWindows, false);
+                    }
+                }
+
+                string buildDir = Path.Combine(Path.Combine(repoRoot, "build"), "m1");
+                if (Directory.Exists(buildDir))
+                {
+                    AddCandidatesFromDir(list, seen, buildDir, dotnetHost, isWindows, false);
+                }
+
+                if (isWindows)
+                {
+                    string rootCmd = Path.Combine(repoRoot, "erac.cmd");
+                    if (File.Exists(rootCmd))
+                    {
+                        AddCandidate(list, seen, rootCmd, null, true);
+                    }
+                }
+            }
+
+            // 5. PATH lookup
+            AddCandidatesFromPath(list, seen, isWindows);
+
+            return list;
+        }
+
+        private static void AddExplicitCompilerPath(
+            List<CompilerCandidate> list,
+            HashSet<string> seen,
+            string compilerPath,
+            string dotnetHost,
+            bool isWindows)
+        {
+            if (compilerPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                AddCandidate(list, seen, dotnetHost, new string[] { compilerPath }, false);
+            }
+            else if (isWindows &&
+                     (compilerPath.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
+                      compilerPath.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)))
+            {
+                AddCandidate(list, seen, compilerPath, null, true);
+            }
+            else
+            {
+                AddCandidate(list, seen, compilerPath, null, false);
+            }
+        }
+
+        private static void AddCandidatesFromDir(
+            List<CompilerCandidate> list,
+            HashSet<string> seen,
+            string dir,
+            string dotnetHost,
+            bool isWindows,
+            bool allowDllWithoutRuntimeConfig)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            {
+                return;
+            }
+
+            string dllPath = Path.Combine(dir, "Era.Compiler.dll");
+            string rcPath = Path.Combine(dir, "Era.Compiler.runtimeconfig.json");
+            if (File.Exists(dllPath) && (allowDllWithoutRuntimeConfig || File.Exists(rcPath)))
+            {
+                AddCandidate(list, seen, dotnetHost, new string[] { dllPath }, false);
+            }
+
+            string apphost = Path.Combine(dir, isWindows ? "Era.Compiler.exe" : "Era.Compiler");
+            if (File.Exists(apphost))
+            {
+                AddCandidate(list, seen, apphost, null, false);
+            }
+
+            string legacyExe = Path.Combine(dir, isWindows ? "erac.exe" : "erac");
+            if (File.Exists(legacyExe))
+            {
+                AddCandidate(list, seen, legacyExe, null, false);
+            }
+
+            if (isWindows)
+            {
+                string cmdPath = Path.Combine(dir, "erac.cmd");
+                if (File.Exists(cmdPath))
+                {
+                    AddCandidate(list, seen, cmdPath, null, true);
+                }
+            }
+        }
+
+        private static void AddWrapperCandidatesFromParent(
+            List<CompilerCandidate> list,
+            HashSet<string> seen,
+            string dir,
+            bool isWindows)
+        {
+            string normalized = NormalizeDirectoryPath(dir);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return;
+            }
+
+            DirectoryInfo parent = Directory.GetParent(normalized);
+            if (parent == null || string.IsNullOrEmpty(parent.FullName))
+            {
+                return;
+            }
+
+            if (isWindows)
+            {
+                string parentCmd = Path.Combine(parent.FullName, "erac.cmd");
+                if (File.Exists(parentCmd))
+                {
+                    AddCandidate(list, seen, parentCmd, null, true);
+                }
+            }
+            else
+            {
+                string parentBin = Path.Combine(parent.FullName, "erac");
+                if (File.Exists(parentBin))
+                {
+                    AddCandidate(list, seen, parentBin, null, false);
+                }
+            }
+        }
+
+        private static void AddCandidatesFromPath(
+            List<CompilerCandidate> list,
+            HashSet<string> seen,
+            bool isWindows)
+        {
+            string pathEnv = Environment.GetEnvironmentVariable("PATH");
+            if (string.IsNullOrEmpty(pathEnv))
+            {
+                return;
+            }
+
+            string[] parts = pathEnv.Split(Path.PathSeparator);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string rawDir = parts[i];
+                if (string.IsNullOrEmpty(rawDir))
+                {
+                    continue;
+                }
+                string dir = rawDir.Trim().Trim('"');
+                if (string.IsNullOrEmpty(dir))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (isWindows)
+                    {
+                        string exePath = Path.Combine(dir, "erac.exe");
+                        if (File.Exists(exePath))
+                        {
+                            AddCandidate(list, seen, exePath, null, false);
+                        }
+                        string cmdPath = Path.Combine(dir, "erac.cmd");
+                        if (File.Exists(cmdPath))
+                        {
+                            AddCandidate(list, seen, cmdPath, null, true);
+                        }
+                    }
+                    else
+                    {
+                        string unixPath = Path.Combine(dir, "erac");
+                        if (File.Exists(unixPath))
+                        {
+                            AddCandidate(list, seen, unixPath, null, false);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        private static void AddCandidate(
+            List<CompilerCandidate> list,
+            HashSet<string> seen,
+            string fileName,
+            string[] prefixArgs,
+            bool viaComSpec)
+        {
+            if (string.IsNullOrEmpty(fileName))
+            {
+                return;
+            }
+            string firstArg = (prefixArgs != null && prefixArgs.Length > 0) ? prefixArgs[0] : string.Empty;
+            string key = fileName + "|" + firstArg + "|" + (viaComSpec ? "cmd" : "direct");
+            if (seen.Add(key))
+            {
+                list.Add(new CompilerCandidate(fileName, prefixArgs, viaComSpec));
+            }
+        }
+
+        private static string GetAssemblyDir()
+        {
+            try
+            {
+                string loc = typeof(EraMain).Assembly.Location;
+                if (!string.IsNullOrEmpty(loc))
+                {
+                    return NormalizeDirectoryPath(Path.GetDirectoryName(loc));
+                }
+            }
+            catch
+            {
+            }
+            return null;
+        }
+
+        private static string NormalizeDirectoryPath(string dir)
+        {
+            if (string.IsNullOrEmpty(dir))
+            {
+                return null;
+            }
+            try
+            {
+                string full = Path.GetFullPath(dir);
+                string root = Path.GetPathRoot(full);
+                if (!string.IsNullOrEmpty(root) &&
+                    string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+                {
+                    return full;
+                }
+                return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch
+            {
+                return dir;
+            }
+        }
+
+        private static string TryFindRepoRoot(string asmDir, string baseDir)
+        {
+            string envRoot = Environment.GetEnvironmentVariable("ERA_ROOT");
+            if (!string.IsNullOrEmpty(envRoot) && Directory.Exists(envRoot))
+            {
+                return NormalizeDirectoryPath(envRoot);
+            }
+
+            string[] starts = new string[]
+            {
+                asmDir,
+                baseDir,
+                Environment.CurrentDirectory
+            };
+
+            for (int i = 0; i < starts.Length; i++)
+            {
+                string cur = NormalizeDirectoryPath(starts[i]);
+                for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(cur); depth++)
+                {
+                    if (Directory.Exists(Path.Combine(cur, "stdlib")) &&
+                        Directory.Exists(Path.Combine(Path.Combine(cur, "compiler"), "m1")))
+                    {
+                        return cur;
+                    }
+                    DirectoryInfo parent = Directory.GetParent(cur);
+                    cur = parent != null ? parent.FullName : null;
+                }
+            }
+
+            return null;
+        }
+
+        private static string ResolveDotnetHost(bool isWindows)
+        {
+            string hostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+            if (!string.IsNullOrEmpty(hostPath) && File.Exists(hostPath))
+            {
+                return hostPath;
+            }
+
+            string exeName = isWindows ? "dotnet.exe" : "dotnet";
+            string pathEnv = Environment.GetEnvironmentVariable("PATH");
+            if (!string.IsNullOrEmpty(pathEnv))
+            {
+                string[] parts = pathEnv.Split(Path.PathSeparator);
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    string rawDir = parts[i];
+                    if (string.IsNullOrEmpty(rawDir))
+                    {
+                        continue;
+                    }
+                    string dir = rawDir.Trim().Trim('"');
+                    if (string.IsNullOrEmpty(dir))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        string candidate = Path.Combine(dir, exeName);
+                        if (File.Exists(candidate))
+                        {
+                            return candidate;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
+            if (isWindows)
+            {
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                if (!string.IsNullOrEmpty(pf))
+                {
+                    string pfDotnet = Path.Combine(Path.Combine(pf, "dotnet"), "dotnet.exe");
+                    if (File.Exists(pfDotnet))
+                    {
+                        return pfDotnet;
+                    }
+                }
+                string defaultWinDotnet = @"C:\Program Files\dotnet\dotnet.exe";
+                if (File.Exists(defaultWinDotnet))
+                {
+                    return defaultWinDotnet;
+                }
+            }
+
+            return "dotnet";
+        }
+
+        private static string[] CombineArgs(string[] first, string[] second)
+        {
+            int len1 = first != null ? first.Length : 0;
+            int len2 = second != null ? second.Length : 0;
+            string[] combined = new string[len1 + len2];
+            for (int i = 0; i < len1; i++)
+            {
+                combined[i] = first[i];
+            }
+            for (int j = 0; j < len2; j++)
+            {
+                combined[len1 + j] = second[j];
+            }
+            return combined;
+        }
+
+        private static string QuoteArg(string arg)
+        {
+            if (arg == null || arg.Length == 0)
+            {
+                return "\"\"";
+            }
+            if (arg.IndexOfAny(new char[] { ' ', '\t', '\n', '\v', '"' }) < 0)
+            {
+                return arg;
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append('"');
+            int backslashes = 0;
+            for (int i = 0; i < arg.Length; i++)
+            {
+                char ch = arg[i];
+                if (ch == '\\')
+                {
+                    backslashes++;
+                }
+                else if (ch == '"')
+                {
+                    sb.Append('\\', backslashes * 2 + 1);
+                    sb.Append('"');
+                    backslashes = 0;
+                }
+                else
+                {
+                    if (backslashes > 0)
+                    {
+                        sb.Append('\\', backslashes);
+                        backslashes = 0;
+                    }
+                    sb.Append(ch);
+                }
+            }
+            if (backslashes > 0)
+            {
+                sb.Append('\\', backslashes * 2);
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        private static string JoinArgs(string[] args)
+        {
+            if (args == null || args.Length == 0)
+            {
+                return string.Empty;
+            }
+            string[] quoted = new string[args.Length];
+            for (int i = 0; i < args.Length; i++)
+            {
+                quoted[i] = QuoteArg(args[i]);
+            }
+            return string.Join(" ", quoted);
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static void PrintHelp(TextWriter writer)
+        {
+            writer.WriteLine("ERA Runtime & CLI (era) " + Version);
+            writer.WriteLine();
+            writer.WriteLine("Usage:");
+            writer.WriteLine("  era run [--profile] [--max-steps <N>] <file.era|file.erab>");
+            writer.WriteLine("  era build <file.era> [-o <out.erab>]");
+            writer.WriteLine("  era [--profile] [--max-steps <N>] <file>");
+            writer.WriteLine("  era --version | -v");
+            writer.WriteLine("  era --help | -h");
+            writer.WriteLine();
+            writer.WriteLine("Commands:");
+            writer.WriteLine("  run             Compile (if .era) and execute a program on the ERA VM");
+            writer.WriteLine("  build           Compile a .era source file to .erab bytecode");
+            writer.WriteLine();
+            writer.WriteLine("Options:");
+            writer.WriteLine("  --profile       Print VM execution and GC profile summary to stderr");
+            writer.WriteLine("  --max-steps <N> Set maximum VM execution steps (positive integer)");
+            writer.WriteLine("  -o <out.erab>   Output bytecode path for 'era build'");
+            writer.WriteLine("  -v, --version   Print version and exit");
+            writer.WriteLine("  -h, --help      Show this help message and exit");
         }
 
         private static bool TryParsePositiveSteps(string raw, out long steps)
@@ -230,30 +1141,6 @@ namespace Era.M1.Vm
                     name,
                     hot[i].Value));
             }
-        }
-
-        private static string ResolveBytecodePath(string inputPath)
-        {
-            if (string.IsNullOrEmpty(inputPath))
-            {
-                return null;
-            }
-
-            if (File.Exists(inputPath))
-            {
-                return inputPath;
-            }
-
-            if (!inputPath.EndsWith(".erab", StringComparison.OrdinalIgnoreCase))
-            {
-                string withExt = inputPath + ".erab";
-                if (File.Exists(withExt))
-                {
-                    return withExt;
-                }
-            }
-
-            return null;
         }
     }
 }

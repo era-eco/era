@@ -13,12 +13,31 @@ namespace Era.M1.Compiler.Cli
 {
     public static class EracMain
     {
+        public const string Version = "0.1.0";
+
         public static int Main(string[] args)
         {
             if (args == null || args.Length == 0)
             {
-                PrintUsage();
+                PrintUsage(Console.Error);
                 return 2;
+            }
+
+            if (args.Length == 1)
+            {
+                if (string.Equals(args[0], "--version", StringComparison.Ordinal) ||
+                    string.Equals(args[0], "-v", StringComparison.Ordinal))
+                {
+                    Console.WriteLine("erac " + Version);
+                    return 0;
+                }
+
+                if (string.Equals(args[0], "--help", StringComparison.Ordinal) ||
+                    string.Equals(args[0], "-h", StringComparison.Ordinal))
+                {
+                    PrintHelp(Console.Out);
+                    return 0;
+                }
             }
 
             string inputPath = null;
@@ -43,10 +62,10 @@ namespace Era.M1.Compiler.Cli
                     outputExplicit = true;
                     outputPath = args[++i];
                 }
-                else if (arg.Length > 0 && arg[0] == '-')
+                else if (arg != null && arg.Length > 0 && arg[0] == '-')
                 {
                     Console.Error.WriteLine("erac: error: unknown option: " + arg);
-                    PrintUsage();
+                    PrintUsage(Console.Error);
                     return 2;
                 }
                 else
@@ -54,7 +73,7 @@ namespace Era.M1.Compiler.Cli
                     if (inputPath != null)
                     {
                         Console.Error.WriteLine("erac: error: unexpected argument: " + arg);
-                        PrintUsage();
+                        PrintUsage(Console.Error);
                         return 2;
                     }
                     inputPath = arg;
@@ -64,7 +83,7 @@ namespace Era.M1.Compiler.Cli
             if (string.IsNullOrEmpty(inputPath))
             {
                 Console.Error.WriteLine("erac: error: missing input file");
-                PrintUsage();
+                PrintUsage(Console.Error);
                 return 2;
             }
 
@@ -214,9 +233,24 @@ namespace Era.M1.Compiler.Cli
             }
         }
 
-        private static void PrintUsage()
+        private static void PrintUsage(TextWriter writer)
         {
-            Console.Error.WriteLine("Usage: erac <file> [-o <out.erab>]");
+            writer.WriteLine("Usage: erac <file> [-o <out.erab>]");
+        }
+
+        private static void PrintHelp(TextWriter writer)
+        {
+            writer.WriteLine("ERA Compiler (erac) " + Version);
+            writer.WriteLine();
+            writer.WriteLine("Usage:");
+            writer.WriteLine("  erac <file.era> [-o <out.erab>]");
+            writer.WriteLine("  erac --version | -v");
+            writer.WriteLine("  erac --help | -h");
+            writer.WriteLine();
+            writer.WriteLine("Options:");
+            writer.WriteLine("  -o <out.erab>   Write compiled bytecode to <out.erab>");
+            writer.WriteLine("  -v, --version   Print compiler version and exit");
+            writer.WriteLine("  -h, --help      Show this help message and exit");
         }
     }
 }

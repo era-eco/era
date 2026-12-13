@@ -266,26 +266,36 @@ namespace Era.M1.Compiler.Sema
                 if (foundEnvStd != null) return foundEnvStd;
             }
 
-            // 4. Walk up from importing directory, assembly location, ERA_HOME, AppDomain BaseDirectory, and CurrentDirectory for stdlib/
+            // 4. Probe packaged stdlib locations adjacent to assemblyDir and baseDir (and their parents)
+            //    before walking up further, so packaged bundles work outside git without env vars.
             string asmDir = null;
             try
             {
                 string loc = typeof(ModuleLoader).Assembly.Location;
                 if (!string.IsNullOrEmpty(loc))
                 {
-                    asmDir = Path.GetDirectoryName(loc);
+                    asmDir = NormalizeDirectoryPath(Path.GetDirectoryName(loc));
                 }
             }
             catch
             {
             }
 
+            string baseDir = NormalizeDirectoryPath(AppDomain.CurrentDomain.BaseDirectory);
+
+            string foundPackaged = ProbePackagedStdlib(asmDir, spec);
+            if (foundPackaged != null) return foundPackaged;
+
+            foundPackaged = ProbePackagedStdlib(baseDir, spec);
+            if (foundPackaged != null) return foundPackaged;
+
+            // 5. Walk up from importing directory, assembly location, ERA_HOME, AppDomain BaseDirectory, and CurrentDirectory for stdlib/
             string[] searchStarts = new string[]
             {
                 importingDir,
                 asmDir,
                 Environment.GetEnvironmentVariable("ERA_HOME"),
-                AppDomain.CurrentDomain.BaseDirectory,
+                baseDir,
                 Environment.CurrentDirectory
             };
 
@@ -300,6 +310,52 @@ namespace Era.M1.Compiler.Sema
             }
 
             return null;
+        }
+
+        private static string ProbePackagedStdlib(string dir, string moduleName)
+        {
+            string normalized = NormalizeDirectoryPath(dir);
+            if (string.IsNullOrEmpty(normalized)) return null;
+
+            string directStdlib = Path.Combine(normalized, "stdlib");
+            if (Directory.Exists(directStdlib))
+            {
+                string found = ProbeModuleNameInDir(directStdlib, moduleName);
+                if (found != null) return found;
+            }
+
+            DirectoryInfo parent = Directory.GetParent(normalized);
+            if (parent != null && !string.IsNullOrEmpty(parent.FullName))
+            {
+                string parentStdlib = Path.Combine(parent.FullName, "stdlib");
+                if (Directory.Exists(parentStdlib))
+                {
+                    string foundParent = ProbeModuleNameInDir(parentStdlib, moduleName);
+                    if (foundParent != null) return foundParent;
+                }
+            }
+
+            return null;
+        }
+
+        private static string NormalizeDirectoryPath(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return null;
+            try
+            {
+                string full = Path.GetFullPath(dir);
+                string root = Path.GetPathRoot(full);
+                if (!string.IsNullOrEmpty(root) &&
+                    string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+                {
+                    return full;
+                }
+                return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch
+            {
+                return dir;
+            }
         }
 
         private static string ProbeFileCandidates(string basePath)
@@ -335,7 +391,7 @@ namespace Era.M1.Compiler.Sema
 
         private static string FindStdlibRoot(string startDir)
         {
-            string cur = startDir;
+            string cur = NormalizeDirectoryPath(startDir);
             for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(cur); depth++)
             {
                 string candidate = Path.Combine(cur, "stdlib");
