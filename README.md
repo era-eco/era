@@ -1,24 +1,30 @@
-# ERA (`v0.1.0`)
+# ERA (`v0.2.0`)
 
 **ERA** is an [AISDOP](AGENTS.md) product: an independent programming language and development ecosystem targeting a January 1, 2027 public beta (target, not a promise).
 
-ERA `0.1.0` ships the cross-platform **`.erab` bytecode compiler (`erac`) and ERA Virtual Machine (`era` / EVM)** runtime, a pure-ERA standard library (`stdlib/`), local editor/IDE tooling (`ude/`), portable packaging scripts, and Docker support.
+ERA ships a cross-platform **`.erab` bytecode compiler (`erac`) and ERA Virtual Machine (`era` / EVM)** runtime (`.erab v1.0–v1.3`), a pure-ERA standard library (`stdlib/`), local editor/IDE tooling (`ude/`), portable packaging scripts, and Docker support.
+
+> **Start Reading:**
+> - **[ERA Beginner's Guide (`docs/BEGINNERS_GUIDE.md`)](docs/BEGINNERS_GUIDE.md)** — Zero-to-hero tutorial (`function main`, `of` generics, `using`, `Collections`)
+> - **[Standard Library & Built-In Reference (`docs/STDLIB_REFERENCE.md`)](docs/STDLIB_REFERENCE.md)** — Complete Java-parity & built-in API reference + pure-ERA data/AI roadmap
+> - **[Architecture Inch-by-Inch (`docs/ARCHITECTURE_INCH_BY_INCH.md`)](docs/ARCHITECTURE_INCH_BY_INCH.md)** — Deep trace from `.era` source text through `.erab v1.3` to `stdout`
 
 ---
 
-## Architecture & Scope in `v0.1.0`
+## Architecture & Scope in `v0.2.0`
 
 - **Bytecode & EVM Runtime (`bytecode/`, `loader/`, `gc/`, `vm/`, `compiler/m1/`):**
-  - Two-stage register-based pipeline compiling `.era` source files into binary `.erab` modules (`v1.0`–`v1.2`) and executing them on `VirtualMachine` with forward CFG dataflow verification (`ErabValidator`), iterative BFS Mark-and-Sweep garbage collection (`GcHeap`), resolved-AST and peephole bytecode optimization (`BytecodeOptimizer`), and VM execution telemetry (`VmProfiler`).
+  - Two-stage register-based pipeline compiling `.era` source files into binary `.erab` modules (`v1.0`–`v1.3`) and executing them on `VirtualMachine` with forward CFG dataflow verification (`ErabValidator`), iterative BFS Mark-and-Sweep garbage collection (`GcHeap`), resolved-AST and peephole bytecode optimization (`BytecodeOptimizer`), typed 32/64-bit integer and 32-bit float instructions (`0x2C..0x56`), and VM execution telemetry (`VmProfiler`).
   - Core source is strict C# 5 (`<LangVersion>5</LangVersion>`, `/warn:4 /warnaserror+`) with zero third-party dependencies, building identically with the cross-platform **.NET 10 SDK** (`Era.sln`, `net10.0`) and Windows **.NET Framework 4.0.30319** (`csc.exe` via `compiler/m1/build.ps1`).
   - Independent compiler toolchain goal: LLVM is not a required dependency.
-- **Language & Standard Library (`0.1.0` M0/M4 EVM Syntax):**
-  - Supports class-style `type` declarations (fields, constructors with `set`, methods, `static`/`const` members), `function ... using ... and ... returns ...`, control flow (`if`/`else`, condition and 3-part `loop`, `break`, `continue`), `number`, `boolean`, `string`, `List<T>`, `void`, generics, first-class lambdas `(x) => ...`, and `use` module imports.
-  - Five from-scratch `.era` standard library modules backed by VM native syscalls (`0..31`): `System`, `Math`, `Io` (`StringBuilder`, `Io`, `File`), `Collections` (`Optional<T>`, `Stack<T>`, `Queue<T>`, `StringMap<V>`, `StringSet`, `Collections`), and `Stream<T>`.
+- **Language & Standard Library (`v0.2.0` Syntax & Pure-ERA Stdlib):**
+  - Java-width primitive types (`int`, `long`, `float`, `double`, `bool`, `void`) and capitalized non-primitives (`String`, `List`, `Map`, `Set`, `Collections`, wrapper aliases `Integer`/`Long`/`Float`/`Double`/`Boolean`, and user `type` declarations).
+  - Readable natural-language ergonomics: `function main` inside any `type`, `of` generics (`List of String`, `Map of Integer and String`), zero-arg `new List` / `new Map` / `new Set` inference, polymorphic `Collections` variables, `using ... and ...` and `(...)` calls, `print a, b, c;`, `String + value`, constructor parameter inference, `list[i]`, ternary `cond ? a : b`, dotted `use helpers.student`, named function callbacks (`filter(isEven)`), and lambdas `(x) => ...`.
+  - Pure-ERA `.era` standard library modules backed by VM native syscalls (`0..63`): `System` & `Convert`, `Math`, `Io` (`StringBuilder`, `Io`, `Scanner`, `File`), `Collections` (`Optional`, `Stack`, `Queue`, `Deque`, `StringMap`, `StringSet`, `Map`, `Set`, `Random`, `Collections`), `Stream`, and `Time` (`Time`, `DateTime`). *(Wave 2 stdlib/docs/test integration: `[Pending final post-Wave-2 verification]`.)*
 - **Local UDE, LSP & VS Code Extension (`ude/`):**
   - Windows WPF desktop IDE (`ude.cmd` / `ude/desktop/`), dependency-free stdio JSON-RPC 2.0 Language Server (`ude/lsp/` / `ude/era-lsp.ps1`), and VS Code extension (`ude/vscode/`) with ERA `.era` file icons (`assets/icons/`).
 - **Deferred Roadmap & Frozen Prototypes:**
-  - **Upcoming `v0.2` / `v1.1` Language & Runtime Changes:** The breaking type-system freeze in [SYNTAX_FREEZ.md](SYNTAX_FREEZ.md) (`int`, `long`, `float`, `double`, `bool`, `String` replacing `number`, `boolean`, `string`, along with 64-bit integer `.erab` opcodes) as well as HTTP, `Json`, `Reflect`, `era serve`, `ai` stdlib, and `try`/`catch`/`finally`/`throw` are explicitly deferred past `v0.1.0`.
+  - **Deferred Post-`v0.2.0` Features:** `try`/`catch`/`finally`/`throw` (reserved keywords), inheritance (`extends` / `implements`), `with` deterministic cleanup, `Http`/`Json`/`Ai`/`Vector`/`Matrix`/`Table`/`Csv`, `era serve`, and optional native/ONNX modules remain deferred until explicit capability/design approval.
   - **Frozen Native Prototype:** Legacy Windows x64 AOT prototype directories (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) are kept frozen for reference; EVM is the active `0.x` runtime, and Pass 4D (native/JIT backend) remains gated on architecture approval.
 
 ---
@@ -151,7 +157,7 @@ Recorded in [benchmarks/results/BASELINE_2026-12-12.md](benchmarks/results/BASEL
 |---|---|
 | `bytecode/`, `loader/`, `gc/`, `vm/` | `.erab` format, validator, Mark-and-Sweep GC, and EVM runtime (`era`) |
 | `compiler/m1/` | C# 5 compiler (`erac`: lexer, parser, semantic analyzer, module loader, register allocator, optimizer, emitter) |
-| `stdlib/` | Pure-ERA standard library (`system`, `math`, `io`, `collections`, `stream`) |
+| `stdlib/` | Pure-ERA standard library (`system`, `math`, `io`, `collections`, `stream`, `time`) |
 | `examples/` | Runnable `v0.1.0` examples (`hello_era.era`, `stdlib_showcase.era`; archived `stage0` samples in `examples/legacy/`) |
 | `tests/m1/` | Core compiler, loader, validator, GC, stdlib, optimizer, and CLI E2E test suite |
 | `ude/` | Windows WPF desktop IDE (`ude.cmd`), stdio LSP server, VS Code extension, and UDE tests |
@@ -164,9 +170,13 @@ Recorded in [benchmarks/results/BASELINE_2026-12-12.md](benchmarks/results/BASEL
 
 ## Documentation & Governance
 
+- [docs/BEGINNERS_GUIDE.md](docs/BEGINNERS_GUIDE.md) — Zero-to-hero `v0.2.0` beginner tutorial
+- [docs/STDLIB_REFERENCE.md](docs/STDLIB_REFERENCE.md) — Built-in & Java-parity stdlib reference + pure-ERA data/AI roadmap
+- [docs/ARCHITECTURE_INCH_BY_INCH.md](docs/ARCHITECTURE_INCH_BY_INCH.md) — Step-by-step trace from `.era` source to `stdout`
 - [AGENTS.md](AGENTS.md) — Engineering governance and product constraints
-- [SYNTAX_FREEZ.md](SYNTAX_FREEZ.md) — Syntax freeze record for the `0.x` series (scheduled for `v0.2` migration)
+- [SYNTAX_FREEZ.md](SYNTAX_FREEZ.md) — Syntax freeze record for the `0.x` series (implemented in `v0.2.0`)
 - [CHANGELOG.md](CHANGELOG.md) — Release history starting at `v0.1.0`
 - [docs/RELEASE_v0.1.0.md](docs/RELEASE_v0.1.0.md) — `v0.1.0` release notes, compatibility, and verification template
+- [docs/decisions/LANGUAGE_V0_2_DECISION_2026-12-13.md](docs/decisions/LANGUAGE_V0_2_DECISION_2026-12-13.md) — Accepted `v0.2.0` language, `.erab v1.3`, and library decisions
 - [docs/decisions/DECISIONS.md](docs/decisions/DECISIONS.md) — Accepted architectural and milestone decisions
 - [LICENSE](LICENSE) — Apache License, Version 2.0

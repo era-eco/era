@@ -40,6 +40,11 @@ Record decisions here with date, status, context, options, consequences, and app
 - **Decision doc:** [MILESTONE_4_DECISION_2026-12-12.md](MILESTONE_4_DECISION_2026-12-12.md)
 - **Summary (`Pass 4A -> Pass 4B -> Pass 4C`):** Added `use` module resolution, `static`/`const` members, generic types/methods, lambdas/closures, `.erab` v1.2 opcodes (`0x28..0x2B`) + `SignatureEntry`, cleared legacy `stdlib/*.md` and implemented `System`/`Math`/`Io`/`Collections`/`Stream` in `.era` over VM syscalls `0..31`, and added resolved-AST + peephole `BytecodeOptimizer` plus `VmProfiler` (`era [--profile] <file>`).
 
+### ERA `v0.2.0` — Java-Width Type System, Beginner Ergonomics, `.erab v1.3` & Java-Parity Stdlib (Accepted)
+
+- **Decision doc:** [LANGUAGE_V0_2_DECISION_2026-12-13.md](LANGUAGE_V0_2_DECISION_2026-12-13.md)
+- **Summary:** Implemented `int`/`long`/`float`/`double`/`bool`/`String` + wrapper aliases (`Integer`, `Long`, `Float`, `Double`, `Boolean`), contextual `of` generics (`List of String`, `Map of Integer and String`), `Collections` polymorphic wrappers, `function main` inside any `type`, constructor parameter inference, `.erab v1.3` opcodes (`0x2C..0x56`) + syscalls (`32..63`), Java-parity pure-ERA `stdlib/` expansion (`Time`/`DateTime`, `Map`/`Set`/`Deque`/`Scanner`/`Convert`), and pure-ERA Python-inspired data/AI roadmap (`Vector`, `Matrix`, `Table`, `Csv`, `Json`, `Http`, `Ai`). `[Pending final post-Wave-2 verification]` for full Wave 2 gate counts.
+
 ## Explicitly open
 
 Native machine-code JIT/AOT backend design (`Pass 4D`), Linux/Docker target emitter, UDE Phase 2 feature scope, backend cloud host selection, production security controls, and post-v0.1 arbitrary-precision `BigInt` promotion rules.
