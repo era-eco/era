@@ -1,11 +1,10 @@
 use System
-use Math
 
-number started = System.nanoTime();
-number total = 0;
-loop number i = 0; i < 10000000; i++ {
+long started = System.nanoTime();
+long total = 0L;
+loop int i = 0; i < 10000000; i++ {
     total = total + i;
 }
-number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+long elapsed = (System.nanoTime() - started) / 1000L;
 print total;
 print elapsed;

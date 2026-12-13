@@ -234,7 +234,7 @@ namespace Era.M1.Tests
                 BuildRawHeader((byte)'E', (byte)'R', (byte)'A', (byte)'C', 1, 0, 0, -1, 0, 0, 0, 0, 32),
                 BuildRawHeader(0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 32),
                 BuildRawHeader((byte)'E', (byte)'R', (byte)'A', (byte)'B', 2, 0, 0, -1, 0, 0, 0, 0, 32),
-                BuildRawHeader((byte)'E', (byte)'R', (byte)'A', (byte)'B', 1, 3, 0, -1, 0, 0, 0, 0, 32),
+                BuildRawHeader((byte)'E', (byte)'R', (byte)'A', (byte)'B', 1, 4, 0, -1, 0, 0, 0, 0, 32),
                 BuildRawHeader((byte)'E', (byte)'R', (byte)'A', (byte)'B', 0, 0, 0, -1, 0, 0, 0, 0, 32),
                 BuildRawHeader((byte)'E', (byte)'R', (byte)'A', (byte)'B', 1, 0, 1, -1, 0, 0, 0, 0, 32),
                 BuildRawHeader((byte)'E', (byte)'R', (byte)'A', (byte)'B', 1, 0, 0x80000000u, -1, 0, 0, 0, 0, 32),

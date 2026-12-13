@@ -1,15 +1,14 @@
 use System
-use Math
 
-number started = System.nanoTime();
-List<number> values = new List<number>();
-loop number i = 0; i < 1000000; i++ {
+long started = System.nanoTime();
+List of int values = new List;
+loop int i = 0; i < 1000000; i++ {
     values.add(i);
 }
-number total = 0;
-loop number j = 0; j < 1000000; j++ {
+long total = 0L;
+loop int j = 0; j < 1000000; j++ {
     total = total + values.get(j);
 }
-number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+long elapsed = (System.nanoTime() - started) / 1000L;
 print total;
 print elapsed;

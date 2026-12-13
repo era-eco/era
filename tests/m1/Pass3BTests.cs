@@ -86,11 +86,11 @@ namespace Era.M1.Tests
         public void Strings_LiteralsEscapesConcatEqualityLenByteAtSlice()
         {
             string src =
-                "function greet using string name returns string {\n" +
+                "function greet using String name returns String {\n" +
                 "    return \"Hello, \" + name + \"!\";\n" +
                 "}\n" +
                 "\n" +
-                "string msg = greet(\"ERA\");\n" +
+                "String msg = greet(\"ERA\");\n" +
                 "print msg;\n" +
                 "print msg == \"Hello, \" + \"ERA!\";\n" +
                 "print msg != \"other\";\n" +
@@ -98,7 +98,7 @@ namespace Era.M1.Tests
                 "print \"ABC\".byteAt(0);\n" +
                 "print msg.slice(7, 3);\n" +
                 "print \"line1\\t\\\"ok\\\"\\\\done\";\n" +
-                "string emptyRef = null;\n" +
+                "String emptyRef = null;\n" +
                 "print emptyRef == null;\n" +
                 "print null == emptyRef;\n" +
                 "print msg == null;\n" +
@@ -125,15 +125,15 @@ namespace Era.M1.Tests
         public void Lists_AddGetSetLengthAndNestedLists()
         {
             string src =
-                "function sumList using List<number> nums returns number {\n" +
-                "    number total = 0;\n" +
-                "    loop number i = 0; i < nums.length; i++ {\n" +
+                "function sumList using List<int> nums returns int {\n" +
+                "    int total = 0;\n" +
+                "    loop int i = 0; i < nums.length; i++ {\n" +
                 "        total = total + nums.get(i);\n" +
                 "    }\n" +
                 "    return total;\n" +
                 "}\n" +
                 "\n" +
-                "List<number> xs = new List<number>();\n" +
+                "List<int> xs = new List<int>();\n" +
                 "xs.add(10);\n" +
                 "xs.add(20);\n" +
                 "xs.add(30);\n" +
@@ -141,12 +141,12 @@ namespace Era.M1.Tests
                 "print xs.length;\n" +
                 "print sumList(xs);\n" +
                 "\n" +
-                "List<string> words = new List<string>();\n" +
+                "List<String> words = new List<String>();\n" +
                 "words.add(\"alpha\");\n" +
                 "words.add(\"beta\");\n" +
                 "print words.get(0) + \"-\" + words.get(1);\n" +
                 "\n" +
-                "List<List<number>> matrix = new List<List<number>>();\n" +
+                "List<List<int>> matrix = new List<List<int>>();\n" +
                 "matrix.add(xs);\n" +
                 "print matrix.get(0).get(2);\n";
 
@@ -159,37 +159,37 @@ namespace Era.M1.Tests
         {
             string src =
                 "type Point {\n" +
-                "    number x;\n" +
-                "    number y;\n" +
+                "    int x;\n" +
+                "    int y;\n" +
                 "}\n" +
                 "\n" +
                 "type Car {\n" +
-                "    string brand;\n" +
-                "    number speed;\n" +
+                "    String brand;\n" +
+                "    int speed;\n" +
                 "\n" +
-                "    Car using string b and number s {\n" +
+                "    Car using String b and int s {\n" +
                 "        set brand = b;\n" +
                 "        set speed = s;\n" +
                 "    }\n" +
                 "\n" +
-                "    function boost returns number {\n" +
+                "    function boost returns int {\n" +
                 "        return 10;\n" +
                 "    }\n" +
                 "\n" +
-                "    function accelerate using number delta returns void {\n" +
+                "    function accelerate using int delta returns void {\n" +
                 "        set speed = speed + delta + boost();\n" +
                 "    }\n" +
                 "\n" +
-                "    function summary returns string {\n" +
+                "    function summary returns String {\n" +
                 "        return this.brand;\n" +
                 "    }\n" +
                 "}\n" +
                 "\n" +
                 "type Node {\n" +
-                "    number val;\n" +
+                "    int val;\n" +
                 "    Node next;\n" +
                 "\n" +
-                "    Node using number v {\n" +
+                "    Node using int v {\n" +
                 "        set val = v;\n" +
                 "        set next = null;\n" +
                 "    }\n" +
@@ -254,24 +254,24 @@ namespace Era.M1.Tests
         {
             string src =
                 "type Item {\n" +
-                "    number id;\n" +
-                "    string label;\n" +
+                "    int id;\n" +
+                "    String label;\n" +
                 "\n" +
-                "    Item using number n and string lbl {\n" +
+                "    Item using int n and String lbl {\n" +
                 "        set id = n;\n" +
                 "        set label = lbl;\n" +
                 "    }\n" +
                 "}\n" +
                 "\n" +
                 "List<Item> kept = new List<Item>();\n" +
-                "loop number k = 0; k < 5; k++ {\n" +
+                "loop int k = 0; k < 5; k++ {\n" +
                 "    kept.add(new Item(k, \"live\"));\n" +
                 "}\n" +
                 "\n" +
-                "string sink = \"init\";\n" +
-                "loop number i = 0; i < 10000; i++ {\n" +
-                "    string s1 = \"temp_\";\n" +
-                "    string s2 = s1 + \"work\";\n" +
+                "String sink = \"init\";\n" +
+                "loop int i = 0; i < 10000; i++ {\n" +
+                "    String s1 = \"temp_\";\n" +
+                "    String s2 = s1 + \"work\";\n" +
                 "    Item tempItem = new Item(i, s2);\n" +
                 "    sink = tempItem.label;\n" +
                 "}\n" +
@@ -294,16 +294,16 @@ namespace Era.M1.Tests
         public void RuntimeTraps_NullAndBounds()
         {
             AssertVmTraps(
-                "type Box { number v; }\nBox b = null;\nprint b.v;\n",
+                "type Box { int v; }\nBox b = null;\nprint b.v;\n",
                 "null");
             AssertVmTraps(
-                "string s = null;\nprint s.length;\n",
+                "String s = null;\nprint s.length;\n",
                 "null");
             AssertVmTraps(
-                "List<number> xs = new List<number>();\nprint xs.get(0);\n",
+                "List<int> xs = new List<int>();\nprint xs.get(0);\n",
                 "bounds");
             AssertVmTraps(
-                "List<number> xs = new List<number>();\nxs.add(1);\nxs.set(1, 2);\n",
+                "List<int> xs = new List<int>();\nxs.add(1);\nxs.set(1, 2);\n",
                 "bounds");
             AssertVmTraps(
                 "print \"abc\".byteAt(3);\n",
@@ -312,7 +312,7 @@ namespace Era.M1.Tests
                 "print \"abc\".slice(2, 5);\n",
                 "bounds");
             AssertVmTraps(
-                "List<number> xs = new List<number>();\nxs.add(10);\nprint xs.get(0.5);\n",
+                "List<int> xs = new List<int>();\nxs.add(10);\nprint xs.get(-1);\n",
                 "bounds");
         }
 
@@ -321,8 +321,8 @@ namespace Era.M1.Tests
         {
             string[] lexBad = new string[]
             {
-                "string s = \"unterminated\n",
-                "string s = \"bad\\q\";\n"
+                "String s = \"unterminated\n",
+                "String s = \"bad\\q\";\n"
             };
             for (int i = 0; i < lexBad.Length; i++)
             {
@@ -340,13 +340,13 @@ namespace Era.M1.Tests
 
             string[] semaBad = new string[]
             {
-                "string s = 123;\n",
-                "number n = \"hi\";\n",
-                "string bad = \"a\" + 1;\n",
+                "String s = 123;\n",
+                "int n = \"hi\";\n",
+                "int bad = \"a\" + 1;\n",
                 "x = null;\n",
-                "List<number> xs = new List<number>();\nxs.add(\"nope\");\n",
-                "type A { number x; }\nA a = new A();\nprint a.missing;\n",
-                "type A { number x; }\nA a = new A(1);\n",
+                "List<int> xs = new List<int>();\nxs.add(\"nope\");\n",
+                "type A { int x; }\nA a = new A();\nprint a.missing;\n",
+                "type A { int x; }\nA a = new A(1);\n",
                 "set x = 1;\n"
             };
             for (int i = 0; i < semaBad.Length; i++)
@@ -369,9 +369,9 @@ namespace Era.M1.Tests
         {
             string src =
                 "type Widget {\n" +
-                "    number count;\n" +
-                "    string tag;\n" +
-                "    Widget using number c and string t {\n" +
+                "    int count;\n" +
+                "    String tag;\n" +
+                "    Widget using int c and String t {\n" +
                 "        set count = c;\n" +
                 "        set tag = t;\n" +
                 "    }\n" +
@@ -462,9 +462,9 @@ namespace Era.M1.Tests
                 string erabPath = Path.Combine(tempDir, "showcase.erab");
                 string src =
                     "type TaskItem {\n" +
-                    "    string title;\n" +
-                    "    boolean done;\n" +
-                    "    TaskItem using string t {\n" +
+                    "    String title;\n" +
+                    "    bool done;\n" +
+                    "    TaskItem using String t {\n" +
                     "        set title = t;\n" +
                     "        set done = false;\n" +
                     "    }\n" +
@@ -478,7 +478,7 @@ namespace Era.M1.Tests
                     "tasks.add(new TaskItem(\"VM GC\"));\n" +
                     "tasks.get(1).complete();\n" +
                     "\n" +
-                    "loop number i = 0; i < tasks.length; i++ {\n" +
+                    "loop int i = 0; i < tasks.length; i++ {\n" +
                     "    TaskItem item = tasks.get(i);\n" +
                     "    if item.done {\n" +
                     "        print item.title + \":done\";\n" +

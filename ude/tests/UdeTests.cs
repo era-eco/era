@@ -78,7 +78,7 @@ namespace Era.Ude.Tests
             AssertEqual(0, res.Diagnostics.Count, "Diagnostic count");
             AssertEqual(2, res.Symbols.Count, "Function symbol count");
             AssertEqual("add", res.Symbols[0].Name, "First symbol name");
-            AssertEqual("add(A, B) -> number", res.Symbols[0].Signature, "First symbol signature");
+            AssertEqual("add(int a, int b) -> int", res.Symbols[0].Signature, "First symbol signature");
             AssertTrue(res.Disassembly.Contains(".constants"), "Disassembly has constants section");
             AssertTrue(res.Disassembly.Contains("LOADK"), "Disassembly has LOADK");
             AssertTrue(res.Disassembly.Contains("ADD"), "Disassembly has ADD");
@@ -123,7 +123,7 @@ namespace Era.Ude.Tests
                 RunResult run = EraWorkspaceService.CompileAndRun(eraPath, EditorHelper.DefaultSampleCode, erabPath);
                 AssertTrue(run.Success, "Run must succeed");
                 AssertEqual(0, run.ExitCode, "ExitCode");
-                AssertEqual("42", run.Stdout.Trim(), "Stdout output");
+                AssertEqual("ERA 42", run.Stdout.Trim(), "Stdout output");
                 AssertTrue(File.Exists(erabPath), ".erab file written");
                 AssertTrue(run.BytecodeSize >= 32, ".erab header size");
 

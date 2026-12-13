@@ -1,16 +1,15 @@
 use System
-use Math
 
-number started = System.nanoTime();
-string s = "era-m0-bench-seed-01";
-number checksum = 0;
-loop number i = 0; i < 100000; i++ {
-    string joined = s + "-xy";
-    string sliced = joined.slice(2, 20);
-    number b = sliced.byteAt(i % 20);
-    checksum = (checksum * 31 + b + sliced.length) % 1000000007;
+long started = System.nanoTime();
+String s = "era-m0-bench-seed-01";
+long checksum = 0L;
+loop int i = 0; i < 100000; i++ {
+    String joined = s + "-xy";
+    String sliced = joined.slice(2, 20);
+    int b = sliced.byteAt(i % 20);
+    checksum = (checksum * 31L + b + sliced.length) % 1000000007L;
     s = sliced;
 }
-number elapsed = Math.floor((System.nanoTime() - started) / 1000);
+long elapsed = (System.nanoTime() - started) / 1000L;
 print checksum;
 print elapsed;

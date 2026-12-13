@@ -210,7 +210,7 @@ namespace Era.M1.Tests
                 "print Math.abs(Math.exp(0) - 1) < 0.0001;\n" +
                 "print Math.abs(Math.log(Math.E) - 1) < 0.0001;\n" +
                 "print Math.abs(Math.tan(0)) < 0.0001;\n" +
-                "number r = Math.random();\n" +
+                "double r = Math.random();\n" +
                 "print r >= 0 && r < 1;\n";
 
             string expected =
@@ -253,23 +253,23 @@ namespace Era.M1.Tests
                     "print Io.readInt();\n" +
                     "print Io.readByte();\n" +
                     "\n" +
-                    "string p = \"" + txtPath + "\";\n" +
+                    "String p = \"" + txtPath + "\";\n" +
                     "File.writeText(p, \"one\\r\\ntwo\\n\");\n" +
                     "File.appendText(p, \"three\");\n" +
                     "print File.exists(p);\n" +
-                    "List<string> lines = File.readLines(p);\n" +
+                    "List<String> lines = File.readLines(p);\n" +
                     "print lines.length;\n" +
                     "print lines.get(0) + \"|\" + lines.get(1) + \"|\" + lines.get(2);\n" +
                     "print File.delete(p);\n" +
                     "print File.exists(p);\n" +
                     "\n" +
-                    "string bp = \"" + binPath + "\";\n" +
-                    "List<number> raw = new List<number>();\n" +
+                    "String bp = \"" + binPath + "\";\n" +
+                    "List<double> raw = new List<double>();\n" +
                     "raw.add(10); raw.add(200); raw.add(255);\n" +
                     "File.writeBytes(bp, raw);\n" +
-                    "List<number> back = File.readBytes(bp);\n" +
+                    "List<double> back = File.readBytes(bp);\n" +
                     "print back.length;\n" +
-                    "print _str_from_number(back.get(0)) + \",\" + _str_from_number(back.get(1)) + \",\" + _str_from_number(back.get(2));\n" +
+                    "print back.get(0).toString() + \",\" + back.get(1).toString() + \",\" + back.get(2).toString();\n" +
                     "File.delete(bp);\n";
 
                 string output = CompileRoundTripAndRun(src, "io_test.era", host);
@@ -307,14 +307,14 @@ namespace Era.M1.Tests
             string src =
                 "use Collections\n" +
                 "\n" +
-                "Optional<number> p = Optional.of(99);\n" +
-                "Optional<number> e = Optional.empty<number>();\n" +
+                "Optional<int> p = Optional.of(99);\n" +
+                "Optional<int> e = Optional.empty<int>();\n" +
                 "print p.isPresent();\n" +
                 "print p.get();\n" +
                 "print e.isPresent();\n" +
                 "print e.orElse(7);\n" +
                 "\n" +
-                "Stack<number> st = new Stack<number>();\n" +
+                "Stack<int> st = new Stack<int>();\n" +
                 "print st.isEmpty();\n" +
                 "st.push(10); st.push(20); st.push(30);\n" +
                 "print st.size();\n" +
@@ -322,7 +322,7 @@ namespace Era.M1.Tests
                 "print st.pop();\n" +
                 "print st.pop();\n" +
                 "\n" +
-                "Queue<string> q = new Queue<string>();\n" +
+                "Queue<String> q = new Queue<String>();\n" +
                 "q.enqueue(\"a\"); q.enqueue(\"b\");\n" +
                 "print q.dequeue();\n" +
                 "q.enqueue(\"c\");\n" +
@@ -331,9 +331,9 @@ namespace Era.M1.Tests
                 "print q.dequeue();\n" +
                 "print q.isEmpty();\n" +
                 "\n" +
-                "StringMap<number> map = new StringMap<number>();\n" +
-                "loop number i = 0; i < 30; i++ {\n" +
-                "    map.put(\"k\" + _str_from_number(i), i * 10);\n" +
+                "StringMap<int> map = new StringMap<int>();\n" +
+                "loop int i = 0; i < 30; i++ {\n" +
+                "    map.put(\"k\" + i, i * 10);\n" +
                 "}\n" +
                 "map.put(\"k5\", 555);\n" +
                 "print map.size();\n" +
@@ -353,10 +353,10 @@ namespace Era.M1.Tests
                 "print tagSet.remove(\"blue\");\n" +
                 "print tagSet.contains(\"blue\");\n" +
                 "\n" +
-                "List<number> nums = new List<number>();\n" +
+                "List<double> nums = new List<double>();\n" +
                 "nums.add(40); nums.add(10); nums.add(30); nums.add(20); nums.add(30);\n" +
                 "Collections.sort(nums);\n" +
-                "print _str_from_number(nums.get(0)) + \",\" + _str_from_number(nums.get(1)) + \",\" + _str_from_number(nums.get(4));\n" +
+                "print nums.get(0).toString() + \",\" + nums.get(1).toString() + \",\" + nums.get(4).toString();\n" +
                 "print Collections.binarySearch(nums, 30) >= 0;\n" +
                 "print Collections.binarySearch(nums, 25);\n" +
                 "print Collections.indexOf(nums, 30);\n" +
@@ -366,10 +366,10 @@ namespace Era.M1.Tests
                 "print Collections.min(nums);\n" +
                 "print Collections.max(nums);\n" +
                 "Collections.sortWith(nums, (a, b) => b - a);\n" +
-                "print _str_from_number(nums.get(0)) + \",\" + _str_from_number(nums.get(4));\n" +
+                "print nums.get(0).toString() + \",\" + nums.get(4).toString();\n" +
                 "Collections.reverse(nums);\n" +
-                "print _str_from_number(nums.get(0)) + \",\" + _str_from_number(nums.get(4));\n" +
-                "List<number> cp = Collections.copy(nums);\n" +
+                "print nums.get(0).toString() + \",\" + nums.get(4).toString();\n" +
+                "List<double> cp = Collections.copy(nums);\n" +
                 "Collections.fill(cp, 9);\n" +
                 "print Collections.sum(cp);\n" +
                 "print Collections.sum(nums);\n";
@@ -389,7 +389,7 @@ namespace Era.M1.Tests
             // Empty stack pop traps at runtime
             string emptyPopSrc =
                 "use Collections\n" +
-                "Stack<number> s = new Stack<number>();\n" +
+                "Stack<int> s = new Stack<int>();\n" +
                 "print s.pop();\n";
             bool trapped = false;
             try
@@ -410,38 +410,38 @@ namespace Era.M1.Tests
                 "use Stream\n" +
                 "use Collections\n" +
                 "\n" +
-                "List<number> squared = Stream.range(1, 11)\n" +
+                "List<int> squared = Stream.range(1, 11)\n" +
                 "    .filter((n) => n % 2 == 0)\n" +
-                "    .map<number>((n) => n * n)\n" +
+                "    .map<int>((n) => n * n)\n" +
                 "    .skip(1)\n" +
                 "    .take(3)\n" +
                 "    .toList();\n" +
                 "print squared.length;\n" +
-                "print _str_from_number(squared.get(0)) + \",\" + _str_from_number(squared.get(1)) + \",\" + _str_from_number(squared.get(2));\n" +
+                "print squared.get(0).toString() + \",\" + squared.get(1).toString() + \",\" + squared.get(2).toString();\n" +
                 "\n" +
-                "number total = Stream.of(squared).reduce<number>(100, (acc, x) => acc + x);\n" +
+                "int total = Stream.of(squared).reduce<int>(100, (acc, x) => acc + x);\n" +
                 "print total;\n" +
                 "print Stream.of(squared).count();\n" +
                 "print Stream.of(squared).anyMatch((x) => x > 50);\n" +
                 "print Stream.of(squared).allMatch((x) => x > 10);\n" +
                 "\n" +
-                "Optional<number> first = Stream.of(squared).findFirst();\n" +
-                "Optional<number> none = Stream.empty<number>().findFirst();\n" +
+                "Optional<int> first = Stream.of(squared).findFirst();\n" +
+                "Optional<int> none = Stream.empty<int>().findFirst();\n" +
                 "print first.get();\n" +
                 "print none.isPresent();\n" +
                 "\n" +
-                "List<number> seeds = new List<number>();\n" +
+                "List<int> seeds = new List<int>();\n" +
                 "seeds.add(1); seeds.add(3);\n" +
-                "List<number> expanded = Stream.of(seeds)\n" +
-                "    .flatMap<number>((x) => Stream.range(x, x + 2))\n" +
+                "List<int> expanded = Stream.of(seeds)\n" +
+                "    .flatMap<int>((x) => Stream.range(x, x + 2))\n" +
                 "    .toList();\n" +
-                "print _str_from_number(expanded.get(0)) + \",\" + _str_from_number(expanded.get(1)) + \",\" + _str_from_number(expanded.get(2)) + \",\" + _str_from_number(expanded.get(3));\n" +
+                "print expanded.get(0).toString() + \",\" + expanded.get(1).toString() + \",\" + expanded.get(2).toString() + \",\" + expanded.get(3).toString();\n" +
                 "\n" +
-                "List<number> seen = new List<number>();\n" +
+                "List<int> seen = new List<int>();\n" +
                 "Stream.of(expanded).forEach((v) => {\n" +
                 "    seen.add(v);\n" +
                 "});\n" +
-                "print Collections.sum(seen);\n";
+                "print Collections.sumInts(seen);\n";
 
             string expected =
                 "3\n16,36,64\n216\n3\ntrue\ntrue\n16\nfalse\n1,2,3,4\n10\n";
@@ -465,8 +465,8 @@ namespace Era.M1.Tests
                     "use Stream\n" +
                     "use Io\n" +
                     "\n" +
-                    "List<number> xs = Stream.range(1, 6)\n" +
-                    "    .map<number>((n) => Math.pow(n, 2))\n" +
+                    "List<double> xs = Stream.range(1, 6)\n" +
+                    "    .map<double>((n) => Math.pow(n, 2))\n" +
                     "    .toList();\n" +
                     "Collections.reverse(xs);\n" +
                     "StringBuilder outSb = new StringBuilder();\n" +

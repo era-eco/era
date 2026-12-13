@@ -9,7 +9,7 @@ namespace Era.M1.Tests
         [Test]
         public void Keywords_AreCaseSensitive_And_IdentifiersMatchSpec()
         {
-            string src = "function using and returns return print number void end Function NUMBER _x1 a_2b";
+            string src = "function using and returns return print int void end Function INT _x1 a_2b";
             Lexer lexer = new Lexer("kw.era", src);
             List<Token> tokens = lexer.Tokenize();
 
@@ -21,7 +21,7 @@ namespace Era.M1.Tests
                 TokenKind.KwReturns,
                 TokenKind.KwReturn,
                 TokenKind.KwPrint,
-                TokenKind.KwNumber,
+                TokenKind.KwInt,
                 TokenKind.KwVoid,
                 TokenKind.KwEnd,
                 TokenKind.Ident,
@@ -38,7 +38,7 @@ namespace Era.M1.Tests
             }
 
             Assert.Equal("Function", tokens[9].Lexeme, "Case-sensitive Function");
-            Assert.Equal("NUMBER", tokens[10].Lexeme, "Case-sensitive NUMBER");
+            Assert.Equal("INT", tokens[10].Lexeme, "Case-sensitive INT");
             Assert.Equal("_x1", tokens[11].Lexeme, "Underscore ident");
             Assert.Equal("a_2b", tokens[12].Lexeme, "Alphanumeric ident");
         }
@@ -52,24 +52,24 @@ namespace Era.M1.Tests
 
             Assert.Equal(9, tokens.Count, "Expected 8 tokens + Eof");
 
-            Assert.Equal(TokenKind.Number, tokens[0].Kind, "42 token");
+            Assert.Equal(TokenKind.IntLiteral, tokens[0].Kind, "42 token");
             Assert.Equal("42", tokens[0].Lexeme, "42 lexeme");
-            Assert.Near(42.0, tokens[0].NumberValue, 1e-12, "42 value");
+            Assert.Equal(42L, tokens[0].Int64Value, "42 value");
             Assert.Equal(TokenKind.Dot, tokens[1].Kind, "Dot after 42");
 
-            Assert.Equal(TokenKind.Number, tokens[2].Kind, "3.14 token");
+            Assert.Equal(TokenKind.DoubleLiteral, tokens[2].Kind, "3.14 token");
             Assert.Equal("3.14", tokens[2].Lexeme, "3.14 lexeme");
             Assert.Near(3.14, tokens[2].NumberValue, 1e-12, "3.14 value");
             Assert.Equal(TokenKind.Dot, tokens[3].Kind, "Dot after 3.14");
 
-            Assert.Equal(TokenKind.Number, tokens[4].Kind, "0.5 token");
+            Assert.Equal(TokenKind.DoubleLiteral, tokens[4].Kind, "0.5 token");
             Assert.Near(0.5, tokens[4].NumberValue, 1e-12, "0.5 value");
 
-            Assert.Equal(TokenKind.Number, tokens[5].Kind, "1.2 token");
+            Assert.Equal(TokenKind.DoubleLiteral, tokens[5].Kind, "1.2 token");
             Assert.Near(1.2, tokens[5].NumberValue, 1e-12, "1.2 value");
             Assert.Equal(TokenKind.Dot, tokens[6].Kind, "Dot before 3");
-            Assert.Equal(TokenKind.Number, tokens[7].Kind, "3 token");
-            Assert.Near(3.0, tokens[7].NumberValue, 1e-12, "3 value");
+            Assert.Equal(TokenKind.IntLiteral, tokens[7].Kind, "3 token");
+            Assert.Equal(3L, tokens[7].Int64Value, "3 value");
 
             Assert.Equal(TokenKind.Eof, tokens[8].Kind, "Eof");
         }

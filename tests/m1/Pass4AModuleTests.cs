@@ -70,8 +70,8 @@ namespace Era.M1.Tests
                 File.WriteAllText(helperAPath,
                     "use BaseUtil\n" +
                     "type Alpha {\n" +
-                    "    static function wrap using number n returns BaseBox<number> {\n" +
-                    "        return new BaseBox<number>(n + 10);\n" +
+                    "    static function wrap using int n returns BaseBox<int> {\n" +
+                    "        return new BaseBox<int>(n + 10);\n" +
                     "    }\n" +
                     "}\n",
                     new UTF8Encoding(false));
@@ -79,8 +79,8 @@ namespace Era.M1.Tests
                 File.WriteAllText(helperBPath,
                     "use \"./BaseUtil.era\"\n" +
                     "type Beta {\n" +
-                    "    static number BONUS = 5;\n" +
-                    "    static function addBonus using BaseBox<number> b returns number {\n" +
+                    "    static int BONUS = 5;\n" +
+                    "    static function addBonus using BaseBox<int> b returns int {\n" +
                     "        return b.getVal() + Beta.BONUS;\n" +
                     "    }\n" +
                     "}\n",
@@ -89,7 +89,7 @@ namespace Era.M1.Tests
                 string mainSrc =
                     "use HelperA\n" +
                     "use HelperB\n" +
-                    "BaseBox<number> box = Alpha.wrap(7);\n" +
+                    "BaseBox<int> box = Alpha.wrap(7);\n" +
                     "print Beta.addBonus(box);\n";
                 File.WriteAllText(mainPath, mainSrc, new UTF8Encoding(false));
 
@@ -99,8 +99,8 @@ namespace Era.M1.Tests
                 // Cycle detection
                 string cyc1 = Path.Combine(tempDir, "Cyc1.era");
                 string cyc2 = Path.Combine(tempDir, "Cyc2.era");
-                File.WriteAllText(cyc1, "use Cyc2\ntype T1 { number x; }\n", new UTF8Encoding(false));
-                File.WriteAllText(cyc2, "use Cyc1\ntype T2 { number y; }\n", new UTF8Encoding(false));
+                File.WriteAllText(cyc1, "use Cyc2\ntype T1 { int x; }\n", new UTF8Encoding(false));
+                File.WriteAllText(cyc2, "use Cyc1\ntype T2 { int y; }\n", new UTF8Encoding(false));
 
                 bool cycFailed = false;
                 try
@@ -125,15 +125,15 @@ namespace Era.M1.Tests
         {
             string src =
                 "type Calc {\n" +
-                "    static number BASE = 100;\n" +
-                "    const string TAG = \"CALC\";\n" +
-                "    static function combine using number a and number b returns number {\n" +
+                "    static int BASE = 100;\n" +
+                "    const String TAG = \"CALC\";\n" +
+                "    static function combine using int a and int b returns int {\n" +
                 "        return Calc.BASE + a * b;\n" +
                 "    }\n" +
                 "}\n" +
                 "\n" +
                 "type Util {\n" +
-                "    function twice using number n returns number {\n" +
+                "    function twice using int n returns int {\n" +
                 "        return n * 2;\n" +
                 "    }\n" +
                 "}\n" +
@@ -150,14 +150,14 @@ namespace Era.M1.Tests
         public void Lambdas_Captures_NestedClosures_LoopSnapshot_AndGcSurvival()
         {
             string src =
-                "function makeAdder using number delta returns (number) -> number {\n" +
-                "    return (number x) => x + delta;\n" +
+                "function makeAdder using int delta returns (int) -> int {\n" +
+                "    return (int x) => x + delta;\n" +
                 "}\n" +
                 "\n" +
-                "function apply using List<number> nums, (number) -> boolean pred, (number) -> number fn returns number {\n" +
-                "    number sum = 0;\n" +
-                "    loop number i = 0; i < nums.length; i++ {\n" +
-                "        number item = nums.get(i);\n" +
+                "function apply using List<int> nums, (int) -> bool pred, (int) -> int fn returns int {\n" +
+                "    int sum = 0;\n" +
+                "    loop int i = 0; i < nums.length; i++ {\n" +
+                "        int item = nums.get(i);\n" +
                 "        if pred(item) {\n" +
                 "            sum = sum + fn(item);\n" +
                 "        }\n" +
@@ -165,10 +165,10 @@ namespace Era.M1.Tests
                 "    return sum;\n" +
                 "}\n" +
                 "\n" +
-                "List<number> xs = new List<number>();\n" +
+                "List<int> xs = new List<int>();\n" +
                 "xs.add(1); xs.add(5); xs.add(10); xs.add(12);\n" +
-                "number threshold = 4;\n" +
-                "(number) -> number addTen = makeAdder(10);\n" +
+                "int threshold = 4;\n" +
+                "(int) -> int addTen = makeAdder(10);\n" +
                 "print addTen(7);\n" +
                 "print makeAdder(3)(4);\n" +
                 "print apply(xs, (n) => n > threshold, (n) => {\n" +
@@ -177,8 +177,8 @@ namespace Era.M1.Tests
                 "});\n" +
                 "\n" +
                 "// Loop iteration snapshot capture\n" +
-                "List<() -> number> thunks = new List<() -> number>();\n" +
-                "loop number k = 0; k < 3; k++ {\n" +
+                "List<() -> int> thunks = new List<() -> int>();\n" +
+                "loop int k = 0; k < 3; k++ {\n" +
                 "    thunks.add(() => k);\n" +
                 "}\n" +
                 "print thunks.get(0)();\n" +
@@ -186,15 +186,15 @@ namespace Era.M1.Tests
                 "print thunks.get(2)();\n" +
                 "\n" +
                 "// Closure capturing string survives GC stress loop\n" +
-                "string keptText = \"closure_\" + \"secret\";\n" +
-                "() -> string reader = () => keptText;\n" +
-                "loop number j = 0; j < 500; j++ {\n" +
-                "    string junk = \"junk_\" + \"temp\";\n" +
+                "String keptText = \"closure_\" + \"secret\";\n" +
+                "() -> String reader = () => keptText;\n" +
+                "loop int j = 0; j < 500; j++ {\n" +
+                "    String junk = \"junk_\" + \"temp\";\n" +
                 "}\n" +
                 "print reader();\n";
 
             ErabModule mod = CompileSource(src, "lambda_test.era");
-            Assert.Equal(ErabModule.V12MinorVersion, mod.MinorVersion, "Closures emit v1.2");
+            Assert.Equal(ErabModule.V13MinorVersion, mod.MinorVersion, "Typed closures emit v1.3");
             byte[] raw = ErabWriter.Serialize(mod);
             ErabModule loaded = ErabReader.Deserialize(raw);
             StringWriter sw = new StringWriter();
@@ -208,7 +208,7 @@ namespace Era.M1.Tests
             bool badMutate = false;
             try
             {
-                CompileSource("number x = 1;\n() -> void f = () => { x = 2; };\n", "bad_cap.era");
+                CompileSource("int x = 1;\n() -> void f = () => { x = 2; };\n", "bad_cap.era");
             }
             catch (SemanticException ex)
             {
@@ -248,24 +248,24 @@ namespace Era.M1.Tests
                 "    }\n" +
                 "    function map<R> using (T) -> R fn returns List<R> {\n" +
                 "        List<R> res = new List<R>();\n" +
-                "        loop number i = 0; i < items.length; i++ {\n" +
+                "        loop int i = 0; i < items.length; i++ {\n" +
                 "            res.add(fn(items.get(i)));\n" +
                 "        }\n" +
                 "        return res;\n" +
                 "    }\n" +
                 "}\n" +
                 "\n" +
-                "Pair<string, number> p = new Pair<string, number>(\"age\", 42);\n" +
+                "Pair<String, int> p = new Pair<String, int>(\"age\", 42);\n" +
                 "print p.key;\n" +
                 "print p.val;\n" +
                 "\n" +
-                "Chain<number> c2 = new Chain<number>(20, null);\n" +
-                "Chain<number> c1 = new Chain<number>(10, c2);\n" +
+                "Chain<int> c2 = new Chain<int>(20, null);\n" +
+                "Chain<int> c1 = new Chain<int>(10, c2);\n" +
                 "print c1.head + c1.next.head;\n" +
                 "\n" +
-                "List<number> nums = new List<number>();\n" +
+                "List<int> nums = new List<int>();\n" +
                 "nums.add(1); nums.add(2); nums.add(3);\n" +
-                "List<string> labels = Mapper.of(nums).map((n) => {\n" +
+                "List<String> labels = Mapper.of(nums).map((n) => {\n" +
                 "    if n == 2 { return \"two\"; }\n" +
                 "    return \"n\";\n" +
                 "});\n" +

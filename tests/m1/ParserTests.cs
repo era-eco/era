@@ -18,7 +18,7 @@ namespace Era.M1.Tests
         [Test]
         public void DotTerminatedFunction_ParsesCorrectly()
         {
-            ProgramNode prog = ParseSource("function add using A and B returns number. return A + B.");
+            ProgramNode prog = ParseSource("function add using A and B returns int. return A + B.");
 
             Assert.Equal(1, prog.Functions.Count, "Function count");
             Assert.Equal(0, prog.TopLevelStatements.Count, "Top-level count");
@@ -27,7 +27,7 @@ namespace Era.M1.Tests
             Assert.Equal("add", fn.Name, "Function name");
             Assert.False(fn.IsBraced, "Dot function is not braced");
             Assert.True(fn.HasExplicitReturnType, "Has explicit return type");
-            Assert.Equal("number", fn.ReturnTypeName, "Return type");
+            Assert.Equal("int", fn.ReturnTypeName, "Return type");
             Assert.Equal(2, fn.Params.Count, "Param count");
             Assert.Equal("A", fn.Params[0].Name, "Param 0");
             Assert.False(fn.Params[0].HasExplicitType, "Param 0 implicit type");
@@ -45,8 +45,8 @@ namespace Era.M1.Tests
         public void BracedFunction_WithTypedParamsAndStatements()
         {
             string validBraced =
-                "function calc using number a, number b returns number {\n" +
-                "    number c = a * b;\n" +
+                "function calc using int a, int b returns int {\n" +
+                "    int c = a * b;\n" +
                 "    c = c + 1\n" +
                 "    return c;\n" +
                 "}\n";
@@ -57,7 +57,7 @@ namespace Era.M1.Tests
             Assert.True(fn.IsBraced, "Braced body");
             Assert.Equal(2, fn.Params.Count, "Param count");
             Assert.True(fn.Params[0].HasExplicitType, "Param 0 explicit type");
-            Assert.Equal("number", fn.Params[0].TypeName, "Param 0 type");
+            Assert.Equal("int", fn.Params[0].TypeName, "Param 0 type");
             Assert.Equal(3, fn.Body.Count, "Body stmt count");
 
             VarAssignStmt decl = fn.Body[0] as VarAssignStmt;
@@ -195,7 +195,7 @@ namespace Era.M1.Tests
                 "function {\n}",
                 "function f { print 1.",
                 "print (1 + 2.",
-                "number x 5.",
+                "int x 5.",
                 "print 1 2.",
                 "function f returns badtype. return 1."
             };
