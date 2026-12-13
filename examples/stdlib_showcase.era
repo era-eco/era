@@ -1,0 +1,71 @@
+use System
+use Math
+use Collections
+use Stream
+use Io
+
+function formatNumbers using List<number> values returns string {
+    StringBuilder sb = new StringBuilder();
+    sb.append("[");
+    loop number i = 0; i < values.length; i++ {
+        if i > 0 {
+            sb.append(", ");
+        }
+        sb.appendNumber(values.get(i));
+    }
+    sb.append("]");
+    return sb.toString();
+}
+
+function main returns void {
+    Io.println("ERA v0.1.0 Stdlib Showcase");
+
+    // Math
+    number root = Math.sqrt(144);
+    number power = Math.pow(2, 8);
+    number divisor = Math.gcd(48, 18);
+    StringBuilder mathLine = new StringBuilder();
+    mathLine.append("Math: sqrt(144)=").appendNumber(root);
+    mathLine.append(", pow(2,8)=").appendNumber(power);
+    mathLine.append(", gcd(48,18)=").appendNumber(divisor);
+    Io.println(mathLine.toString());
+
+    // Stream pipeline: even numbers in [1, 11) squared
+    List<number> evenSquares = Stream.range(1, 11)
+        .filter((n) => n % 2 == 0)
+        .map<number>((n) => n * n)
+        .toList();
+
+    // Collections: sort, sum, min, max, Optional, StringMap
+    Collections.reverse(evenSquares);
+    string reversedText = formatNumbers(evenSquares);
+    Collections.sort(evenSquares);
+    string sortedText = formatNumbers(evenSquares);
+
+    number total = Collections.sum(evenSquares);
+    number smallest = Collections.min(evenSquares);
+    number largest = Collections.max(evenSquares);
+
+    Optional<number> firstMatch = Stream.of(evenSquares)
+        .filter((v) => v > 30)
+        .findFirst();
+
+    StringMap<number> metrics = new StringMap<number>();
+    metrics.put("sum", total);
+    metrics.put("min", smallest);
+    metrics.put("max", largest);
+
+    StringBuilder colLine = new StringBuilder();
+    colLine.append("Stream even squares sorted: ").append(sortedText);
+    colLine.append(" (reversed: ").append(reversedText).append(")");
+    Io.println(colLine.toString());
+
+    StringBuilder summary = new StringBuilder();
+    summary.append("Collections: sum=").appendNumber(metrics.get("sum"));
+    summary.append(", min=").appendNumber(metrics.get("min"));
+    summary.append(", max=").appendNumber(metrics.get("max"));
+    summary.append(", first>30=").appendNumber(firstMatch.orElse(-1));
+    Io.print(summary.toString() + System.lineSeparator());
+
+    System.exit(0);
+}

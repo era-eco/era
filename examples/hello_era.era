@@ -1,0 +1,27 @@
+use System
+use Io
+
+function add using number a and number b returns number {
+    return a + b;
+}
+
+function sumUpTo using number limit returns number {
+    number total = 0;
+    loop number i = 1; i <= limit; i++ {
+        total = total + i;
+    }
+    return total;
+}
+
+function main returns void {
+    Io.println("Hello, ERA v0.1.0!");
+    number combined = add(20, 22);
+    number triangular = sumUpTo(10);
+
+    StringBuilder sb = new StringBuilder();
+    sb.append("add(20, 22) = ").appendNumber(combined);
+    sb.append(", sum(1..10) = ").appendNumber(triangular);
+    Io.println(sb.toString());
+
+    System.exit(0);
+}
