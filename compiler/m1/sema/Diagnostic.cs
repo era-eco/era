@@ -7,7 +7,10 @@ namespace Era.M1.Compiler.Sema
 {
     public enum EraTypeKind
     {
-        Number,
+        Int32,
+        Int64,
+        Float32,
+        Double,
         Boolean,
         String,
         List,
@@ -19,9 +22,13 @@ namespace Era.M1.Compiler.Sema
 
     public sealed class EraType : IEquatable<EraType>
     {
-        public static readonly EraType Number = new EraType(EraTypeKind.Number, null, -1, null, null, "number");
-        public static readonly EraType Boolean = new EraType(EraTypeKind.Boolean, null, -1, null, null, "boolean");
-        public static readonly EraType String = new EraType(EraTypeKind.String, null, -1, null, null, "string");
+        public static readonly EraType Int32 = new EraType(EraTypeKind.Int32, null, -1, null, null, "int");
+        public static readonly EraType Int64 = new EraType(EraTypeKind.Int64, null, -1, null, null, "long");
+        public static readonly EraType Float32 = new EraType(EraTypeKind.Float32, null, -1, null, null, "float");
+        public static readonly EraType Double = new EraType(EraTypeKind.Double, null, -1, null, null, "double");
+        public static readonly EraType Number = Double;
+        public static readonly EraType Boolean = new EraType(EraTypeKind.Boolean, null, -1, null, null, "bool");
+        public static readonly EraType String = new EraType(EraTypeKind.String, null, -1, null, null, "String");
         public static readonly EraType Void = new EraType(EraTypeKind.Void, null, -1, null, null, "void");
         public static readonly EraType Null = new EraType(EraTypeKind.Null, null, -1, null, null, "null");
 
@@ -46,6 +53,17 @@ namespace Era.M1.Compiler.Sema
             ParamTypes = paramTypes;
             ReturnType = returnType;
             Name = name;
+        }
+
+        public bool IsNumeric
+        {
+            get
+            {
+                return Kind == EraTypeKind.Int32
+                    || Kind == EraTypeKind.Int64
+                    || Kind == EraTypeKind.Float32
+                    || Kind == EraTypeKind.Double;
+            }
         }
 
         public bool IsReferenceType
@@ -93,6 +111,52 @@ namespace Era.M1.Compiler.Sema
             return new EraType(EraTypeKind.Function, null, -1, copy, ret, sb.ToString());
         }
 
+        public static bool CanImplicitlyWiden(EraType from, EraType to)
+        {
+            if (from == null || to == null) return false;
+            if (from.Kind == EraTypeKind.Int32)
+            {
+                return to.Kind == EraTypeKind.Int64
+                    || to.Kind == EraTypeKind.Float32
+                    || to.Kind == EraTypeKind.Double;
+            }
+            if (from.Kind == EraTypeKind.Int64)
+            {
+                return to.Kind == EraTypeKind.Double;
+            }
+            if (from.Kind == EraTypeKind.Float32)
+            {
+                return to.Kind == EraTypeKind.Double;
+            }
+            return false;
+        }
+
+        public static EraType PromoteNumeric(EraType left, EraType right)
+        {
+            if (left == null || right == null || !left.IsNumeric || !right.IsNumeric)
+            {
+                return null;
+            }
+            if (left.Kind == EraTypeKind.Double || right.Kind == EraTypeKind.Double)
+            {
+                return Double;
+            }
+            if ((left.Kind == EraTypeKind.Int64 && right.Kind == EraTypeKind.Float32) ||
+                (left.Kind == EraTypeKind.Float32 && right.Kind == EraTypeKind.Int64))
+            {
+                return Double;
+            }
+            if (left.Kind == EraTypeKind.Float32 || right.Kind == EraTypeKind.Float32)
+            {
+                return Float32;
+            }
+            if (left.Kind == EraTypeKind.Int64 || right.Kind == EraTypeKind.Int64)
+            {
+                return Int64;
+            }
+            return Int32;
+        }
+
         public static bool AreAssignable(EraType targetType, EraType valueType)
         {
             if (targetType == null || valueType == null)
@@ -100,6 +164,10 @@ namespace Era.M1.Compiler.Sema
                 return false;
             }
             if (targetType.Equals(valueType))
+            {
+                return true;
+            }
+            if (CanImplicitlyWiden(valueType, targetType))
             {
                 return true;
             }
@@ -117,6 +185,10 @@ namespace Era.M1.Compiler.Sema
                 return false;
             }
             if (left.Equals(right))
+            {
+                return true;
+            }
+            if (left.IsNumeric && right.IsNumeric)
             {
                 return true;
             }

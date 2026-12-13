@@ -274,7 +274,7 @@ namespace Era.M1.Compiler.Parser
         {
             Name = name;
             TypeRef = typeRef;
-            TypeName = typeRef != null ? typeRef.ToFormattedName() : "number";
+            TypeName = typeRef != null ? typeRef.ToFormattedName() : "int";
             HasExplicitType = hasExplicitType;
             Span = span;
         }
@@ -352,12 +352,20 @@ namespace Era.M1.Compiler.Parser
 
     public sealed class PrintStmt : StmtNode
     {
-        public ExprNode Expr { get; private set; }
+        public List<ExprNode> Exprs { get; private set; }
+        public ExprNode Expr { get { return Exprs.Count > 0 ? Exprs[0] : null; } }
 
         public PrintStmt(ExprNode expr, SourceSpan span)
             : base(span)
         {
-            Expr = expr;
+            Exprs = new List<ExprNode>(1);
+            if (expr != null) Exprs.Add(expr);
+        }
+
+        public PrintStmt(List<ExprNode> exprs, SourceSpan span)
+            : base(span)
+        {
+            Exprs = exprs ?? new List<ExprNode>();
         }
     }
 
@@ -485,6 +493,21 @@ namespace Era.M1.Compiler.Parser
         }
     }
 
+    public sealed class IndexAssignStmt : StmtNode
+    {
+        public ExprNode Target { get; private set; }
+        public ExprNode Index { get; private set; }
+        public ExprNode Value { get; private set; }
+
+        public IndexAssignStmt(ExprNode target, ExprNode index, ExprNode value, SourceSpan span)
+            : base(span)
+        {
+            Target = target;
+            Index = index;
+            Value = value;
+        }
+    }
+
     public abstract class ExprNode
     {
         public SourceSpan Span { get; private set; }
@@ -492,6 +515,45 @@ namespace Era.M1.Compiler.Parser
         protected ExprNode(SourceSpan span)
         {
             Span = span;
+        }
+    }
+
+    public sealed class IntLiteralExpr : ExprNode
+    {
+        public int Value { get; private set; }
+        public string RawLexeme { get; private set; }
+
+        public IntLiteralExpr(int value, string rawLexeme, SourceSpan span)
+            : base(span)
+        {
+            Value = value;
+            RawLexeme = rawLexeme;
+        }
+    }
+
+    public sealed class LongLiteralExpr : ExprNode
+    {
+        public long Value { get; private set; }
+        public string RawLexeme { get; private set; }
+
+        public LongLiteralExpr(long value, string rawLexeme, SourceSpan span)
+            : base(span)
+        {
+            Value = value;
+            RawLexeme = rawLexeme;
+        }
+    }
+
+    public sealed class FloatLiteralExpr : ExprNode
+    {
+        public float Value { get; private set; }
+        public string RawLexeme { get; private set; }
+
+        public FloatLiteralExpr(float value, string rawLexeme, SourceSpan span)
+            : base(span)
+        {
+            Value = value;
+            RawLexeme = rawLexeme;
         }
     }
 
@@ -555,6 +617,34 @@ namespace Era.M1.Compiler.Parser
             Op = op;
             Left = left;
             Right = right;
+        }
+    }
+
+    public sealed class TernaryExpr : ExprNode
+    {
+        public ExprNode Condition { get; private set; }
+        public ExprNode ThenExpr { get; private set; }
+        public ExprNode ElseExpr { get; private set; }
+
+        public TernaryExpr(ExprNode condition, ExprNode thenExpr, ExprNode elseExpr, SourceSpan span)
+            : base(span)
+        {
+            Condition = condition;
+            ThenExpr = thenExpr;
+            ElseExpr = elseExpr;
+        }
+    }
+
+    public sealed class IndexExpr : ExprNode
+    {
+        public ExprNode Target { get; private set; }
+        public ExprNode Index { get; private set; }
+
+        public IndexExpr(ExprNode target, ExprNode index, SourceSpan span)
+            : base(span)
+        {
+            Target = target;
+            Index = index;
         }
     }
 
@@ -633,7 +723,7 @@ namespace Era.M1.Compiler.Parser
         public TypeRefNode ElementTypeRef { get; private set; }
 
         public NewListExpr(string elementTypeName, SourceSpan span)
-            : this(TypeRefNode.FromStringName(elementTypeName, span), span)
+            : this(string.IsNullOrEmpty(elementTypeName) ? null : TypeRefNode.FromStringName(elementTypeName, span), span)
         {
         }
 

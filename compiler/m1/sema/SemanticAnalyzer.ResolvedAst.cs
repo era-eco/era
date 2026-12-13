@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Era.M1.Bytecode;
 using Era.M1.Compiler.Lexer;
 using Era.M1.Compiler.Parser;
 
@@ -114,7 +115,7 @@ namespace Era.M1.Compiler.Sema
             var list = new List<EraType>(Math.Max(0, arity));
             for (int i = 0; i < arity; i++)
             {
-                list.Add(EraType.Number);
+                list.Add(EraType.Int32);
             }
             return list;
         }
@@ -278,12 +279,45 @@ namespace Era.M1.Compiler.Sema
         }
     }
 
+    public sealed class ResolvedInt32Expr : ResolvedExpr
+    {
+        public int Value { get; private set; }
+
+        public ResolvedInt32Expr(int value, SourceSpan span)
+            : base(EraType.Int32, span)
+        {
+            Value = value;
+        }
+    }
+
+    public sealed class ResolvedInt64Expr : ResolvedExpr
+    {
+        public long Value { get; private set; }
+
+        public ResolvedInt64Expr(long value, SourceSpan span)
+            : base(EraType.Int64, span)
+        {
+            Value = value;
+        }
+    }
+
+    public sealed class ResolvedFloat32Expr : ResolvedExpr
+    {
+        public float Value { get; private set; }
+
+        public ResolvedFloat32Expr(float value, SourceSpan span)
+            : base(EraType.Float32, span)
+        {
+            Value = value;
+        }
+    }
+
     public sealed class ResolvedNumberExpr : ResolvedExpr
     {
         public double Value { get; private set; }
 
         public ResolvedNumberExpr(double value, SourceSpan span)
-            : base(EraType.Number, span)
+            : base(EraType.Double, span)
         {
             Value = value;
         }
@@ -300,13 +334,46 @@ namespace Era.M1.Compiler.Sema
         }
     }
 
+    public sealed class ResolvedConvertExpr : ResolvedExpr
+    {
+        public ResolvedExpr Operand { get; private set; }
+        public ConvKind Conversion { get; private set; }
+
+        public ResolvedConvertExpr(ResolvedExpr operand, EraType targetType, ConvKind conversion, SourceSpan span)
+            : base(targetType, span)
+        {
+            Operand = operand;
+            Conversion = conversion;
+        }
+    }
+
+    public sealed class ResolvedTernaryExpr : ResolvedExpr
+    {
+        public ResolvedExpr Condition { get; private set; }
+        public ResolvedExpr ThenExpr { get; private set; }
+        public ResolvedExpr ElseExpr { get; private set; }
+
+        public ResolvedTernaryExpr(
+            ResolvedExpr condition,
+            ResolvedExpr thenExpr,
+            ResolvedExpr elseExpr,
+            EraType resultType,
+            SourceSpan span)
+            : base(resultType, span)
+        {
+            Condition = condition;
+            ThenExpr = thenExpr;
+            ElseExpr = elseExpr;
+        }
+    }
+
     public sealed class ResolvedVarExpr : ResolvedExpr
     {
         public int Slot { get; private set; }
         public string Name { get; private set; }
 
         public ResolvedVarExpr(int slot, string name, SourceSpan span)
-            : this(slot, name, EraType.Number, span)
+            : this(slot, name, EraType.Int32, span)
         {
         }
 
@@ -337,7 +404,7 @@ namespace Era.M1.Compiler.Sema
         public ResolvedExpr Operand { get; private set; }
 
         public ResolvedUnaryExpr(UnaryOp op, ResolvedExpr operand, SourceSpan span)
-            : this(op, operand, op == UnaryOp.Not ? EraType.Boolean : EraType.Number, span)
+            : this(op, operand, op == UnaryOp.Not ? EraType.Boolean : operand.Type, span)
         {
         }
 
@@ -356,7 +423,7 @@ namespace Era.M1.Compiler.Sema
         public ResolvedExpr Right { get; private set; }
 
         public ResolvedBinaryExpr(BinaryOp op, ResolvedExpr left, ResolvedExpr right, SourceSpan span)
-            : this(op, left, right, EraType.Number, span)
+            : this(op, left, right, left.Type, span)
         {
         }
 
@@ -518,7 +585,7 @@ namespace Era.M1.Compiler.Sema
         public ResolvedExpr Target { get; private set; }
 
         public ResolvedStringLenExpr(ResolvedExpr target, SourceSpan span)
-            : base(EraType.Number, span)
+            : base(EraType.Int32, span)
         {
             Target = target;
         }
@@ -530,7 +597,7 @@ namespace Era.M1.Compiler.Sema
         public ResolvedExpr Index { get; private set; }
 
         public ResolvedStringByteAtExpr(ResolvedExpr target, ResolvedExpr index, SourceSpan span)
-            : base(EraType.Number, span)
+            : base(EraType.Int32, span)
         {
             Target = target;
             Index = index;
@@ -552,12 +619,40 @@ namespace Era.M1.Compiler.Sema
         }
     }
 
+    public sealed class ResolvedStringSubstringExpr : ResolvedExpr
+    {
+        public ResolvedExpr Target { get; private set; }
+        public ResolvedExpr Start { get; private set; }
+        public ResolvedExpr End { get; private set; }
+
+        public ResolvedStringSubstringExpr(ResolvedExpr target, ResolvedExpr start, ResolvedExpr end, SourceSpan span)
+            : base(EraType.String, span)
+        {
+            Target = target;
+            Start = start;
+            End = end;
+        }
+    }
+
+    public sealed class ResolvedStringEndsWithExpr : ResolvedExpr
+    {
+        public ResolvedExpr Target { get; private set; }
+        public ResolvedExpr Suffix { get; private set; }
+
+        public ResolvedStringEndsWithExpr(ResolvedExpr target, ResolvedExpr suffix, SourceSpan span)
+            : base(EraType.Boolean, span)
+        {
+            Target = target;
+            Suffix = suffix;
+        }
+    }
+
     public sealed class ResolvedListLenExpr : ResolvedExpr
     {
         public ResolvedExpr Target { get; private set; }
 
         public ResolvedListLenExpr(ResolvedExpr target, SourceSpan span)
-            : base(EraType.Number, span)
+            : base(EraType.Int32, span)
         {
             Target = target;
         }
@@ -604,6 +699,38 @@ namespace Era.M1.Compiler.Sema
             Target = target;
             Index = index;
             Value = value;
+            ElementType = elementType;
+        }
+    }
+
+    public sealed class ResolvedListInsertExpr : ResolvedExpr
+    {
+        public ResolvedExpr Target { get; private set; }
+        public ResolvedExpr Index { get; private set; }
+        public ResolvedExpr Value { get; private set; }
+        public EraType ElementType { get; private set; }
+
+        public ResolvedListInsertExpr(ResolvedExpr target, ResolvedExpr index, ResolvedExpr value, EraType elementType, SourceSpan span)
+            : base(EraType.Void, span)
+        {
+            Target = target;
+            Index = index;
+            Value = value;
+            ElementType = elementType;
+        }
+    }
+
+    public sealed class ResolvedListIndexOfExpr : ResolvedExpr
+    {
+        public ResolvedExpr Target { get; private set; }
+        public ResolvedExpr Item { get; private set; }
+        public EraType ElementType { get; private set; }
+
+        public ResolvedListIndexOfExpr(ResolvedExpr target, ResolvedExpr item, EraType elementType, SourceSpan span)
+            : base(EraType.Int32, span)
+        {
+            Target = target;
+            Item = item;
             ElementType = elementType;
         }
     }
