@@ -65,4 +65,11 @@ Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX
 - **Wave 1 Landed (`compiler/`, `vm/`, `bytecode/`, `loader/`, `gc/`, `ude/`):** Implemented Java-width primitive types (`int`, `long`, `float`, `double`, `bool`, `String`) and wrapper aliases, `.erab v1.3` typed opcodes (`0x2C..0x56`) and expanded syscalls (`32..63`), beginner syntax (`of` generics, `Collections` wrappers, `function main` in any `type`, constructor param inference, `print a, b, c`, `String + primitive`, dotted `use`, `list[i]`, ternary `? :`, typo hints), and UDE/LSP updates.
 - **Wave 2 Deliverables (`docs/`, `stdlib/`, `tests/`, `examples/`, `benchmarks/`):**
   - Documentation suite authored: [docs/BEGINNERS_GUIDE.md](docs/BEGINNERS_GUIDE.md), [docs/STDLIB_REFERENCE.md](docs/STDLIB_REFERENCE.md), and [docs/ARCHITECTURE_INCH_BY_INCH.md](docs/ARCHITECTURE_INCH_BY_INCH.md).
-  - Pure-ERA Java-parity `stdlib/` (`System`/`Convert`, `Math`, `Io`/`StringBuilder`/`Scanner`/`File`, `Collections`/`Map`/`Set`/`Deque`/`Random`, `Stream`, `Time`/`DateTime`) and test/example migration in progress (`[Pending final post-Wave-2 verification]`).
+  - Pure-ERA Java-parity `stdlib/` (`System`/`Convert`, `Math`, `Io`/`StringBuilder`/`Scanner`/`File`, `Collections`/`Map`/`Set`/`Deque`/`Random`, `Stream`, `Time`/`DateTime`) and migrated `tests/`, `examples/`, and `benchmarks/` landed on `preview-0.2`.
+- **Post-Wave-2 Integration Gate PASSED (`preview-0.2`):**
+  - `compiler\m1\build.ps1`: exit `0` (`Built E:\Era\build\m1\erac.exe and E:\Era\build\m1\era.exe`).
+  - `tests\m1\run_tests.ps1`: `116 passed, 0 failed, 116 total` (`102` migrated baseline + `10` `V02SyntaxAndTypesTests` + `4` `V02StdlibTests`, zero warnings on `csc.exe /warn:4 /warnaserror+`).
+  - `ude\tests\run_ude_tests.ps1`: `8 passed, 0 failed, 8 total`.
+  - `dotnet build Era.sln --configuration Release`: `0 Warning(s), 0 Error(s)` across all 6 `net10.0` projects.
+  - `scripts\package.ps1` standalone bundle outside `E:\Era`: `examples\program.era` (`Gokulprasath 10`), `examples\hello_era.era`, and `examples\stdlib_showcase.era` all exit `0`.
+  - Linux CI execution remains unverified locally until pushed to GitHub Actions.

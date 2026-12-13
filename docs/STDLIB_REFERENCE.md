@@ -2,7 +2,7 @@
 
 This reference documents every **compiler built-in** (`String`, `List`, primitive conversions) and every **pure-ERA standard library module** (`System`, `Convert`, `Math`, `Io`, `StringBuilder`, `Scanner`, `File`, `Collections`, `Map`, `Set`, `Optional`, `Stack`, `Queue`, `Deque`, `StringMap`, `StringSet`, `Random`, `Stream`, `Time`, `DateTime`) in ERA `v0.2.0`.
 
-> **Verification Status:** Built-in compiler methods (`String`, `List`, and `.toInt`/`.toLong`/`.toFloat`/`.toDouble`/`.toString`) are verified directly against Wave 1 `erac`/`era`. Standard library module APIs below match the Wave 2 `v0.2.0` Java-parity specification; full end-to-end verification of all stdlib examples is `[Pending final post-Wave-2 verification]`.
+> **Verification Status:** Built-in compiler methods (`String`, `List`, and `.toInt`/`.toLong`/`.toFloat`/`.toDouble`/`.toString`) are verified directly against Wave 1 `erac`/`era`. Post-Wave-2 integration gate PASSED on `preview-0.2`: `compiler\m1\build.ps1` exit `0`, `tests\m1\run_tests.ps1` `116 passed, 0 failed, 116 total` (including `10` `V02SyntaxAndTypesTests` + `4` `V02StdlibTests`), `ude\tests\run_ude_tests.ps1` `8 passed, 0 failed, 8 total`, `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`, and `scripts\package.ps1` standalone bundle examples exit `0`. Linux CI execution remains unverified locally until pushed to GitHub Actions.
 
 ---
 
@@ -133,9 +133,9 @@ Source: `stdlib/system/system.era`
 | `Convert.parseInt` | `String s` | `int` | `Integer.parseInt(s)` | Parses `s` to 32-bit `int`; VM traps on invalid syntax. |
 | `Convert.parseLong` | `String s` | `long` | `Long.parseLong(s)` | Parses `s` to 64-bit `long`; VM traps on invalid syntax. |
 | `Convert.parseDouble` | `String s` | `double` | `Double.parseDouble(s)` | Parses `s` to `double`; VM traps on invalid syntax, `NaN`, or `Infinity`. |
-| `Convert.isInt` | `String s` | `bool` | — | Safe check (`_str_is_i64`); returns `false` on `null` or non-integer text. |
+| `Convert.isInt` / `isLong` | `String s` | `bool` | — | Safe checks (`_str_is_i64` + 32-bit range for `isInt`); return `false` on `null` or non-integer text. |
 | `Convert.isDouble` | `String s` | `bool` | — | Safe check (`_str_is_f64`); returns `false` on `null`, `NaN`, `Infinity`, or bad text. |
-| `Convert.tryParseInt` | `String s, int fallback` *(or 1-arg)* | `int` | — | Safe parse returning fallback when `!Convert.isInt(s)` (see `system.era` signature). |
+| `Convert.tryParseInt` / `tryParseLong` / `tryParseDouble` | `String s, fallback` | `int` / `long` / `double` | — | Safe parse returning `fallback` when parsing check fails. |
 | `Convert.toHexString` | `long n` | `String` | `Long.toHexString(n)` | Lowercase hexadecimal string via `_str_to_hex`. |
 
 ```era
@@ -208,7 +208,7 @@ Source: `stdlib/io/io.era`
 | `.appendInt` | `int value` | `StringBuilder` | `sb.append(int)` | Formats 32-bit int (`_str_from_int`). |
 | `.appendLong` | `long value` | `StringBuilder` | `sb.append(long)` | Formats 64-bit long (`_str_from_long`). |
 | `.appendFloat` | `float value` | `StringBuilder` | `sb.append(float)` | Formats 32-bit float (`_str_from_float`). |
-| `.appendDouble` | `double value` | `StringBuilder` | `sb.append(double)` | Formats 64-bit double (`_str_from_number`). |
+| `.appendDouble` / `.appendNumber` | `double value` | `StringBuilder` | `sb.append(double)` | Formats 64-bit double (`_str_from_number`). |
 | `.appendBool` | `bool value` | `StringBuilder` | `sb.append(boolean)` | Appends `"true"` or `"false"`. |
 | `.appendByte` | `int b` | `StringBuilder` | `sb.append((char) b)` | Appends single byte (`0..255`, traps out of range). |
 | `.appendLine` | `String text` | `StringBuilder` | `sb.append(text).append('\n')` | Appends `text` plus `"\n"`. |
@@ -255,8 +255,8 @@ Source: `stdlib/io/io.era`
 | `File.appendText` | `String path, String content` | `void` | `Files.writeString(..., APPEND)` | Appends UTF-8 text. |
 | `File.readLines` | `String path` | `List of String` | `Files.readAllLines(p)` | Splits lines handling `\n` and `\r\n`. |
 | `File.writeLines` | `String path, List of String lines` | `void` | `Files.write(p, lines)` | Writes lines joined by `"\n"`. |
-| `File.readBytes` | `String path` | `List of double` / `int` | `Files.readAllBytes(p)` | Wraps `_file_read_bytes` (`List<number>` byte values `0..255`). |
-| `File.writeBytes` | `String path, List of ... bytes` | `void` | `Files.write(p, bytes)` | Validates each byte `0..255` and writes binary file. |
+| `File.readBytes` | `String path` | `List of double` | `Files.readAllBytes(p)` | Wraps `_file_read_bytes` (`List of double` byte values `0..255`). |
+| `File.writeBytes` | `String path, List of double bytes` | `void` | `Files.write(p, bytes)` | Validates each byte `0..255` and writes binary file. |
 | `File.delete` | `String path` | `bool` | `Files.deleteIfExists(p)` | Deletes file if present; returns `true` if deleted. |
 | `File.listDir` | `String path` | `List of String` | `Files.list(p)` | Sorted file/dir entry names (`_file_list_dir`). |
 | `File.makeDirs` | `String path` | `void` | `Files.createDirectories(p)` | Creates directories recursively (`_file_make_dirs`). |
@@ -311,23 +311,24 @@ Source: `stdlib/collections/collections.era`
 - **`Stack of T` (LIFO):** `.push(T)`, `.pop() -> T` (traps if empty), `.peek() -> T`, `.size() -> int`, `.isEmpty() -> bool`.
 - **`Queue of T` (FIFO):** `.enqueue(T)`, `.dequeue() -> T` (traps if empty), `.peek() -> T`, `.size() -> int`, `.isEmpty() -> bool`.
 - **`Deque of T` (Double-ended queue):** `.addFirst(T)`, `.addLast(T)`, `.removeFirst() -> T`, `.removeLast() -> T`, `.peekFirst() -> T`, `.peekLast() -> T`, `.size() -> int`, `.isEmpty() -> bool`.
-- **`Random`:** `new Random()` or `new Random(long seed)`, `.nextInt() -> int`, `.nextIntBound(int bound) -> int`, `.nextLong() -> long`, `.nextDouble() -> double`, `.nextBool() -> bool`.
+- **`Random`:** `new Random()` or `Random.withSeed(long seed)`, `.nextInt() -> int`, `.nextIntBound(int bound) -> int`, `.nextLong() -> long`, `.nextDouble() -> double`, `.nextBool() -> bool`.
 
 ### `Collections` Static Algorithms
 
 | Method | Parameters | Return Type | Java Equivalent |
 |---|---|---|---|
-| `Collections.sort` | `List of int` / `List of double` | `void` | `Collections.sort(list)` |
+| `Collections.sort` / `sortInts` / `sortLongs` | `List of double` / `int` / `long` | `void` | `Collections.sort(list)` |
 | `Collections.sortStrings` | `List of String` | `void` | `Collections.sort(strings)` |
-| `Collections.sortWith` | `List of T, (T, T) -> int cmp` | `void` | `Collections.sort(list, cmp)` |
-| `Collections.binarySearch` | `List of int/double, val` | `int` | `Collections.binarySearch(list, val)` |
+| `Collections.sortWith` | `List of T, (T, T) -> double cmp` | `void` | `Collections.sort(list, cmp)` |
+| `Collections.binarySearch` / `binarySearchInt` / `binarySearchString` | `List of double/int/String, val` | `int` | `Collections.binarySearch(list, val)` |
 | `Collections.reverse` | `List of T` | `void` | `Collections.reverse(list)` |
 | `Collections.shuffle` | `List of T` | `void` | `Collections.shuffle(list)` |
 | `Collections.copy` | `List of T` | `List of T` | `new ArrayList<>(list)` |
 | `Collections.fill` | `List of T, T value` | `void` | `Collections.fill(list, value)` |
 | `Collections.indexOf` / `lastIndexOf` / `contains` | `List of T, T item` | `int` / `int` / `bool` | `list.indexOf` / `lastIndexOf` / `contains` |
 | `Collections.frequency` | `List of T, T item` | `int` | `Collections.frequency(list, item)` |
-| `Collections.sum` / `min` / `max` | `List of int/double` | `int` / `double` | Numeric aggregations (empty `min`/`max` trap) |
+| `Collections.sum` / `sumInts` / `sumLongs` | `List of double` / `int` / `long` | `double` / `int` / `long` | Numeric summation |
+| `Collections.min` / `max` / `minInt` / `maxInt` | `List of double` / `int` | `double` / `int` | Numeric min/max (empty list traps) |
 
 ---
 
@@ -344,7 +345,7 @@ Source: `stdlib/stream/stream.era` (depends on `use Collections`)
 | `.filter` | `(T) -> bool pred` | `Stream of T` | `.filter(pred)` |
 | `.map` | `(T) -> R mapper` | `Stream of R` | `.map(mapper)` |
 | `.flatMap` | `(T) -> Stream of R mapper` | `Stream of R` | `.flatMap(mapper)` |
-| `.sorted` | `(T, T) -> int cmp` *(or natural)* | `Stream of T` | `.sorted(...)` |
+| `.sorted` | `(T, T) -> double cmp` | `Stream of T` | `.sorted(cmp)` |
 | `.distinct` | — | `Stream of T` | `.distinct()` |
 | `.take` / `.skip` | `int n` | `Stream of T` | `.limit(n)` / `.skip(n)` |
 | `.peek` | `(T) -> void action` | `Stream of T` | `.peek(action)` |
@@ -373,10 +374,12 @@ Source: `stdlib/time/time.era`
 
 ### `DateTime` (UTC Calendar Breakdown)
 
-Construct via `DateTime.fromMillis(long utcMillis)` (backed by `_time_utc_part` syscall `51`):
+Construct via `DateTime.fromMillis(long utcMillis)` or `DateTime.now()` (backed by `_time_utc_part` syscall `51`):
+- `.toMillis() -> long`
 - `.year() -> int`, `.month() -> int` (`1..12`), `.day() -> int` (`1..31`)
-- `.hour() -> int` (`0..23`), `.minute() -> int` (`0..59`), `.second() -> int` (`0..59`)
-- `.toIsoString() -> String`
+- `.hour() -> int` (`0..23`), `.minute() -> int` (`0..59`), `.second() -> int` (`0..59`), `.millisecond() -> int` (`0..999`)
+- `.dayOfWeek() -> int`, `.dayOfYear() -> int`
+- `.toIsoString() -> String`, `.toString() -> String`
 
 ---
 
