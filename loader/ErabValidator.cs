@@ -58,7 +58,10 @@ namespace Era.M1.Loader
             Void = 0,
             Number = 1,
             ObjectRef = 2,
-            Bool = 3
+            Bool = 3,
+            Int32 = 4,
+            Int64 = 5,
+            Float32 = 6
         }
 
         private struct FunctionSlice : IComparable<FunctionSlice>
@@ -127,8 +130,9 @@ namespace Era.M1.Loader
 
             bool isV11 = false;
             bool isV12 = false;
+            bool isV13 = false;
             if (module.MajorVersion != ErabModule.CurrentMajorVersion ||
-                module.MinorVersion > ErabModule.V12MinorVersion)
+                module.MinorVersion > ErabModule.V13MinorVersion)
             {
                 AddDiagnostic(
                     diagnostics,
@@ -146,6 +150,7 @@ namespace Era.M1.Loader
             {
                 isV11 = module.MinorVersion >= ErabModule.V11MinorVersion;
                 isV12 = module.MinorVersion >= ErabModule.V12MinorVersion;
+                isV13 = module.MinorVersion >= ErabModule.V13MinorVersion;
             }
 
             if (module.Flags != 0)
@@ -270,7 +275,9 @@ namespace Era.M1.Loader
                 {
                     if (diagnostics.Count >= MaxDiagnostics) break;
                     ConstantEntry c = module.Constants[i];
-                    if (c.Tag != ConstTag.Number && c.Tag != ConstTag.Utf8String)
+                    bool validConstTag = (c.Tag == ConstTag.Number || c.Tag == ConstTag.Utf8String) ||
+                        (isV13 && (c.Tag == ConstTag.Int64 || c.Tag == ConstTag.Float32));
+                    if (!validConstTag)
                     {
                         AddDiagnostic(
                             diagnostics,
@@ -296,11 +303,11 @@ namespace Era.M1.Loader
             // 3b. Type descriptors table (v1.1+) & signature table (v1.2+)
             if (hasTypes && typeCount <= limits.MaxFunctions)
             {
-                ValidateTypeTable(module, isV11, hasSymbols, symCount, typeCount, diagnostics, seenKeys);
+                ValidateTypeTable(module, isV11, isV13, hasSymbols, symCount, typeCount, diagnostics, seenKeys);
             }
             if (hasSignatures && sigCount <= 256)
             {
-                ValidateSignatureTable(module, isV12, sigCount, diagnostics, seenKeys);
+                ValidateSignatureTable(module, isV12, isV13, sigCount, diagnostics, seenKeys);
             }
 
             // 4. Function table
@@ -392,9 +399,7 @@ namespace Era.M1.Loader
                             -1);
                     }
 
-                    bool validRetKind = isV11
-                        ? (fn.ReturnKind == ReturnKind.Void || fn.ReturnKind == ReturnKind.Number || fn.ReturnKind == ReturnKind.Bool || fn.ReturnKind == ReturnKind.ObjectRef)
-                        : (fn.ReturnKind == ReturnKind.Void || fn.ReturnKind == ReturnKind.Number);
+                    bool validRetKind = IsValidReturnKind(fn.ReturnKind, isV11, isV13);
                     if (!validRetKind)
                     {
                         AddDiagnostic(
@@ -423,9 +428,7 @@ namespace Era.M1.Loader
                             for (int p = 0; p < fn.ParamKinds.Length; p++)
                             {
                                 ErabValueKind pk = fn.ParamKinds[p];
-                                bool validParam = isV11
-                                    ? (pk == ErabValueKind.Number || pk == ErabValueKind.Bool || pk == ErabValueKind.ObjectRef)
-                                    : (pk == ErabValueKind.Number);
+                                bool validParam = IsValidValueKind(pk, isV11, isV13);
                                 if (!validParam)
                                 {
                                     AddDiagnostic(
@@ -548,7 +551,7 @@ namespace Era.M1.Loader
                         continue;
                     }
 
-                    ValidateFunctionCfg(module, fn, fIdx, isV11, isV12, hasConstants, constCount, funcCount, hasTypes, typeCount, hasSignatures, sigCount, diagnostics, seenKeys);
+                    ValidateFunctionCfg(module, fn, fIdx, isV11, isV12, isV13, hasConstants, constCount, funcCount, hasTypes, typeCount, hasSignatures, sigCount, diagnostics, seenKeys);
                 }
             }
 
@@ -558,6 +561,7 @@ namespace Era.M1.Loader
         private static void ValidateSignatureTable(
             ErabModule module,
             bool isV12,
+            bool isV13,
             int sigCount,
             List<ValidationDiagnostic> diagnostics,
             HashSet<string> seenKeys)
@@ -576,7 +580,7 @@ namespace Era.M1.Loader
                     AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SIGNATURE", string.Format(CultureInfo.InvariantCulture, "Signature {0} is null.", s), -1, -1);
                     continue;
                 }
-                if (sig.ReturnKind != ReturnKind.Void && sig.ReturnKind != ReturnKind.Number && sig.ReturnKind != ReturnKind.Bool && sig.ReturnKind != ReturnKind.ObjectRef)
+                if (!IsValidReturnKind(sig.ReturnKind, true, isV13))
                 {
                     AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SIGNATURE", string.Format(CultureInfo.InvariantCulture, "Signature {0} has invalid ReturnKind {1}.", s, (byte)sig.ReturnKind), -1, -1);
                 }
@@ -587,7 +591,7 @@ namespace Era.M1.Loader
                 for (int p = 0; p < sig.ParamKinds.Length; p++)
                 {
                     ErabValueKind pk = sig.ParamKinds[p];
-                    if (pk != ErabValueKind.Number && pk != ErabValueKind.Bool && pk != ErabValueKind.ObjectRef)
+                    if (!IsValidValueKind(pk, true, isV13))
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SIGNATURE", string.Format(CultureInfo.InvariantCulture, "Signature {0} parameter {1} has invalid kind {2}.", s, p, pk), -1, -1);
                     }
@@ -598,6 +602,7 @@ namespace Era.M1.Loader
         private static void ValidateTypeTable(
             ErabModule module,
             bool isV11,
+            bool isV13,
             bool hasSymbols,
             int symCount,
             int typeCount,
@@ -679,7 +684,7 @@ namespace Era.M1.Loader
                             }
                         }
                     }
-                    if (fd.Kind != ErabValueKind.Number && fd.Kind != ErabValueKind.Bool && fd.Kind != ErabValueKind.ObjectRef)
+                    if (!IsValidValueKind(fd.Kind, true, isV13))
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_TYPE", string.Format(CultureInfo.InvariantCulture, "Type {0} field {1} has unsupported kind {2}.", t, k, fd.Kind), -1, -1);
                     }
@@ -693,6 +698,7 @@ namespace Era.M1.Loader
             int fIdx,
             bool isV11,
             bool isV12,
+            bool isV13,
             bool hasConstants,
             int constCount,
             int funcCount,
@@ -756,6 +762,7 @@ namespace Era.M1.Loader
                     ins,
                     isV11,
                     isV12,
+                    isV13,
                     hasConstants,
                     constCount,
                     funcCount,
@@ -820,6 +827,7 @@ namespace Era.M1.Loader
                     ins,
                     isV11,
                     isV12,
+                    isV13,
                     hasConstants,
                     constCount,
                     funcCount,
@@ -894,6 +902,7 @@ namespace Era.M1.Loader
             Instruction ins,
             bool isV11,
             bool isV12,
+            bool isV13,
             bool hasConstants,
             int constCount,
             int funcCount,
@@ -931,6 +940,17 @@ namespace Era.M1.Loader
                     seenKeys,
                     "ERAB_UNKNOWN_OPCODE",
                     FormatInstrError(fIdx, ip, string.Format(CultureInfo.InvariantCulture, "Opcode 0x{0:X2} requires .erab v1.2.", (byte)ins.Op)),
+                    fIdx,
+                    ip);
+                return;
+            }
+            if (!isV13 && (byte)ins.Op > (byte)Opcode.GETCAPTURE)
+            {
+                AddDiagnostic(
+                    diagnostics,
+                    seenKeys,
+                    "ERAB_UNKNOWN_OPCODE",
+                    FormatInstrError(fIdx, ip, string.Format(CultureInfo.InvariantCulture, "Opcode 0x{0:X2} requires .erab v1.3.", (byte)ins.Op)),
                     fIdx,
                     ip);
                 return;
@@ -1046,9 +1066,11 @@ namespace Era.M1.Loader
                     }
                     if (!skipDefBeforeUse && ins.B < regCount)
                     {
-                        bool okMove = isV11
-                            ? (regKinds[ins.B] == RegValueKind.Number || regKinds[ins.B] == RegValueKind.Bool || regKinds[ins.B] == RegValueKind.ObjectRef)
-                            : (regKinds[ins.B] == RegValueKind.Number);
+                        bool okMove = isV13
+                            ? (regKinds[ins.B] != RegValueKind.Void)
+                            : (isV11
+                                ? (regKinds[ins.B] == RegValueKind.Number || regKinds[ins.B] == RegValueKind.Bool || regKinds[ins.B] == RegValueKind.ObjectRef)
+                                : (regKinds[ins.B] == RegValueKind.Number));
                         if (!okMove)
                         {
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, "MOVE source register is uninitialized or incompatible."), fIdx, ip);
@@ -1233,7 +1255,7 @@ namespace Era.M1.Loader
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_CALL_ARITY_MISMATCH", FormatInstrError(fIdx, ip, "CALL argument count does not match callee arity."), fIdx, ip);
                     }
-                    if (callee.ReturnKind == ReturnKind.Number || callee.ReturnKind == ReturnKind.Bool || callee.ReturnKind == ReturnKind.ObjectRef)
+                    if (callee.ReturnKind != ReturnKind.Void && IsValidReturnKind(callee.ReturnKind, isV11, isV13))
                     {
                         if (ins.A >= regCount)
                         {
@@ -1269,11 +1291,9 @@ namespace Era.M1.Loader
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "CALL with zero arguments must have zero C operand."), fIdx, ip);
                     }
 
-                    if (!skipDefBeforeUse && ins.A < regCount)
+                    if (!skipDefBeforeUse && callee.ReturnKind != ReturnKind.Void && ins.A < regCount)
                     {
-                        if (callee.ReturnKind == ReturnKind.Number) regKinds[ins.A] = RegValueKind.Number;
-                        else if (callee.ReturnKind == ReturnKind.Bool) regKinds[ins.A] = RegValueKind.Bool;
-                        else if (callee.ReturnKind == ReturnKind.ObjectRef) regKinds[ins.A] = RegValueKind.ObjectRef;
+                        regKinds[ins.A] = MapReturnToRegKind(callee.ReturnKind);
                         regTypeIds[ins.A] = -1;
                     }
                     break;
@@ -1298,10 +1318,7 @@ namespace Era.M1.Loader
                         }
                         else if (!skipDefBeforeUse)
                         {
-                            RegValueKind expectedRet;
-                            if (fn.ReturnKind == ReturnKind.Bool) expectedRet = RegValueKind.Bool;
-                            else if (fn.ReturnKind == ReturnKind.ObjectRef) expectedRet = RegValueKind.ObjectRef;
-                            else expectedRet = RegValueKind.Number;
+                            RegValueKind expectedRet = MapReturnToRegKind(fn.ReturnKind);
                             if (regKinds[ins.A] != expectedRet)
                             {
                                 AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, "RET value register is uninitialized or does not match function return kind."), fIdx, ip);
@@ -1441,7 +1458,7 @@ namespace Era.M1.Loader
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "NEWLIST must have zero B and C operands."), fIdx, ip);
                     }
                     RegValueKind newListKind;
-                    if (!TryMapErabValueKind(ins.Aux, out newListKind))
+                    if (!TryMapErabValueKind(ins.Aux, isV13, out newListKind))
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "NEWLIST Aux element kind is invalid."), fIdx, ip);
                     }
@@ -1462,7 +1479,7 @@ namespace Era.M1.Loader
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "LISTADD must have zero C operand."), fIdx, ip);
                     }
                     RegValueKind addElemKind;
-                    bool validAddKind = TryMapErabValueKind(ins.Aux, out addElemKind);
+                    bool validAddKind = TryMapErabValueKind(ins.Aux, isV13, out addElemKind);
                     if (!validAddKind)
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "LISTADD Aux element kind is invalid."), fIdx, ip);
@@ -1483,7 +1500,7 @@ namespace Era.M1.Loader
 
                 case Opcode.LISTGET:
                     RegValueKind getElemKind;
-                    bool validGetKind = TryMapErabValueKind(ins.Aux, out getElemKind);
+                    bool validGetKind = TryMapErabValueKind(ins.Aux, isV13, out getElemKind);
                     if (!validGetKind)
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "LISTGET Aux element kind is invalid."), fIdx, ip);
@@ -1509,7 +1526,7 @@ namespace Era.M1.Loader
 
                 case Opcode.LISTSET:
                     RegValueKind setElemKind;
-                    bool validSetKind = TryMapErabValueKind(ins.Aux, out setElemKind);
+                    bool validSetKind = TryMapErabValueKind(ins.Aux, isV13, out setElemKind);
                     if (!validSetKind)
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "LISTSET Aux element kind is invalid."), fIdx, ip);
@@ -1551,7 +1568,7 @@ namespace Era.M1.Loader
 
                 case Opcode.GETFIELD:
                     RegValueKind getFieldKind;
-                    bool validGetFieldKind = TryMapErabValueKind(ins.Aux, out getFieldKind);
+                    bool validGetFieldKind = TryMapErabValueKind(ins.Aux, isV13, out getFieldKind);
                     if (!validGetFieldKind)
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "GETFIELD Aux field kind is invalid."), fIdx, ip);
@@ -1585,7 +1602,7 @@ namespace Era.M1.Loader
 
                 case Opcode.SETFIELD:
                     RegValueKind setFieldKind;
-                    bool validSetFieldKind = TryMapErabValueKind(ins.Aux, out setFieldKind);
+                    bool validSetFieldKind = TryMapErabValueKind(ins.Aux, isV13, out setFieldKind);
                     if (!validSetFieldKind)
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "SETFIELD Aux field kind is invalid."), fIdx, ip);
@@ -1624,6 +1641,11 @@ namespace Era.M1.Loader
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SYSCALL", FormatInstrError(fIdx, ip, "Unknown native syscall ID."), fIdx, ip);
                             break;
                         }
+                        if (!isV13 && ins.B >= 32)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SYSCALL", FormatInstrError(fIdx, ip, "Native syscall ID requires .erab v1.3."), fIdx, ip);
+                            break;
+                        }
                         if (ins.Aux != sysDesc.ParamKinds.Length)
                         {
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_CALL_ARITY_MISMATCH", FormatInstrError(fIdx, ip, "SYSCALL argument count does not match native signature."), fIdx, ip);
@@ -1650,7 +1672,7 @@ namespace Era.M1.Loader
                                 for (int k = 0; k < sysDesc.ParamKinds.Length; k++)
                                 {
                                     RegValueKind expectedKind;
-                                    TryMapErabValueKind((byte)sysDesc.ParamKinds[k], out expectedKind);
+                                    TryMapErabValueKind((byte)sysDesc.ParamKinds[k], isV13, out expectedKind);
                                     if (regKinds[ins.C + k] != expectedKind)
                                     {
                                         AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, "SYSCALL argument register is uninitialized or incompatible."), fIdx, ip);
@@ -1762,7 +1784,7 @@ namespace Era.M1.Loader
                                 for (int k = 0; k < sig.ParamKinds.Length; k++)
                                 {
                                     RegValueKind expectedKind;
-                                    TryMapErabValueKind((byte)sig.ParamKinds[k], out expectedKind);
+                                    TryMapErabValueKind((byte)sig.ParamKinds[k], isV13, out expectedKind);
                                     if (regKinds[ins.C + k] != expectedKind)
                                     {
                                         AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, "CALL_INDIRECT argument register is uninitialized or incompatible."), fIdx, ip);
@@ -1786,7 +1808,7 @@ namespace Era.M1.Loader
                 case Opcode.GETCAPTURE:
                     {
                         RegValueKind capKind;
-                        bool validCapKind = TryMapErabValueKind(ins.Aux, out capKind);
+                        bool validCapKind = TryMapErabValueKind(ins.Aux, isV13, out capKind);
                         if (!validCapKind)
                         {
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "GETCAPTURE Aux kind is invalid."), fIdx, ip);
@@ -1806,6 +1828,194 @@ namespace Era.M1.Loader
                                 regKinds[ins.A] = validCapKind ? capKind : RegValueKind.Void;
                                 regTypeIds[ins.A] = -1;
                             }
+                        }
+                    }
+                    break;
+
+                case Opcode.LOADI32:
+                    if (ins.Aux != 0)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "LOADI32 must have zero Aux operand."), fIdx, ip);
+                    }
+                    if (ins.A >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "LOADI32 destination register out of bounds."), fIdx, ip);
+                    }
+                    if (!skipDefBeforeUse && ins.A < regCount)
+                    {
+                        regKinds[ins.A] = RegValueKind.Int32;
+                        regTypeIds[ins.A] = -1;
+                    }
+                    break;
+
+                case Opcode.LOADI64:
+                    if (ins.Aux != 0 || ins.C != 0)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "LOADI64 must have zero Aux and C operands."), fIdx, ip);
+                    }
+                    if (ins.A >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "LOADI64 destination register out of bounds."), fIdx, ip);
+                    }
+                    if (hasConstants)
+                    {
+                        if (ins.B >= constCount)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_CONST_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "LOADI64 constant index out of bounds."), fIdx, ip);
+                        }
+                        else if (module.Constants[ins.B].Tag != ConstTag.Int64)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_CONST_NOT_INT64", FormatInstrError(fIdx, ip, "LOADI64 constant is not an Int64."), fIdx, ip);
+                        }
+                    }
+                    if (!skipDefBeforeUse && ins.A < regCount)
+                    {
+                        regKinds[ins.A] = RegValueKind.Int64;
+                        regTypeIds[ins.A] = -1;
+                    }
+                    break;
+
+                case Opcode.LOADF32:
+                    if (ins.Aux != 0 || ins.C != 0)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "LOADF32 must have zero Aux and C operands."), fIdx, ip);
+                    }
+                    if (ins.A >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "LOADF32 destination register out of bounds."), fIdx, ip);
+                    }
+                    if (hasConstants)
+                    {
+                        if (ins.B >= constCount)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_CONST_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "LOADF32 constant index out of bounds."), fIdx, ip);
+                        }
+                        else if (module.Constants[ins.B].Tag != ConstTag.Float32)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_CONST_NOT_FLOAT32", FormatInstrError(fIdx, ip, "LOADF32 constant is not a Float32."), fIdx, ip);
+                        }
+                    }
+                    if (!skipDefBeforeUse && ins.A < regCount)
+                    {
+                        regKinds[ins.A] = RegValueKind.Float32;
+                        regTypeIds[ins.A] = -1;
+                    }
+                    break;
+
+                case Opcode.ADDI:
+                case Opcode.SUBI:
+                case Opcode.MULI:
+                case Opcode.DIVI:
+                case Opcode.MODI:
+                    ValidateTypedBinaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Int32, RegValueKind.Int32, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.NEGI:
+                    ValidateTypedUnaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Int32, RegValueKind.Int32, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.ADDL:
+                case Opcode.SUBL:
+                case Opcode.MULL:
+                case Opcode.DIVL:
+                case Opcode.MODL:
+                    ValidateTypedBinaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Int64, RegValueKind.Int64, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.NEGL:
+                    ValidateTypedUnaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Int64, RegValueKind.Int64, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.ADDF:
+                case Opcode.SUBF:
+                case Opcode.MULF:
+                case Opcode.DIVF:
+                case Opcode.MODF:
+                    ValidateTypedBinaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Float32, RegValueKind.Float32, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.NEGF:
+                    ValidateTypedUnaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Float32, RegValueKind.Float32, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.CMPEQ_I:
+                case Opcode.CMPNE_I:
+                case Opcode.CMPLT_I:
+                case Opcode.CMPLE_I:
+                case Opcode.CMPGT_I:
+                case Opcode.CMPGE_I:
+                    ValidateTypedBinaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Int32, RegValueKind.Bool, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.CMPEQ_L:
+                case Opcode.CMPNE_L:
+                case Opcode.CMPLT_L:
+                case Opcode.CMPLE_L:
+                case Opcode.CMPGT_L:
+                case Opcode.CMPGE_L:
+                    ValidateTypedBinaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Int64, RegValueKind.Bool, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.CMPEQ_F:
+                case Opcode.CMPNE_F:
+                case Opcode.CMPLT_F:
+                case Opcode.CMPLE_F:
+                case Opcode.CMPGT_F:
+                case Opcode.CMPGE_F:
+                    ValidateTypedBinaryOp(fIdx, ip, ins, regCount, regKinds, regTypeIds, skipDefBeforeUse, RegValueKind.Float32, RegValueKind.Bool, diagnostics, seenKeys);
+                    break;
+
+                case Opcode.CONV:
+                    {
+                        if (ins.C != 0)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "CONV must have zero C operand."), fIdx, ip);
+                        }
+                        if (ins.A >= regCount || ins.B >= regCount)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "CONV register index out of bounds."), fIdx, ip);
+                        }
+                        RegValueKind srcKind;
+                        RegValueKind dstKind;
+                        bool validConv = TryGetConvKinds(ins.Aux, out srcKind, out dstKind);
+                        if (!validConv)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "CONV Aux conversion kind is invalid."), fIdx, ip);
+                        }
+                        if (!skipDefBeforeUse)
+                        {
+                            if (validConv && ins.B < regCount && regKinds[ins.B] != srcKind)
+                            {
+                                AddDiagnostic(diagnostics, seenKeys, "ERAB_TYPE_MISMATCH", FormatInstrError(fIdx, ip, "CONV source register kind does not match conversion."), fIdx, ip);
+                            }
+                            if (ins.A < regCount)
+                            {
+                                regKinds[ins.A] = validConv ? dstKind : RegValueKind.Void;
+                                regTypeIds[ins.A] = -1;
+                            }
+                        }
+                    }
+                    break;
+
+                case Opcode.PRINT_I32:
+                case Opcode.PRINT_I64:
+                case Opcode.PRINT_F32:
+                    if (ins.Aux != 0 || ins.B != 0 || ins.C != 0)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, ins.Op + " must have zero Aux, B, and C operands."), fIdx, ip);
+                    }
+                    if (ins.A >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, ins.Op + " register index out of bounds."), fIdx, ip);
+                    }
+                    else if (!skipDefBeforeUse)
+                    {
+                        RegValueKind required = ins.Op == Opcode.PRINT_I32
+                            ? RegValueKind.Int32
+                            : (ins.Op == Opcode.PRINT_I64 ? RegValueKind.Int64 : RegValueKind.Float32);
+                        if (regKinds[ins.A] != required)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, ins.Op + " register is uninitialized or has wrong kind."), fIdx, ip);
                         }
                     }
                     break;
@@ -1830,18 +2040,146 @@ namespace Era.M1.Loader
             }
         }
 
+        private static void ValidateTypedBinaryOp(
+            int fIdx,
+            int ip,
+            Instruction ins,
+            ushort regCount,
+            RegValueKind[] regKinds,
+            int[] regTypeIds,
+            bool skipDefBeforeUse,
+            RegValueKind operandKind,
+            RegValueKind resultKind,
+            List<ValidationDiagnostic> diagnostics,
+            HashSet<string> seenKeys)
+        {
+            if (ins.Aux != 0)
+            {
+                AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, ins.Op + " must have zero Aux operand."), fIdx, ip);
+            }
+            if (ins.A >= regCount || ins.B >= regCount || ins.C >= regCount)
+            {
+                AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, ins.Op + " register index out of bounds."), fIdx, ip);
+            }
+            if (!skipDefBeforeUse)
+            {
+                if ((ins.B < regCount && regKinds[ins.B] != operandKind) ||
+                    (ins.C < regCount && regKinds[ins.C] != operandKind))
+                {
+                    AddDiagnostic(diagnostics, seenKeys, "ERAB_TYPE_MISMATCH", FormatInstrError(fIdx, ip, ins.Op + " operands must be initialized " + operandKind + " registers."), fIdx, ip);
+                }
+                if (ins.A < regCount)
+                {
+                    regKinds[ins.A] = resultKind;
+                    regTypeIds[ins.A] = -1;
+                }
+            }
+        }
+
+        private static void ValidateTypedUnaryOp(
+            int fIdx,
+            int ip,
+            Instruction ins,
+            ushort regCount,
+            RegValueKind[] regKinds,
+            int[] regTypeIds,
+            bool skipDefBeforeUse,
+            RegValueKind operandKind,
+            RegValueKind resultKind,
+            List<ValidationDiagnostic> diagnostics,
+            HashSet<string> seenKeys)
+        {
+            if (ins.Aux != 0 || ins.C != 0)
+            {
+                AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, ins.Op + " must have zero Aux and C operands."), fIdx, ip);
+            }
+            if (ins.A >= regCount || ins.B >= regCount)
+            {
+                AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, ins.Op + " register index out of bounds."), fIdx, ip);
+            }
+            if (!skipDefBeforeUse)
+            {
+                if (ins.B < regCount && regKinds[ins.B] != operandKind)
+                {
+                    AddDiagnostic(diagnostics, seenKeys, "ERAB_TYPE_MISMATCH", FormatInstrError(fIdx, ip, ins.Op + " source register must be " + operandKind + "."), fIdx, ip);
+                }
+                if (ins.A < regCount)
+                {
+                    regKinds[ins.A] = resultKind;
+                    regTypeIds[ins.A] = -1;
+                }
+            }
+        }
+
+        private static bool TryGetConvKinds(byte aux, out RegValueKind srcKind, out RegValueKind dstKind)
+        {
+            switch ((ConvKind)aux)
+            {
+                case ConvKind.I2L: srcKind = RegValueKind.Int32; dstKind = RegValueKind.Int64; return true;
+                case ConvKind.I2F: srcKind = RegValueKind.Int32; dstKind = RegValueKind.Float32; return true;
+                case ConvKind.I2D: srcKind = RegValueKind.Int32; dstKind = RegValueKind.Number; return true;
+                case ConvKind.L2I: srcKind = RegValueKind.Int64; dstKind = RegValueKind.Int32; return true;
+                case ConvKind.L2F: srcKind = RegValueKind.Int64; dstKind = RegValueKind.Float32; return true;
+                case ConvKind.L2D: srcKind = RegValueKind.Int64; dstKind = RegValueKind.Number; return true;
+                case ConvKind.F2I: srcKind = RegValueKind.Float32; dstKind = RegValueKind.Int32; return true;
+                case ConvKind.F2L: srcKind = RegValueKind.Float32; dstKind = RegValueKind.Int64; return true;
+                case ConvKind.F2D: srcKind = RegValueKind.Float32; dstKind = RegValueKind.Number; return true;
+                case ConvKind.D2I: srcKind = RegValueKind.Number; dstKind = RegValueKind.Int32; return true;
+                case ConvKind.D2L: srcKind = RegValueKind.Number; dstKind = RegValueKind.Int64; return true;
+                case ConvKind.D2F: srcKind = RegValueKind.Number; dstKind = RegValueKind.Float32; return true;
+                default: srcKind = RegValueKind.Void; dstKind = RegValueKind.Void; return false;
+            }
+        }
+
+        private static bool IsValidReturnKind(ReturnKind rk, bool isV11, bool isV13)
+        {
+            if (rk == ReturnKind.Void || rk == ReturnKind.Number)
+            {
+                return true;
+            }
+            if (isV11 && (rk == ReturnKind.Bool || rk == ReturnKind.ObjectRef))
+            {
+                return true;
+            }
+            if (isV13 && (rk == ReturnKind.Int32 || rk == ReturnKind.Int64 || rk == ReturnKind.Float32))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static bool IsValidValueKind(ErabValueKind vk, bool isV11, bool isV13)
+        {
+            if (vk == ErabValueKind.Number)
+            {
+                return true;
+            }
+            if (isV11 && (vk == ErabValueKind.Bool || vk == ErabValueKind.ObjectRef))
+            {
+                return true;
+            }
+            if (isV13 && (vk == ErabValueKind.Int32 || vk == ErabValueKind.Int64 || vk == ErabValueKind.Float32))
+            {
+                return true;
+            }
+            return false;
+        }
+
         private static RegValueKind MapReturnToRegKind(ReturnKind rk)
         {
             switch (rk)
             {
                 case ReturnKind.Bool: return RegValueKind.Bool;
                 case ReturnKind.ObjectRef: return RegValueKind.ObjectRef;
+                case ReturnKind.Int32: return RegValueKind.Int32;
+                case ReturnKind.Int64: return RegValueKind.Int64;
+                case ReturnKind.Float32: return RegValueKind.Float32;
                 case ReturnKind.Void: return RegValueKind.Void;
                 default: return RegValueKind.Number;
             }
         }
 
-        private static bool TryMapErabValueKind(byte rawKind, out RegValueKind kind)
+        private static bool TryMapErabValueKind(byte rawKind, bool isV13, out RegValueKind kind)
         {
             if (rawKind == (byte)ErabValueKind.Number)
             {
@@ -1857,6 +2195,24 @@ namespace Era.M1.Loader
             {
                 kind = RegValueKind.ObjectRef;
                 return true;
+            }
+            if (isV13)
+            {
+                if (rawKind == (byte)ErabValueKind.Int32)
+                {
+                    kind = RegValueKind.Int32;
+                    return true;
+                }
+                if (rawKind == (byte)ErabValueKind.Int64)
+                {
+                    kind = RegValueKind.Int64;
+                    return true;
+                }
+                if (rawKind == (byte)ErabValueKind.Float32)
+                {
+                    kind = RegValueKind.Float32;
+                    return true;
+                }
             }
             kind = RegValueKind.Void;
             return false;
@@ -1909,6 +2265,9 @@ namespace Era.M1.Loader
             {
                 case ErabValueKind.Bool: return RegValueKind.Bool;
                 case ErabValueKind.ObjectRef: return RegValueKind.ObjectRef;
+                case ErabValueKind.Int32: return RegValueKind.Int32;
+                case ErabValueKind.Int64: return RegValueKind.Int64;
+                case ErabValueKind.Float32: return RegValueKind.Float32;
                 default: return RegValueKind.Number;
             }
         }

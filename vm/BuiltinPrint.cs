@@ -26,6 +26,31 @@ namespace Era.M1.Vm
             return value.ToString("G15", CultureInfo.InvariantCulture);
         }
 
+        public static string FormatInt32(int value)
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static string FormatInt64(long value)
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static string FormatFloat(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value))
+            {
+                return value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            if (value == 0.0f)
+            {
+                return "0";
+            }
+
+            return value.ToString("R", CultureInfo.InvariantCulture);
+        }
+
         public static void PrintNumber(double value, TextWriter writer)
         {
             if (writer == null)
@@ -34,6 +59,36 @@ namespace Era.M1.Vm
             }
 
             writer.WriteLine(FormatNumber(value));
+        }
+
+        public static void PrintInt32(int value, TextWriter writer)
+        {
+            if (writer == null)
+            {
+                throw new ArgumentNullException("writer");
+            }
+
+            writer.WriteLine(FormatInt32(value));
+        }
+
+        public static void PrintInt64(long value, TextWriter writer)
+        {
+            if (writer == null)
+            {
+                throw new ArgumentNullException("writer");
+            }
+
+            writer.WriteLine(FormatInt64(value));
+        }
+
+        public static void PrintFloat(float value, TextWriter writer)
+        {
+            if (writer == null)
+            {
+                throw new ArgumentNullException("writer");
+            }
+
+            writer.WriteLine(FormatFloat(value));
         }
 
         public static void PrintBool(bool value, TextWriter writer)

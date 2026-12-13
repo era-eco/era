@@ -57,22 +57,25 @@ namespace Era.M1.Bytecode
                 throw new InvalidOperationException("Serialized .erab module exceeds MaxFileBytes (16 MiB).");
             }
 
+            long paramMetaSize = 0L;
+            long typeMetaSize = 0L;
+            long sigMetaSize = 0L;
+            bool includeV11Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V11MinorVersion);
+            bool includeV12Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V12MinorVersion);
+            bool isV13 = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V13MinorVersion);
+
             for (int i = 0; i < constCount; i++)
             {
                 ConstTag tag = module.Constants[i].Tag;
-                if (tag != ConstTag.Number && tag != ConstTag.Utf8String)
+                bool validTag = (tag == ConstTag.Number || tag == ConstTag.Utf8String) ||
+                    (isV13 && (tag == ConstTag.Int64 || tag == ConstTag.Float32));
+                if (!validTag)
                 {
                     throw new ArgumentException(
                         string.Format(CultureInfo.InvariantCulture, "Invalid constant tag {0} at index {1}.", (byte)tag, i),
                         "module");
                 }
             }
-
-            long paramMetaSize = 0L;
-            long typeMetaSize = 0L;
-            long sigMetaSize = 0L;
-            bool includeV11Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V11MinorVersion);
-            bool includeV12Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V12MinorVersion);
             for (int i = 0; i < funcCount; i++)
             {
                 FunctionEntry fn = module.Functions[i];
@@ -229,6 +232,15 @@ namespace Era.M1.Bytecode
                     WriteUInt32LE(buffer, ref offset, c.StringSymIdx);
                     WriteUInt32LE(buffer, ref offset, 0u);
                 }
+                else if (isV13 && c.Tag == ConstTag.Int64)
+                {
+                    WriteInt64LE(buffer, ref offset, c.Int64Value);
+                }
+                else if (isV13 && c.Tag == ConstTag.Float32)
+                {
+                    WriteFloat32LE(buffer, ref offset, c.Float32Value);
+                    WriteUInt32LE(buffer, ref offset, 0u);
+                }
                 else
                 {
                     throw new ArgumentException(
@@ -334,7 +346,12 @@ namespace Era.M1.Bytecode
 
         private static void WriteDoubleLE(byte[] buf, ref int offset, double value)
         {
-            ulong bits = unchecked((ulong)BitConverter.DoubleToInt64Bits(value));
+            WriteInt64LE(buf, ref offset, BitConverter.DoubleToInt64Bits(value));
+        }
+
+        private static void WriteInt64LE(byte[] buf, ref int offset, long value)
+        {
+            ulong bits = unchecked((ulong)value);
             buf[offset++] = (byte)(bits & 0xFF);
             buf[offset++] = (byte)((bits >> 8) & 0xFF);
             buf[offset++] = (byte)((bits >> 16) & 0xFF);
@@ -343,6 +360,19 @@ namespace Era.M1.Bytecode
             buf[offset++] = (byte)((bits >> 40) & 0xFF);
             buf[offset++] = (byte)((bits >> 48) & 0xFF);
             buf[offset++] = (byte)((bits >> 56) & 0xFF);
+        }
+
+        private static void WriteFloat32LE(byte[] buf, ref int offset, float value)
+        {
+            byte[] b = BitConverter.GetBytes(value);
+            if (!BitConverter.IsLittleEndian)
+            {
+                Array.Reverse(b);
+            }
+            buf[offset++] = b[0];
+            buf[offset++] = b[1];
+            buf[offset++] = b[2];
+            buf[offset++] = b[3];
         }
     }
 }

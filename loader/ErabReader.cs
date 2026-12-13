@@ -98,7 +98,7 @@ namespace Era.M1.Loader
             ushort majorVersion = ReadUInt16LE(data, ref offset);
             ushort minorVersion = ReadUInt16LE(data, ref offset);
             if (majorVersion != ErabModule.CurrentMajorVersion ||
-                minorVersion > ErabModule.V12MinorVersion)
+                minorVersion > ErabModule.V13MinorVersion)
             {
                 throw new ErabLoadException(
                     string.Format(
@@ -107,6 +107,7 @@ namespace Era.M1.Loader
                         majorVersion,
                         minorVersion));
             }
+            bool isV13 = minorVersion >= ErabModule.V13MinorVersion;
 
             uint flags = ReadUInt32LE(data, ref offset);
             if (flags != 0u)
@@ -265,6 +266,21 @@ namespace Era.M1.Loader
                     }
                     module.Constants.Add(ConstantEntry.FromStringSym(symIdx));
                 }
+                else if (isV13 && tag == ConstTag.Int64)
+                {
+                    long value = ReadInt64LE(data, ref offset);
+                    module.Constants.Add(ConstantEntry.FromInt64(value));
+                }
+                else if (isV13 && tag == ConstTag.Float32)
+                {
+                    float value = ReadFloat32LE(data, ref offset);
+                    uint padding = ReadUInt32LE(data, ref offset);
+                    if (padding != 0u)
+                    {
+                        throw new ErabLoadException("Non-zero padding in Float32 constant entry.");
+                    }
+                    module.Constants.Add(ConstantEntry.FromFloat32(value));
+                }
                 else
                 {
                     throw new ErabLoadException(
@@ -344,9 +360,7 @@ namespace Era.M1.Loader
                         for (int p = 0; p < fn.Arity; p++)
                         {
                             byte rawKind = data[offset++];
-                            if (rawKind != (byte)ErabValueKind.Number &&
-                                rawKind != (byte)ErabValueKind.ObjectRef &&
-                                rawKind != (byte)ErabValueKind.Bool)
+                            if (!IsValidReaderValueKind(rawKind, isV13))
                             {
                                 throw new ErabLoadException(
                                     string.Format(CultureInfo.InvariantCulture, "Invalid parameter kind {0} in function {1}.", rawKind, i));
@@ -395,9 +409,7 @@ namespace Era.M1.Loader
                     {
                         uint fieldNameSymIdx = ReadUInt32LE(data, ref offset);
                         byte rawKind = data[offset++];
-                        if (rawKind != (byte)ErabValueKind.Number &&
-                            rawKind != (byte)ErabValueKind.ObjectRef &&
-                            rawKind != (byte)ErabValueKind.Bool)
+                        if (!IsValidReaderValueKind(rawKind, isV13))
                         {
                             throw new ErabLoadException(
                                 string.Format(CultureInfo.InvariantCulture, "Invalid field kind {0} in type {1}.", rawKind, t));
@@ -441,9 +453,7 @@ namespace Era.M1.Loader
                         for (int p = 0; p < pCount; p++)
                         {
                             byte rawKind = data[offset++];
-                            if (rawKind != (byte)ErabValueKind.Number &&
-                                rawKind != (byte)ErabValueKind.ObjectRef &&
-                                rawKind != (byte)ErabValueKind.Bool)
+                            if (!IsValidReaderValueKind(rawKind, isV13))
                             {
                                 throw new ErabLoadException(
                                     string.Format(CultureInfo.InvariantCulture, "Invalid signature parameter kind {0}.", rawKind));
@@ -488,12 +498,48 @@ namespace Era.M1.Loader
             return unchecked((int)ReadUInt32LE(buf, ref offset));
         }
 
+        private static bool IsValidReaderValueKind(byte rawKind, bool isV13)
+        {
+            if (rawKind == (byte)ErabValueKind.Number ||
+                rawKind == (byte)ErabValueKind.ObjectRef ||
+                rawKind == (byte)ErabValueKind.Bool)
+            {
+                return true;
+            }
+            if (isV13 &&
+                (rawKind == (byte)ErabValueKind.Int32 ||
+                 rawKind == (byte)ErabValueKind.Int64 ||
+                 rawKind == (byte)ErabValueKind.Float32))
+            {
+                return true;
+            }
+            return false;
+        }
+
         private static double ReadDoubleLE(byte[] buf, ref int offset)
+        {
+            return BitConverter.Int64BitsToDouble(ReadInt64LE(buf, ref offset));
+        }
+
+        private static long ReadInt64LE(byte[] buf, ref int offset)
         {
             ulong lo = ReadUInt32LE(buf, ref offset);
             ulong hi = ReadUInt32LE(buf, ref offset);
-            ulong bits = lo | (hi << 32);
-            return BitConverter.Int64BitsToDouble(unchecked((long)bits));
+            return unchecked((long)(lo | (hi << 32)));
+        }
+
+        private static float ReadFloat32LE(byte[] buf, ref int offset)
+        {
+            byte[] b = new byte[4];
+            b[0] = buf[offset++];
+            b[1] = buf[offset++];
+            b[2] = buf[offset++];
+            b[3] = buf[offset++];
+            if (!BitConverter.IsLittleEndian)
+            {
+                Array.Reverse(b);
+            }
+            return BitConverter.ToSingle(b, 0);
         }
     }
 }

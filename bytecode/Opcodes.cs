@@ -51,13 +51,60 @@ namespace Era.M1.Bytecode
         SYSCALL = 0x28,
         MKCLOSURE = 0x29,
         CALL_INDIRECT = 0x2A,
-        GETCAPTURE = 0x2B
+        GETCAPTURE = 0x2B,
+
+        // v1.3 typed 32/64-bit integer and 32-bit float instructions
+        LOADI32 = 0x2C,
+        LOADI64 = 0x2D,
+        LOADF32 = 0x2E,
+        ADDI = 0x2F,
+        SUBI = 0x30,
+        MULI = 0x31,
+        DIVI = 0x32,
+        MODI = 0x33,
+        NEGI = 0x34,
+        ADDL = 0x35,
+        SUBL = 0x36,
+        MULL = 0x37,
+        DIVL = 0x38,
+        MODL = 0x39,
+        NEGL = 0x3A,
+        ADDF = 0x3B,
+        SUBF = 0x3C,
+        MULF = 0x3D,
+        DIVF = 0x3E,
+        MODF = 0x3F,
+        NEGF = 0x40,
+        CMPEQ_I = 0x41,
+        CMPNE_I = 0x42,
+        CMPLT_I = 0x43,
+        CMPLE_I = 0x44,
+        CMPGT_I = 0x45,
+        CMPGE_I = 0x46,
+        CMPEQ_L = 0x47,
+        CMPNE_L = 0x48,
+        CMPLT_L = 0x49,
+        CMPLE_L = 0x4A,
+        CMPGT_L = 0x4B,
+        CMPGE_L = 0x4C,
+        CMPEQ_F = 0x4D,
+        CMPNE_F = 0x4E,
+        CMPLT_F = 0x4F,
+        CMPLE_F = 0x50,
+        CMPGT_F = 0x51,
+        CMPGE_F = 0x52,
+        CONV = 0x53,
+        PRINT_I32 = 0x54,
+        PRINT_I64 = 0x55,
+        PRINT_F32 = 0x56
     }
 
     public enum ConstTag : byte
     {
         Number = 1,
-        Utf8String = 2
+        Utf8String = 2,
+        Int64 = 3,
+        Float32 = 4
     }
 
     public enum ReturnKind : byte
@@ -65,7 +112,10 @@ namespace Era.M1.Bytecode
         Void = 0,
         Number = 1,
         Bool = 2,
-        ObjectRef = 3
+        ObjectRef = 3,
+        Int32 = 4,
+        Int64 = 5,
+        Float32 = 6
     }
 
     public enum ErabValueKind : byte
@@ -73,6 +123,25 @@ namespace Era.M1.Bytecode
         Void = 0,
         Number = 1,
         ObjectRef = 2,
-        Bool = 3
+        Bool = 3,
+        Int32 = 4,
+        Int64 = 5,
+        Float32 = 6
+    }
+
+    public enum ConvKind : byte
+    {
+        I2L = 1,
+        I2F = 2,
+        I2D = 3,
+        L2I = 4,
+        L2F = 5,
+        L2D = 6,
+        F2I = 7,
+        F2L = 8,
+        F2D = 9,
+        D2I = 10,
+        D2L = 11,
+        D2F = 12
     }
 }

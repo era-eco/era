@@ -8,22 +8,41 @@ namespace Era.M1.Bytecode
         public readonly ConstTag Tag;
         public readonly double NumberValue;
         public readonly uint StringSymIdx;
+        public readonly long Int64Value;
+        public readonly float Float32Value;
 
         public ConstantEntry(ConstTag tag, double numberValue, uint stringSymIdx)
+            : this(tag, numberValue, stringSymIdx, 0L, 0.0f)
+        {
+        }
+
+        public ConstantEntry(ConstTag tag, double numberValue, uint stringSymIdx, long int64Value, float float32Value)
         {
             Tag = tag;
             NumberValue = numberValue;
             StringSymIdx = stringSymIdx;
+            Int64Value = int64Value;
+            Float32Value = float32Value;
         }
 
         public static ConstantEntry FromNumber(double value)
         {
-            return new ConstantEntry(ConstTag.Number, value, 0);
+            return new ConstantEntry(ConstTag.Number, value, 0, 0L, 0.0f);
         }
 
         public static ConstantEntry FromStringSym(uint symIdx)
         {
-            return new ConstantEntry(ConstTag.Utf8String, 0.0, symIdx);
+            return new ConstantEntry(ConstTag.Utf8String, 0.0, symIdx, 0L, 0.0f);
+        }
+
+        public static ConstantEntry FromInt64(long value)
+        {
+            return new ConstantEntry(ConstTag.Int64, 0.0, 0, value, 0.0f);
+        }
+
+        public static ConstantEntry FromFloat32(float value)
+        {
+            return new ConstantEntry(ConstTag.Float32, 0.0, 0, 0L, value);
         }
     }
 
@@ -133,6 +152,7 @@ namespace Era.M1.Bytecode
         public const ushort CurrentMinorVersion = 0;
         public const ushort V11MinorVersion = 1;
         public const ushort V12MinorVersion = 2;
+        public const ushort V13MinorVersion = 3;
         public const int MaxFileBytes = 16 * 1024 * 1024;
 
         public byte[] Magic;
@@ -151,6 +171,8 @@ namespace Era.M1.Bytecode
         private readonly Dictionary<string, uint> _symbolLookup;
         private readonly Dictionary<long, ushort> _numberConstLookup;
         private readonly Dictionary<uint, ushort> _stringConstLookup;
+        private readonly Dictionary<long, ushort> _int64ConstLookup;
+        private readonly Dictionary<int, ushort> _float32ConstLookup;
         private readonly Dictionary<string, byte> _sigLookup;
 
         public ErabModule()
@@ -171,6 +193,8 @@ namespace Era.M1.Bytecode
             _symbolLookup = new Dictionary<string, uint>(StringComparer.Ordinal);
             _numberConstLookup = new Dictionary<long, ushort>();
             _stringConstLookup = new Dictionary<uint, ushort>();
+            _int64ConstLookup = new Dictionary<long, ushort>();
+            _float32ConstLookup = new Dictionary<int, ushort>();
             _sigLookup = new Dictionary<string, byte>(StringComparer.Ordinal);
         }
 
@@ -231,6 +255,55 @@ namespace Era.M1.Bytecode
             Constants.Add(ConstantEntry.FromStringSym(symIdx));
             _stringConstLookup[symIdx] = idx;
             return idx;
+        }
+
+        public ushort InternInt64(long value)
+        {
+            ushort existing;
+            if (_int64ConstLookup.TryGetValue(value, out existing))
+            {
+                return existing;
+            }
+
+            if (Constants.Count >= ushort.MaxValue + 1)
+            {
+                throw new InvalidOperationException("Constant pool exceeds 65536 entries.");
+            }
+
+            ushort idx = (ushort)Constants.Count;
+            Constants.Add(ConstantEntry.FromInt64(value));
+            _int64ConstLookup[value] = idx;
+            return idx;
+        }
+
+        public ushort InternFloat32(float value)
+        {
+            int bits = SingleToInt32BitsCompat(value);
+            ushort existing;
+            if (_float32ConstLookup.TryGetValue(bits, out existing))
+            {
+                return existing;
+            }
+
+            if (Constants.Count >= ushort.MaxValue + 1)
+            {
+                throw new InvalidOperationException("Constant pool exceeds 65536 entries.");
+            }
+
+            ushort idx = (ushort)Constants.Count;
+            Constants.Add(ConstantEntry.FromFloat32(value));
+            _float32ConstLookup[bits] = idx;
+            return idx;
+        }
+
+        private static int SingleToInt32BitsCompat(float value)
+        {
+            byte[] b = BitConverter.GetBytes(value);
+            if (!BitConverter.IsLittleEndian)
+            {
+                Array.Reverse(b);
+            }
+            return unchecked((int)((uint)b[0] | ((uint)b[1] << 8) | ((uint)b[2] << 16) | ((uint)b[3] << 24)));
         }
 
         public byte AddSignature(ReturnKind returnKind, ErabValueKind[] paramKinds)

@@ -52,6 +52,24 @@ namespace Era.Ude.Core
                             c.NumberValue.ToString("G15", CultureInfo.InvariantCulture));
                         sb.AppendLine();
                     }
+                    else if (c.Tag == ConstTag.Int64)
+                    {
+                        sb.AppendFormat(
+                            CultureInfo.InvariantCulture,
+                            "  k{0} = int64 {1}",
+                            i,
+                            c.Int64Value.ToString(CultureInfo.InvariantCulture));
+                        sb.AppendLine();
+                    }
+                    else if (c.Tag == ConstTag.Float32)
+                    {
+                        sb.AppendFormat(
+                            CultureInfo.InvariantCulture,
+                            "  k{0} = float32 {1}",
+                            i,
+                            c.Float32Value.ToString("R", CultureInfo.InvariantCulture));
+                        sb.AppendLine();
+                    }
                     else
                     {
                         string sym = SafeSymbol(module, c.StringSymIdx);
@@ -245,6 +263,117 @@ namespace Era.Ude.Core
                 case Opcode.GETCAPTURE:
                     return string.Format(CultureInfo.InvariantCulture, "GETCAP  r{0} = r{1}[{2}]", ins.A, ins.B, ins.C);
 
+                case Opcode.LOADI32:
+                    return string.Format(
+                        CultureInfo.InvariantCulture,
+                        "LOADI32 r{0}, {1}",
+                        ins.A,
+                        unchecked((int)((uint)ins.B | ((uint)ins.C << 16))));
+
+                case Opcode.LOADI64:
+                    return string.Format(
+                        CultureInfo.InvariantCulture,
+                        "LOADI64 r{0}, k{1}    ; {2}",
+                        ins.A,
+                        ins.B,
+                        FormatConstantValue(module, ins.B));
+
+                case Opcode.LOADF32:
+                    return string.Format(
+                        CultureInfo.InvariantCulture,
+                        "LOADF32 r{0}, k{1}    ; {2}",
+                        ins.A,
+                        ins.B,
+                        FormatConstantValue(module, ins.B));
+
+                case Opcode.ADDI:
+                    return string.Format(CultureInfo.InvariantCulture, "ADDI    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.SUBI:
+                    return string.Format(CultureInfo.InvariantCulture, "SUBI    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.MULI:
+                    return string.Format(CultureInfo.InvariantCulture, "MULI    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.DIVI:
+                    return string.Format(CultureInfo.InvariantCulture, "DIVI    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.MODI:
+                    return string.Format(CultureInfo.InvariantCulture, "MODI    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.NEGI:
+                    return string.Format(CultureInfo.InvariantCulture, "NEGI    r{0}, r{1}", ins.A, ins.B);
+
+                case Opcode.ADDL:
+                    return string.Format(CultureInfo.InvariantCulture, "ADDL    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.SUBL:
+                    return string.Format(CultureInfo.InvariantCulture, "SUBL    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.MULL:
+                    return string.Format(CultureInfo.InvariantCulture, "MULL    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.DIVL:
+                    return string.Format(CultureInfo.InvariantCulture, "DIVL    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.MODL:
+                    return string.Format(CultureInfo.InvariantCulture, "MODL    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.NEGL:
+                    return string.Format(CultureInfo.InvariantCulture, "NEGL    r{0}, r{1}", ins.A, ins.B);
+
+                case Opcode.ADDF:
+                    return string.Format(CultureInfo.InvariantCulture, "ADDF    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.SUBF:
+                    return string.Format(CultureInfo.InvariantCulture, "SUBF    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.MULF:
+                    return string.Format(CultureInfo.InvariantCulture, "MULF    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.DIVF:
+                    return string.Format(CultureInfo.InvariantCulture, "DIVF    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.MODF:
+                    return string.Format(CultureInfo.InvariantCulture, "MODF    r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.NEGF:
+                    return string.Format(CultureInfo.InvariantCulture, "NEGF    r{0}, r{1}", ins.A, ins.B);
+
+                case Opcode.CMPEQ_I:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPEQ_I r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPNE_I:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPNE_I r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPLT_I:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPLT_I r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPLE_I:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPLE_I r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPGT_I:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPGT_I r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPGE_I:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPGE_I r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+
+                case Opcode.CMPEQ_L:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPEQ_L r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPNE_L:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPNE_L r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPLT_L:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPLT_L r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPLE_L:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPLE_L r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPGT_L:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPGT_L r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPGE_L:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPGE_L r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+
+                case Opcode.CMPEQ_F:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPEQ_F r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPNE_F:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPNE_F r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPLT_F:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPLT_F r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPLE_F:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPLE_F r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPGT_F:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPGT_F r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+                case Opcode.CMPGE_F:
+                    return string.Format(CultureInfo.InvariantCulture, "CMPGE_F r{0}, r{1}, r{2}", ins.A, ins.B, ins.C);
+
+                case Opcode.CONV:
+                    return string.Format(CultureInfo.InvariantCulture, "CONV    r{0}, r{1}, {2}", ins.A, ins.B, (ConvKind)ins.Aux);
+
+                case Opcode.PRINT_I32:
+                    return string.Format(CultureInfo.InvariantCulture, "PRINTI  r{0}", ins.A);
+                case Opcode.PRINT_I64:
+                    return string.Format(CultureInfo.InvariantCulture, "PRINTL  r{0}", ins.A);
+                case Opcode.PRINT_F32:
+                    return string.Format(CultureInfo.InvariantCulture, "PRINTF  r{0}", ins.A);
+
                 case Opcode.HALT:
                     return "HALT";
 
@@ -288,6 +417,14 @@ namespace Era.Ude.Core
             if (c.Tag == ConstTag.Number)
             {
                 return c.NumberValue.ToString("G15", CultureInfo.InvariantCulture);
+            }
+            if (c.Tag == ConstTag.Int64)
+            {
+                return c.Int64Value.ToString(CultureInfo.InvariantCulture) + "L";
+            }
+            if (c.Tag == ConstTag.Float32)
+            {
+                return c.Float32Value.ToString("R", CultureInfo.InvariantCulture) + "f";
             }
             return "\"" + SafeSymbol(module, c.StringSymIdx) + "\"";
         }

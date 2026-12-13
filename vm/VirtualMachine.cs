@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Era.M1.Bytecode;
 using Era.M1.Gc;
 using Era.M1.Loader;
@@ -177,6 +179,7 @@ namespace Era.M1.Vm
     {
         public const int DefaultMaxCallDepth = 4096;
         public const long DefaultMaxExecutionSteps = 10000000L;
+        private static readonly DateTime UnixEpochUtc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         private readonly ErabModule _module;
         private readonly TextWriter _stdout;
@@ -288,6 +291,7 @@ namespace Era.M1.Vm
 
             bool isV11 = _module.MinorVersion >= ErabModule.V11MinorVersion;
             bool isV12 = _module.MinorVersion >= ErabModule.V12MinorVersion;
+            bool isV13 = _module.MinorVersion >= ErabModule.V13MinorVersion;
             List<CallFrame> frames = new List<CallFrame>(64);
             frames.Add(new CallFrame(_module.EntryFuncIndex, entryFunc, 0, false));
             if (_module.EntryFuncIndex >= 0 && _module.EntryFuncIndex < _profiler.FunctionCalls.Length)
@@ -359,7 +363,14 @@ namespace Era.M1.Vm
 
                     case Opcode.MOVE:
                         if (ins.B >= regs.Length || ins.A >= regs.Length) throw new VmRuntimeException("MOVE register index out of bounds.");
-                        if (isV11)
+                        if (isV13)
+                        {
+                            if (regs[ins.B].Kind == ValueKind.Void)
+                            {
+                                throw new VmRuntimeException("MOVE source register is uninitialized.");
+                            }
+                        }
+                        else if (isV11)
                         {
                             if (regs[ins.B].Kind != ValueKind.Number && regs[ins.B].Kind != ValueKind.Bool && regs[ins.B].Kind != ValueKind.ObjectRef)
                             {
@@ -395,12 +406,12 @@ namespace Era.M1.Vm
                             else if (ins.Op == Opcode.MUL) regs[ins.A] = EraValue.FromNumber(l * r);
                             else if (ins.Op == Opcode.DIV)
                             {
-                                if (r == 0.0) throw new VmRuntimeException("Division by zero");
+                                if (!isV13 && r == 0.0) throw new VmRuntimeException("Division by zero");
                                 regs[ins.A] = EraValue.FromNumber(l / r);
                             }
                             else
                             {
-                                if (r == 0.0) throw new VmRuntimeException("Modulo by zero");
+                                if (!isV13 && r == 0.0) throw new VmRuntimeException("Modulo by zero");
                                 regs[ins.A] = EraValue.FromNumber(l % r);
                             }
                         }
@@ -520,9 +531,9 @@ namespace Era.M1.Vm
                                 throw new VmRuntimeException("CALL target function code slice exceeds instruction stream length.");
                             }
 
-                            bool validRet = isV11
-                                ? (callee.ReturnKind == ReturnKind.Void || callee.ReturnKind == ReturnKind.Number || callee.ReturnKind == ReturnKind.Bool || callee.ReturnKind == ReturnKind.ObjectRef)
-                                : (callee.ReturnKind == ReturnKind.Void || callee.ReturnKind == ReturnKind.Number);
+                            bool validRet = callee.ReturnKind == ReturnKind.Void || callee.ReturnKind == ReturnKind.Number ||
+                                (isV11 && (callee.ReturnKind == ReturnKind.Bool || callee.ReturnKind == ReturnKind.ObjectRef)) ||
+                                (isV13 && (callee.ReturnKind == ReturnKind.Int32 || callee.ReturnKind == ReturnKind.Int64 || callee.ReturnKind == ReturnKind.Float32));
                             if (!validRet) throw new VmRuntimeException("CALL target function has invalid ReturnKind.");
 
                             if (ins.Aux != callee.Arity) throw new VmRuntimeException("CALL argument count does not match callee arity.");
@@ -667,7 +678,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length) throw new VmRuntimeException("NEWLIST destination register out of bounds.");
-                            ValueKind elemKind = RequireValidElementKind(ins.Aux, "NEWLIST");
+                            ValueKind elemKind = RequireValidElementKind(ins.Aux, isV13, "NEWLIST");
                             int newId = _heap.AllocateManaged(new EraListObj(elemKind), rootScanner);
                             regs[ins.A] = EraValue.FromObject(newId);
                         }
@@ -677,7 +688,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("LISTADD register index out of bounds.");
-                            ValueKind elemKind = RequireValidElementKind(ins.Aux, "LISTADD");
+                            ValueKind elemKind = RequireValidElementKind(ins.Aux, isV13, "LISTADD");
                             EraListObj list = RequireManaged<EraListObj>(regs[ins.A], "LISTADD target is null or not a List.");
                             if (list.ElementKind != ValueKind.Void && list.ElementKind != elemKind)
                             {
@@ -695,7 +706,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("LISTGET register index out of bounds.");
-                            ValueKind elemKind = RequireValidElementKind(ins.Aux, "LISTGET");
+                            ValueKind elemKind = RequireValidElementKind(ins.Aux, isV13, "LISTGET");
                             EraListObj list = RequireManaged<EraListObj>(regs[ins.B], "LISTGET target is null or not a List.");
                             if (list.ElementKind != ValueKind.Void && list.ElementKind != elemKind)
                             {
@@ -715,7 +726,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("LISTSET register index out of bounds.");
-                            ValueKind elemKind = RequireValidElementKind(ins.Aux, "LISTSET");
+                            ValueKind elemKind = RequireValidElementKind(ins.Aux, isV13, "LISTSET");
                             EraListObj list = RequireManaged<EraListObj>(regs[ins.A], "LISTSET target is null or not a List.");
                             if (list.ElementKind != ValueKind.Void && list.ElementKind != elemKind)
                             {
@@ -760,7 +771,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("GETFIELD register index out of bounds.");
-                            ValueKind fieldKind = RequireValidElementKind(ins.Aux, "GETFIELD");
+                            ValueKind fieldKind = RequireValidElementKind(ins.Aux, isV13, "GETFIELD");
                             EraInstanceObj inst = RequireManaged<EraInstanceObj>(regs[ins.B], "GETFIELD target is null or not an object instance.");
                             if (ins.C >= inst.Fields.Length) throw new VmRuntimeException("Field index out of bounds.");
                             EraValue val = inst.Fields[ins.C];
@@ -773,7 +784,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("SETFIELD register index out of bounds.");
-                            ValueKind fieldKind = RequireValidElementKind(ins.Aux, "SETFIELD");
+                            ValueKind fieldKind = RequireValidElementKind(ins.Aux, isV13, "SETFIELD");
                             EraInstanceObj inst = RequireManaged<EraInstanceObj>(regs[ins.A], "SETFIELD target is null or not an object instance.");
                             if (ins.B >= inst.Fields.Length) throw new VmRuntimeException("Field index out of bounds.");
                             if (regs[ins.C].Kind != fieldKind) throw new VmRuntimeException("SETFIELD value register kind mismatch.");
@@ -793,7 +804,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV12) throw new VmRuntimeException("Unknown opcode.");
                             _profiler.SyscallCount++;
-                            ExecuteSyscall(ins, regs, rootScanner);
+                            ExecuteSyscall(ins, regs, isV13, rootScanner);
                         }
                         break;
 
@@ -869,13 +880,302 @@ namespace Era.M1.Vm
                         {
                             if (!isV12) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("GETCAPTURE register out of bounds.");
-                            ValueKind expected = RequireValidElementKind(ins.Aux, "GETCAPTURE");
+                            ValueKind expected = RequireValidElementKind(ins.Aux, isV13, "GETCAPTURE");
                             EraClosureObj closure = RequireManaged<EraClosureObj>(regs[ins.B], "GETCAPTURE target is null or not a closure.");
                             if (ins.C >= closure.Captures.Length) throw new VmRuntimeException("Closure capture index out of bounds.");
                             EraValue val = closure.Captures[ins.C];
                             if (val.Kind != expected) throw new VmRuntimeException("Closure capture kind mismatch.");
                             regs[ins.A] = val;
                         }
+                        break;
+
+                    case Opcode.LOADI32:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.A >= regs.Length) throw new VmRuntimeException("LOADI32 destination register out of bounds.");
+                        regs[ins.A] = EraValue.FromInt32(unchecked((int)((uint)ins.B | ((uint)ins.C << 16))));
+                        break;
+
+                    case Opcode.LOADI64:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.B >= constants.Count) throw new VmRuntimeException("LOADI64 constant index out of bounds.");
+                        if (constants[ins.B].Tag != ConstTag.Int64) throw new VmRuntimeException("LOADI64 constant is not an Int64.");
+                        if (ins.A >= regs.Length) throw new VmRuntimeException("LOADI64 destination register out of bounds.");
+                        regs[ins.A] = EraValue.FromInt64(constants[ins.B].Int64Value);
+                        break;
+
+                    case Opcode.LOADF32:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.B >= constants.Count) throw new VmRuntimeException("LOADF32 constant index out of bounds.");
+                        if (constants[ins.B].Tag != ConstTag.Float32) throw new VmRuntimeException("LOADF32 constant is not a Float32.");
+                        if (ins.A >= regs.Length) throw new VmRuntimeException("LOADF32 destination register out of bounds.");
+                        regs[ins.A] = EraValue.FromFloat32(constants[ins.B].Float32Value);
+                        break;
+
+                    case Opcode.ADDI:
+                    case Opcode.SUBI:
+                    case Opcode.MULI:
+                    case Opcode.DIVI:
+                    case Opcode.MODI:
+                        {
+                            if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length)
+                            {
+                                throw new VmRuntimeException(ins.Op + " register index out of bounds.");
+                            }
+                            if (regs[ins.B].Kind != ValueKind.Int32 || regs[ins.C].Kind != ValueKind.Int32)
+                            {
+                                throw new VmRuntimeException(ins.Op + " operand register does not hold an Int32.");
+                            }
+                            int l = regs[ins.B].Int32Value;
+                            int r = regs[ins.C].Int32Value;
+                            if (ins.Op == Opcode.ADDI) regs[ins.A] = EraValue.FromInt32(unchecked(l + r));
+                            else if (ins.Op == Opcode.SUBI) regs[ins.A] = EraValue.FromInt32(unchecked(l - r));
+                            else if (ins.Op == Opcode.MULI) regs[ins.A] = EraValue.FromInt32(unchecked(l * r));
+                            else if (ins.Op == Opcode.DIVI)
+                            {
+                                if (r == 0) throw new VmRuntimeException("Division by zero");
+                                int q = (l == int.MinValue && r == -1) ? int.MinValue : (l / r);
+                                regs[ins.A] = EraValue.FromInt32(q);
+                            }
+                            else
+                            {
+                                if (r == 0) throw new VmRuntimeException("Modulo by zero");
+                                int rem = (l == int.MinValue && r == -1) ? 0 : (l % r);
+                                regs[ins.A] = EraValue.FromInt32(rem);
+                            }
+                        }
+                        break;
+
+                    case Opcode.NEGI:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("NEGI register index out of bounds.");
+                        if (regs[ins.B].Kind != ValueKind.Int32) throw new VmRuntimeException("NEGI source register does not hold an Int32.");
+                        regs[ins.A] = EraValue.FromInt32(unchecked(-regs[ins.B].Int32Value));
+                        break;
+
+                    case Opcode.ADDL:
+                    case Opcode.SUBL:
+                    case Opcode.MULL:
+                    case Opcode.DIVL:
+                    case Opcode.MODL:
+                        {
+                            if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length)
+                            {
+                                throw new VmRuntimeException(ins.Op + " register index out of bounds.");
+                            }
+                            if (regs[ins.B].Kind != ValueKind.Int64 || regs[ins.C].Kind != ValueKind.Int64)
+                            {
+                                throw new VmRuntimeException(ins.Op + " operand register does not hold an Int64.");
+                            }
+                            long l = regs[ins.B].Int64Value;
+                            long r = regs[ins.C].Int64Value;
+                            if (ins.Op == Opcode.ADDL) regs[ins.A] = EraValue.FromInt64(unchecked(l + r));
+                            else if (ins.Op == Opcode.SUBL) regs[ins.A] = EraValue.FromInt64(unchecked(l - r));
+                            else if (ins.Op == Opcode.MULL) regs[ins.A] = EraValue.FromInt64(unchecked(l * r));
+                            else if (ins.Op == Opcode.DIVL)
+                            {
+                                if (r == 0L) throw new VmRuntimeException("Division by zero");
+                                long q = (l == long.MinValue && r == -1L) ? long.MinValue : (l / r);
+                                regs[ins.A] = EraValue.FromInt64(q);
+                            }
+                            else
+                            {
+                                if (r == 0L) throw new VmRuntimeException("Modulo by zero");
+                                long rem = (l == long.MinValue && r == -1L) ? 0L : (l % r);
+                                regs[ins.A] = EraValue.FromInt64(rem);
+                            }
+                        }
+                        break;
+
+                    case Opcode.NEGL:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("NEGL register index out of bounds.");
+                        if (regs[ins.B].Kind != ValueKind.Int64) throw new VmRuntimeException("NEGL source register does not hold an Int64.");
+                        regs[ins.A] = EraValue.FromInt64(unchecked(-regs[ins.B].Int64Value));
+                        break;
+
+                    case Opcode.ADDF:
+                    case Opcode.SUBF:
+                    case Opcode.MULF:
+                    case Opcode.DIVF:
+                    case Opcode.MODF:
+                        {
+                            if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length)
+                            {
+                                throw new VmRuntimeException(ins.Op + " register index out of bounds.");
+                            }
+                            if (regs[ins.B].Kind != ValueKind.Float32 || regs[ins.C].Kind != ValueKind.Float32)
+                            {
+                                throw new VmRuntimeException(ins.Op + " operand register does not hold a Float32.");
+                            }
+                            float l = regs[ins.B].Float32Value;
+                            float r = regs[ins.C].Float32Value;
+                            if (ins.Op == Opcode.ADDF) regs[ins.A] = EraValue.FromFloat32(l + r);
+                            else if (ins.Op == Opcode.SUBF) regs[ins.A] = EraValue.FromFloat32(l - r);
+                            else if (ins.Op == Opcode.MULF) regs[ins.A] = EraValue.FromFloat32(l * r);
+                            else if (ins.Op == Opcode.DIVF) regs[ins.A] = EraValue.FromFloat32(l / r);
+                            else regs[ins.A] = EraValue.FromFloat32(l % r);
+                        }
+                        break;
+
+                    case Opcode.NEGF:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("NEGF register index out of bounds.");
+                        if (regs[ins.B].Kind != ValueKind.Float32) throw new VmRuntimeException("NEGF source register does not hold a Float32.");
+                        regs[ins.A] = EraValue.FromFloat32(-regs[ins.B].Float32Value);
+                        break;
+
+                    case Opcode.CMPEQ_I:
+                    case Opcode.CMPNE_I:
+                    case Opcode.CMPLT_I:
+                    case Opcode.CMPLE_I:
+                    case Opcode.CMPGT_I:
+                    case Opcode.CMPGE_I:
+                        {
+                            if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("Comparison register index out of bounds.");
+                            if (regs[ins.B].Kind != ValueKind.Int32 || regs[ins.C].Kind != ValueKind.Int32) throw new VmRuntimeException("Int32 comparison operand kind mismatch.");
+                            int l = regs[ins.B].Int32Value;
+                            int r = regs[ins.C].Int32Value;
+                            bool cmp;
+                            if (ins.Op == Opcode.CMPEQ_I) cmp = l == r;
+                            else if (ins.Op == Opcode.CMPNE_I) cmp = l != r;
+                            else if (ins.Op == Opcode.CMPLT_I) cmp = l < r;
+                            else if (ins.Op == Opcode.CMPLE_I) cmp = l <= r;
+                            else if (ins.Op == Opcode.CMPGT_I) cmp = l > r;
+                            else cmp = l >= r;
+                            regs[ins.A] = EraValue.FromBool(cmp);
+                        }
+                        break;
+
+                    case Opcode.CMPEQ_L:
+                    case Opcode.CMPNE_L:
+                    case Opcode.CMPLT_L:
+                    case Opcode.CMPLE_L:
+                    case Opcode.CMPGT_L:
+                    case Opcode.CMPGE_L:
+                        {
+                            if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("Comparison register index out of bounds.");
+                            if (regs[ins.B].Kind != ValueKind.Int64 || regs[ins.C].Kind != ValueKind.Int64) throw new VmRuntimeException("Int64 comparison operand kind mismatch.");
+                            long l = regs[ins.B].Int64Value;
+                            long r = regs[ins.C].Int64Value;
+                            bool cmp;
+                            if (ins.Op == Opcode.CMPEQ_L) cmp = l == r;
+                            else if (ins.Op == Opcode.CMPNE_L) cmp = l != r;
+                            else if (ins.Op == Opcode.CMPLT_L) cmp = l < r;
+                            else if (ins.Op == Opcode.CMPLE_L) cmp = l <= r;
+                            else if (ins.Op == Opcode.CMPGT_L) cmp = l > r;
+                            else cmp = l >= r;
+                            regs[ins.A] = EraValue.FromBool(cmp);
+                        }
+                        break;
+
+                    case Opcode.CMPEQ_F:
+                    case Opcode.CMPNE_F:
+                    case Opcode.CMPLT_F:
+                    case Opcode.CMPLE_F:
+                    case Opcode.CMPGT_F:
+                    case Opcode.CMPGE_F:
+                        {
+                            if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("Comparison register index out of bounds.");
+                            if (regs[ins.B].Kind != ValueKind.Float32 || regs[ins.C].Kind != ValueKind.Float32) throw new VmRuntimeException("Float32 comparison operand kind mismatch.");
+                            float l = regs[ins.B].Float32Value;
+                            float r = regs[ins.C].Float32Value;
+                            bool cmp;
+                            if (ins.Op == Opcode.CMPEQ_F) cmp = l == r;
+                            else if (ins.Op == Opcode.CMPNE_F) cmp = l != r;
+                            else if (ins.Op == Opcode.CMPLT_F) cmp = l < r;
+                            else if (ins.Op == Opcode.CMPLE_F) cmp = l <= r;
+                            else if (ins.Op == Opcode.CMPGT_F) cmp = l > r;
+                            else cmp = l >= r;
+                            regs[ins.A] = EraValue.FromBool(cmp);
+                        }
+                        break;
+
+                    case Opcode.CONV:
+                        {
+                            if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("CONV register index out of bounds.");
+                            EraValue src = regs[ins.B];
+                            switch ((ConvKind)ins.Aux)
+                            {
+                                case ConvKind.I2L:
+                                    if (src.Kind != ValueKind.Int32) throw new VmRuntimeException("CONV I2L source does not hold Int32.");
+                                    regs[ins.A] = EraValue.FromInt64((long)src.Int32Value);
+                                    break;
+                                case ConvKind.I2F:
+                                    if (src.Kind != ValueKind.Int32) throw new VmRuntimeException("CONV I2F source does not hold Int32.");
+                                    regs[ins.A] = EraValue.FromFloat32((float)src.Int32Value);
+                                    break;
+                                case ConvKind.I2D:
+                                    if (src.Kind != ValueKind.Int32) throw new VmRuntimeException("CONV I2D source does not hold Int32.");
+                                    regs[ins.A] = EraValue.FromNumber((double)src.Int32Value);
+                                    break;
+                                case ConvKind.L2I:
+                                    if (src.Kind != ValueKind.Int64) throw new VmRuntimeException("CONV L2I source does not hold Int64.");
+                                    regs[ins.A] = EraValue.FromInt32(unchecked((int)src.Int64Value));
+                                    break;
+                                case ConvKind.L2F:
+                                    if (src.Kind != ValueKind.Int64) throw new VmRuntimeException("CONV L2F source does not hold Int64.");
+                                    regs[ins.A] = EraValue.FromFloat32((float)src.Int64Value);
+                                    break;
+                                case ConvKind.L2D:
+                                    if (src.Kind != ValueKind.Int64) throw new VmRuntimeException("CONV L2D source does not hold Int64.");
+                                    regs[ins.A] = EraValue.FromNumber((double)src.Int64Value);
+                                    break;
+                                case ConvKind.F2I:
+                                    if (src.Kind != ValueKind.Float32) throw new VmRuntimeException("CONV F2I source does not hold Float32.");
+                                    regs[ins.A] = EraValue.FromInt32(ConvertFloatToInt32(src.Float32Value));
+                                    break;
+                                case ConvKind.F2L:
+                                    if (src.Kind != ValueKind.Float32) throw new VmRuntimeException("CONV F2L source does not hold Float32.");
+                                    regs[ins.A] = EraValue.FromInt64(ConvertFloatToInt64(src.Float32Value));
+                                    break;
+                                case ConvKind.F2D:
+                                    if (src.Kind != ValueKind.Float32) throw new VmRuntimeException("CONV F2D source does not hold Float32.");
+                                    regs[ins.A] = EraValue.FromNumber((double)src.Float32Value);
+                                    break;
+                                case ConvKind.D2I:
+                                    if (src.Kind != ValueKind.Number) throw new VmRuntimeException("CONV D2I source does not hold Number.");
+                                    regs[ins.A] = EraValue.FromInt32(ConvertDoubleToInt32(src.NumberValue));
+                                    break;
+                                case ConvKind.D2L:
+                                    if (src.Kind != ValueKind.Number) throw new VmRuntimeException("CONV D2L source does not hold Number.");
+                                    regs[ins.A] = EraValue.FromInt64(ConvertDoubleToInt64(src.NumberValue));
+                                    break;
+                                case ConvKind.D2F:
+                                    if (src.Kind != ValueKind.Number) throw new VmRuntimeException("CONV D2F source does not hold Number.");
+                                    regs[ins.A] = EraValue.FromFloat32((float)src.NumberValue);
+                                    break;
+                                default:
+                                    throw new VmRuntimeException("Invalid CONV conversion kind.");
+                            }
+                        }
+                        break;
+
+                    case Opcode.PRINT_I32:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.A >= regs.Length) throw new VmRuntimeException("PRINT_I32 register index out of bounds.");
+                        if (regs[ins.A].Kind != ValueKind.Int32) throw new VmRuntimeException("PRINT_I32 register does not hold an Int32.");
+                        BuiltinPrint.PrintInt32(regs[ins.A].Int32Value, _stdout);
+                        break;
+
+                    case Opcode.PRINT_I64:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.A >= regs.Length) throw new VmRuntimeException("PRINT_I64 register index out of bounds.");
+                        if (regs[ins.A].Kind != ValueKind.Int64) throw new VmRuntimeException("PRINT_I64 register does not hold an Int64.");
+                        BuiltinPrint.PrintInt64(regs[ins.A].Int64Value, _stdout);
+                        break;
+
+                    case Opcode.PRINT_F32:
+                        if (!isV13) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.A >= regs.Length) throw new VmRuntimeException("PRINT_F32 register index out of bounds.");
+                        if (regs[ins.A].Kind != ValueKind.Float32) throw new VmRuntimeException("PRINT_F32 register does not hold a Float32.");
+                        BuiltinPrint.PrintFloat(regs[ins.A].Float32Value, _stdout);
                         break;
 
                     case Opcode.HALT:
@@ -897,6 +1197,9 @@ namespace Era.M1.Vm
             {
                 case ErabValueKind.Bool: return ValueKind.Bool;
                 case ErabValueKind.ObjectRef: return ValueKind.ObjectRef;
+                case ErabValueKind.Int32: return ValueKind.Int32;
+                case ErabValueKind.Int64: return ValueKind.Int64;
+                case ErabValueKind.Float32: return ValueKind.Float32;
                 default: return ValueKind.Number;
             }
         }
@@ -907,16 +1210,25 @@ namespace Era.M1.Vm
             {
                 case ReturnKind.Bool: return ValueKind.Bool;
                 case ReturnKind.ObjectRef: return ValueKind.ObjectRef;
+                case ReturnKind.Int32: return ValueKind.Int32;
+                case ReturnKind.Int64: return ValueKind.Int64;
+                case ReturnKind.Float32: return ValueKind.Float32;
                 case ReturnKind.Void: return ValueKind.Void;
                 default: return ValueKind.Number;
             }
         }
 
-        private static ValueKind RequireValidElementKind(byte rawKind, string opName)
+        private static ValueKind RequireValidElementKind(byte rawKind, bool isV13, string opName)
         {
             if (rawKind == (byte)ErabValueKind.Number) return ValueKind.Number;
             if (rawKind == (byte)ErabValueKind.Bool) return ValueKind.Bool;
             if (rawKind == (byte)ErabValueKind.ObjectRef) return ValueKind.ObjectRef;
+            if (isV13)
+            {
+                if (rawKind == (byte)ErabValueKind.Int32) return ValueKind.Int32;
+                if (rawKind == (byte)ErabValueKind.Int64) return ValueKind.Int64;
+                if (rawKind == (byte)ErabValueKind.Float32) return ValueKind.Float32;
+            }
             throw new VmRuntimeException(opName + " has invalid element/field kind.");
         }
 
@@ -926,8 +1238,107 @@ namespace Era.M1.Vm
             {
                 case ErabValueKind.Bool: return EraValue.FromBool(false);
                 case ErabValueKind.ObjectRef: return EraValue.Null();
+                case ErabValueKind.Int32: return EraValue.FromInt32(0);
+                case ErabValueKind.Int64: return EraValue.FromInt64(0L);
+                case ErabValueKind.Float32: return EraValue.FromFloat32(0.0f);
                 default: return EraValue.FromNumber(0.0);
             }
+        }
+
+        private static int ConvertFloatToInt32(float value)
+        {
+            if (float.IsNaN(value)) return 0;
+            if (value >= 2147483648.0f) return int.MaxValue;
+            if (value <= -2147483648.0f) return int.MinValue;
+            return (int)value;
+        }
+
+        private static long ConvertFloatToInt64(float value)
+        {
+            if (float.IsNaN(value)) return 0L;
+            if (value >= 9223372036854775808.0f) return long.MaxValue;
+            if (value <= -9223372036854775808.0f) return long.MinValue;
+            return (long)value;
+        }
+
+        private static int ConvertDoubleToInt32(double value)
+        {
+            if (double.IsNaN(value)) return 0;
+            if (value >= (double)int.MaxValue) return int.MaxValue;
+            if (value <= (double)int.MinValue) return int.MinValue;
+            return (int)value;
+        }
+
+        private static long ConvertDoubleToInt64(double value)
+        {
+            if (double.IsNaN(value)) return 0L;
+            if (value >= 9223372036854775808.0) return long.MaxValue;
+            if (value <= -9223372036854775808.0) return long.MinValue;
+            return (long)value;
+        }
+
+        private static double CubeRoot(double x)
+        {
+            if (double.IsNaN(x) || double.IsInfinity(x) || x == 0.0)
+            {
+                return x;
+            }
+            double ax = Math.Abs(x);
+            double r = Math.Pow(ax, 1.0 / 3.0);
+            if (r > 0.0 && !double.IsInfinity(r))
+            {
+                r = (2.0 * r + ax / (r * r)) / 3.0;
+            }
+            return x < 0.0 ? -r : r;
+        }
+
+        private static double Hypot(double x, double y)
+        {
+            if (double.IsInfinity(x) || double.IsInfinity(y))
+            {
+                return double.PositiveInfinity;
+            }
+            if (double.IsNaN(x) || double.IsNaN(y))
+            {
+                return double.NaN;
+            }
+            double ax = Math.Abs(x);
+            double ay = Math.Abs(y);
+            double max = ax > ay ? ax : ay;
+            double min = ax > ay ? ay : ax;
+            if (max == 0.0)
+            {
+                return 0.0;
+            }
+            double ratio = min / max;
+            return max * Math.Sqrt(1.0 + ratio * ratio);
+        }
+
+        private static DateTime EpochMillisToUtcDateTime(long epochMs)
+        {
+            try
+            {
+                long ticks = checked(UnixEpochUtc.Ticks + epochMs * TimeSpan.TicksPerMillisecond);
+                if (ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks)
+                {
+                    throw new VmRuntimeException("Timestamp out of supported range.");
+                }
+                return new DateTime(ticks, DateTimeKind.Utc);
+            }
+            catch (OverflowException ex)
+            {
+                throw new VmRuntimeException("Timestamp out of supported range.", ex);
+            }
+        }
+
+        private static int DeterministicStringHash(string s)
+        {
+            int h = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                h = unchecked(h * 31 + s[i]);
+            }
+            return h;
         }
 
         private static int ReadIndexOperand(EraValue value, int exclusiveUpperBound, string oobMessage)
@@ -1047,12 +1458,16 @@ namespace Era.M1.Vm
             }
         }
 
-        private void ExecuteSyscall(Instruction ins, EraValue[] regs, RootScanner rootScanner)
+        private void ExecuteSyscall(Instruction ins, EraValue[] regs, bool isV13, RootScanner rootScanner)
         {
             NativeSyscallDesc desc;
             if (!NativeSyscalls.TryGet(ins.B, out desc))
             {
                 throw new VmRuntimeException("Unknown native syscall ID.");
+            }
+            if (!isV13 && ins.B >= 32)
+            {
+                throw new VmRuntimeException("Native syscall ID requires .erab v1.3.");
             }
             if (ins.Aux != desc.ParamKinds.Length)
             {
@@ -1068,7 +1483,7 @@ namespace Era.M1.Vm
             }
             for (int k = 0; k < desc.ParamKinds.Length; k++)
             {
-                ValueKind expected = RequireValidElementKind((byte)desc.ParamKinds[k], "SYSCALL");
+                ValueKind expected = RequireValidElementKind((byte)desc.ParamKinds[k], isV13, "SYSCALL");
                 if (regs[ins.C + k].Kind != expected)
                 {
                     throw new VmRuntimeException("SYSCALL argument register kind mismatch.");
@@ -1244,6 +1659,360 @@ namespace Era.M1.Vm
                             sb.Append(part.Value);
                         }
                         regs[ins.A] = EraValue.FromObject(_heap.AllocateString(sb.ToString(), rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrFromInt:
+                    {
+                        string s = BuiltinPrint.FormatInt32(regs[ins.C].Int32Value);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(s, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrFromLong:
+                    {
+                        string s = BuiltinPrint.FormatInt64(regs[ins.C].Int64Value);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(s, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrFromFloat:
+                    {
+                        string s = BuiltinPrint.FormatFloat(regs[ins.C].Float32Value);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(s, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrFromBool:
+                    {
+                        string s = regs[ins.C].BoolValue ? "true" : "false";
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(s, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrUpper:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_upper requires non-null string.").Value;
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(s.ToUpperInvariant(), rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrLower:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_lower requires non-null string.").Value;
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(s.ToLowerInvariant(), rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrTrim:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_trim requires non-null string.").Value;
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(s.Trim(), rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrReplace:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_replace requires non-null string.").Value;
+                        string oldVal = RequireNonNullString(regs[ins.C + 1], "str_replace requires non-null target string.").Value;
+                        string newVal = RequireNonNullString(regs[ins.C + 2], "str_replace requires non-null replacement string.").Value;
+                        string res = (oldVal.Length == 0) ? s : s.Replace(oldVal, newVal);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(res, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.StrIndexOf:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_index_of requires non-null string.").Value;
+                        string needle = RequireNonNullString(regs[ins.C + 1], "str_index_of requires non-null search string.").Value;
+                        regs[ins.A] = EraValue.FromInt32(s.IndexOf(needle, StringComparison.Ordinal));
+                    }
+                    break;
+
+                case NativeSyscalls.StrLastIndexOf:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_last_index_of requires non-null string.").Value;
+                        string needle = RequireNonNullString(regs[ins.C + 1], "str_last_index_of requires non-null search string.").Value;
+                        regs[ins.A] = EraValue.FromInt32(s.LastIndexOf(needle, StringComparison.Ordinal));
+                    }
+                    break;
+
+                case NativeSyscalls.StrSplit:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_split requires non-null string.").Value;
+                        string sep = RequireNonNullString(regs[ins.C + 1], "str_split requires non-null separator string.").Value;
+                        string[] parts;
+                        if (sep.Length == 0)
+                        {
+                            parts = new string[s.Length];
+                            for (int i = 0; i < s.Length; i++)
+                            {
+                                parts[i] = s.Substring(i, 1);
+                            }
+                        }
+                        else
+                        {
+                            parts = s.Split(new string[] { sep }, StringSplitOptions.None);
+                        }
+                        EraListObj list = new EraListObj(ValueKind.ObjectRef, parts.Length);
+                        int listId = _heap.AllocateManaged(list, rootScanner);
+                        regs[ins.A] = EraValue.FromObject(listId);
+                        for (int i = 0; i < parts.Length; i++)
+                        {
+                            int strId = _heap.AllocateString(parts[i], rootScanner);
+                            list.Items.Add(EraValue.FromObject(strId));
+                        }
+                    }
+                    break;
+
+                case NativeSyscalls.StrToI64:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_to_i64 requires non-null string.").Value.Trim();
+                        long parsed;
+                        if (s.Length == 0 || !long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out parsed))
+                        {
+                            throw new VmRuntimeException("Invalid integer string: '" + s + "'.");
+                        }
+                        regs[ins.A] = EraValue.FromInt64(parsed);
+                    }
+                    break;
+
+                case NativeSyscalls.StrIsF64:
+                    {
+                        EraValue v = regs[ins.C];
+                        if (v.IsNull)
+                        {
+                            regs[ins.A] = EraValue.FromBool(false);
+                        }
+                        else
+                        {
+                            string s = RequireNonNullString(v, "str_is_f64 requires string.").Value.Trim();
+                            double parsed;
+                            bool ok = s.Length > 0 &&
+                                double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) &&
+                                !double.IsNaN(parsed) &&
+                                !double.IsInfinity(parsed);
+                            regs[ins.A] = EraValue.FromBool(ok);
+                        }
+                    }
+                    break;
+
+                case NativeSyscalls.StrToF64:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_to_f64 requires non-null string.").Value.Trim();
+                        double parsed;
+                        if (s.Length == 0 ||
+                            !double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) ||
+                            double.IsNaN(parsed) ||
+                            double.IsInfinity(parsed))
+                        {
+                            throw new VmRuntimeException("Invalid floating-point string: '" + s + "'.");
+                        }
+                        regs[ins.A] = EraValue.FromNumber(parsed);
+                    }
+                    break;
+
+                case NativeSyscalls.StrIsI64:
+                    {
+                        EraValue v = regs[ins.C];
+                        if (v.IsNull)
+                        {
+                            regs[ins.A] = EraValue.FromBool(false);
+                        }
+                        else
+                        {
+                            string s = RequireNonNullString(v, "str_is_i64 requires string.").Value.Trim();
+                            long parsed;
+                            bool ok = s.Length > 0 &&
+                                long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out parsed);
+                            regs[ins.A] = EraValue.FromBool(ok);
+                        }
+                    }
+                    break;
+
+                case NativeSyscalls.ListRemoveAt:
+                    {
+                        EraListObj list = RequireManaged<EraListObj>(regs[ins.C], "list_remove_at requires non-null List.");
+                        int idx = regs[ins.C + 1].Int32Value;
+                        if (idx < 0 || idx >= list.Items.Count)
+                        {
+                            throw new VmRuntimeException("List index out of bounds.");
+                        }
+                        list.Items.RemoveAt(idx);
+                    }
+                    break;
+
+                case NativeSyscalls.ListClear:
+                    {
+                        EraListObj list = RequireManaged<EraListObj>(regs[ins.C], "list_clear requires non-null List.");
+                        list.Items.Clear();
+                    }
+                    break;
+
+                case NativeSyscalls.SysSleepMs:
+                    {
+                        long ms = regs[ins.C].Int64Value;
+                        if (ms < 0L)
+                        {
+                            throw new VmRuntimeException("Sleep duration must be non-negative.");
+                        }
+                        while (ms > 0L)
+                        {
+                            int chunk = ms > (long)int.MaxValue ? int.MaxValue : (int)ms;
+                            Thread.Sleep(chunk);
+                            ms -= chunk;
+                        }
+                    }
+                    break;
+
+                case NativeSyscalls.TimeFormatIso:
+                    {
+                        DateTime dt = EpochMillisToUtcDateTime(regs[ins.C].Int64Value);
+                        string iso = dt.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(iso, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.TimeUtcPart:
+                    {
+                        DateTime dt = EpochMillisToUtcDateTime(regs[ins.C].Int64Value);
+                        int part = regs[ins.C + 1].Int32Value;
+                        int val;
+                        switch (part)
+                        {
+                            case 0: val = dt.Year; break;
+                            case 1: val = dt.Month; break;
+                            case 2: val = dt.Day; break;
+                            case 3: val = dt.Hour; break;
+                            case 4: val = dt.Minute; break;
+                            case 5: val = dt.Second; break;
+                            case 6: val = dt.Millisecond; break;
+                            case 7: val = (int)dt.DayOfWeek; break;
+                            case 8: val = dt.DayOfYear; break;
+                            default:
+                                throw new VmRuntimeException("Invalid UTC time part index.");
+                        }
+                        regs[ins.A] = EraValue.FromInt32(val);
+                    }
+                    break;
+
+                case NativeSyscalls.FileIsDir:
+                    {
+                        string path = RequireNonNullString(regs[ins.C], "file_is_dir requires non-null path.").Value;
+                        regs[ins.A] = EraValue.FromBool(Directory.Exists(path));
+                    }
+                    break;
+
+                case NativeSyscalls.FileListDir:
+                    {
+                        string path = RequireNonNullString(regs[ins.C], "file_list_dir requires non-null path.").Value;
+                        string[] entries = ExecuteFileIo(delegate()
+                        {
+                            string[] raw = Directory.GetFileSystemEntries(path);
+                            string[] names = new string[raw.Length];
+                            for (int i = 0; i < raw.Length; i++)
+                            {
+                                names[i] = Path.GetFileName(raw[i]);
+                            }
+                            Array.Sort(names, StringComparer.Ordinal);
+                            return names;
+                        });
+                        EraListObj list = new EraListObj(ValueKind.ObjectRef, entries.Length);
+                        int listId = _heap.AllocateManaged(list, rootScanner);
+                        regs[ins.A] = EraValue.FromObject(listId);
+                        for (int i = 0; i < entries.Length; i++)
+                        {
+                            int strId = _heap.AllocateString(entries[i], rootScanner);
+                            list.Items.Add(EraValue.FromObject(strId));
+                        }
+                    }
+                    break;
+
+                case NativeSyscalls.FileMakeDirs:
+                    {
+                        string path = RequireNonNullString(regs[ins.C], "file_make_dirs requires non-null path.").Value;
+                        ExecuteFileIo(delegate()
+                        {
+                            Directory.CreateDirectory(path);
+                            return true;
+                        });
+                    }
+                    break;
+
+                case NativeSyscalls.MathCbrt:
+                    regs[ins.A] = EraValue.FromNumber(CubeRoot(regs[ins.C].NumberValue));
+                    break;
+
+                case NativeSyscalls.MathHypot:
+                    regs[ins.A] = EraValue.FromNumber(Hypot(regs[ins.C].NumberValue, regs[ins.C + 1].NumberValue));
+                    break;
+
+                case NativeSyscalls.MathAsin:
+                    regs[ins.A] = EraValue.FromNumber(Math.Asin(regs[ins.C].NumberValue));
+                    break;
+
+                case NativeSyscalls.MathAcos:
+                    regs[ins.A] = EraValue.FromNumber(Math.Acos(regs[ins.C].NumberValue));
+                    break;
+
+                case NativeSyscalls.MathAtan:
+                    regs[ins.A] = EraValue.FromNumber(Math.Atan(regs[ins.C].NumberValue));
+                    break;
+
+                case NativeSyscalls.SysNowMillisI64:
+                    {
+                        long ms;
+                        if (_host is DefaultVmHost)
+                        {
+                            ms = (DateTime.UtcNow.Ticks - UnixEpochUtc.Ticks) / TimeSpan.TicksPerMillisecond;
+                        }
+                        else
+                        {
+                            ms = (long)_host.ClockMillis();
+                        }
+                        regs[ins.A] = EraValue.FromInt64(ms);
+                    }
+                    break;
+
+                case NativeSyscalls.SysNowNanosI64:
+                    {
+                        long ns;
+                        if (_host is DefaultVmHost)
+                        {
+                            long ts = Stopwatch.GetTimestamp();
+                            long freq = Stopwatch.Frequency;
+                            if (freq == 1000000000L)
+                            {
+                                ns = ts;
+                            }
+                            else if (freq <= 9000000000L)
+                            {
+                                ns = (ts / freq) * 1000000000L + ((ts % freq) * 1000000000L) / freq;
+                            }
+                            else
+                            {
+                                ns = (long)((double)ts * 1000000000.0 / (double)freq);
+                            }
+                        }
+                        else
+                        {
+                            ns = (long)_host.ClockNanos();
+                        }
+                        regs[ins.A] = EraValue.FromInt64(ns);
+                    }
+                    break;
+
+                case NativeSyscalls.StrHashCode:
+                    {
+                        string s = RequireNonNullString(regs[ins.C], "str_hash_code requires non-null string.").Value;
+                        regs[ins.A] = EraValue.FromInt32(DeterministicStringHash(s));
+                    }
+                    break;
+
+                case NativeSyscalls.StrToHex:
+                    {
+                        string hex = regs[ins.C].Int64Value.ToString("x", CultureInfo.InvariantCulture);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(hex, rootScanner));
                     }
                     break;
 

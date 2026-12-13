@@ -58,6 +58,40 @@ namespace Era.M1.Bytecode
         public const ushort StrFromByte = 30;
         public const ushort StrJoin = 31;
 
+        // v1.3 expanded syscalls (32..63)
+        public const ushort StrFromInt = 32;
+        public const ushort StrFromLong = 33;
+        public const ushort StrFromFloat = 34;
+        public const ushort StrFromBool = 35;
+        public const ushort StrUpper = 36;
+        public const ushort StrLower = 37;
+        public const ushort StrTrim = 38;
+        public const ushort StrReplace = 39;
+        public const ushort StrIndexOf = 40;
+        public const ushort StrLastIndexOf = 41;
+        public const ushort StrSplit = 42;
+        public const ushort StrToI64 = 43;
+        public const ushort StrIsF64 = 44;
+        public const ushort StrToF64 = 45;
+        public const ushort StrIsI64 = 46;
+        public const ushort ListRemoveAt = 47;
+        public const ushort ListClear = 48;
+        public const ushort SysSleepMs = 49;
+        public const ushort TimeFormatIso = 50;
+        public const ushort TimeUtcPart = 51;
+        public const ushort FileIsDir = 52;
+        public const ushort FileListDir = 53;
+        public const ushort FileMakeDirs = 54;
+        public const ushort MathCbrt = 55;
+        public const ushort MathHypot = 56;
+        public const ushort MathAsin = 57;
+        public const ushort MathAcos = 58;
+        public const ushort MathAtan = 59;
+        public const ushort SysNowMillisI64 = 60;
+        public const ushort SysNowNanosI64 = 61;
+        public const ushort StrHashCode = 62;
+        public const ushort StrToHex = 63;
+
         private static readonly NativeSyscallDesc[] Table = BuildTable();
         private static readonly Dictionary<string, NativeSyscallDesc> ByName = BuildByName(Table);
 
@@ -96,7 +130,41 @@ namespace Era.M1.Bytecode
                 new NativeSyscallDesc(MathRandom, "_math_random", ReturnKind.Number),
                 new NativeSyscallDesc(StrFromNumber, "_str_from_number", ReturnKind.ObjectRef, ErabValueKind.Number),
                 new NativeSyscallDesc(StrFromByte, "_str_from_byte", ReturnKind.ObjectRef, ErabValueKind.Number),
-                new NativeSyscallDesc(StrJoin, "_str_join", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef)
+                new NativeSyscallDesc(StrJoin, "_str_join", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+
+                // v1.3 expanded syscalls (32..63)
+                new NativeSyscallDesc(StrFromInt, "_str_from_int", ReturnKind.ObjectRef, ErabValueKind.Int32),
+                new NativeSyscallDesc(StrFromLong, "_str_from_long", ReturnKind.ObjectRef, ErabValueKind.Int64),
+                new NativeSyscallDesc(StrFromFloat, "_str_from_float", ReturnKind.ObjectRef, ErabValueKind.Float32),
+                new NativeSyscallDesc(StrFromBool, "_str_from_bool", ReturnKind.ObjectRef, ErabValueKind.Bool),
+                new NativeSyscallDesc(StrUpper, "_str_upper", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrLower, "_str_lower", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrTrim, "_str_trim", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrReplace, "_str_replace", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrIndexOf, "_str_index_of", ReturnKind.Int32, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrLastIndexOf, "_str_last_index_of", ReturnKind.Int32, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrSplit, "_str_split", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrToI64, "_str_to_i64", ReturnKind.Int64, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrIsF64, "_str_is_f64", ReturnKind.Bool, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrToF64, "_str_to_f64", ReturnKind.Number, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrIsI64, "_str_is_i64", ReturnKind.Bool, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(ListRemoveAt, "_list_remove_at", ReturnKind.Void, ErabValueKind.ObjectRef, ErabValueKind.Int32),
+                new NativeSyscallDesc(ListClear, "_list_clear", ReturnKind.Void, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SysSleepMs, "_sys_sleep_ms", ReturnKind.Void, ErabValueKind.Int64),
+                new NativeSyscallDesc(TimeFormatIso, "_time_format_iso", ReturnKind.ObjectRef, ErabValueKind.Int64),
+                new NativeSyscallDesc(TimeUtcPart, "_time_utc_part", ReturnKind.Int32, ErabValueKind.Int64, ErabValueKind.Int32),
+                new NativeSyscallDesc(FileIsDir, "_file_is_dir", ReturnKind.Bool, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(FileListDir, "_file_list_dir", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(FileMakeDirs, "_file_make_dirs", ReturnKind.Void, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(MathCbrt, "_math_cbrt", ReturnKind.Number, ErabValueKind.Number),
+                new NativeSyscallDesc(MathHypot, "_math_hypot", ReturnKind.Number, ErabValueKind.Number, ErabValueKind.Number),
+                new NativeSyscallDesc(MathAsin, "_math_asin", ReturnKind.Number, ErabValueKind.Number),
+                new NativeSyscallDesc(MathAcos, "_math_acos", ReturnKind.Number, ErabValueKind.Number),
+                new NativeSyscallDesc(MathAtan, "_math_atan", ReturnKind.Number, ErabValueKind.Number),
+                new NativeSyscallDesc(SysNowMillisI64, "_sys_now_millis_i64", ReturnKind.Int64),
+                new NativeSyscallDesc(SysNowNanosI64, "_sys_now_nanos_i64", ReturnKind.Int64),
+                new NativeSyscallDesc(StrHashCode, "_str_hash_code", ReturnKind.Int32, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(StrToHex, "_str_to_hex", ReturnKind.ObjectRef, ErabValueKind.Int64)
             };
         }
 
