@@ -22,7 +22,10 @@ namespace Era.Ude.Lsp
         {
             "int", "long", "float", "double", "bool", "void",
             "String", "Integer", "Long", "Float", "Double", "Boolean",
-            "List", "Map", "Set", "Collections"
+            "List", "Map", "Set", "Collections",
+            "Regex", "Logger", "LogLevel", "Json", "JsonValue", "Csv",
+            "Hash", "Base64", "Uuid", "SecureRandom",
+            "SimpleEraFileObject", "EraCompilerTool", "EraFileKind"
         };
 
         private readonly Stream _input;
@@ -95,11 +98,12 @@ namespace Era.Ude.Lsp
                 var caps = new Dictionary<string, object>();
                 caps["textDocumentSync"] = 1; // Full sync
                 caps["documentSymbolProvider"] = true;
+                caps["definitionProvider"] = true;
                 caps["completionProvider"] = new Dictionary<string, object>();
 
                 var serverInfo = new Dictionary<string, object>();
                 serverInfo["name"] = "era-lsp";
-                serverInfo["version"] = "0.2.0";
+                serverInfo["version"] = "0.3.0";
 
                 var res = new Dictionary<string, object>();
                 res["capabilities"] = caps;
@@ -225,6 +229,53 @@ namespace Era.Ude.Lsp
                     items.Add(item);
                 }
                 if (hasId) SendResponse(idObj, items);
+                return;
+            }
+
+            if (string.Equals(method, "textDocument/definition", StringComparison.Ordinal))
+            {
+                var td = GetMap(p, "textDocument");
+                var pos = GetMap(p, "position");
+                string uri = GetString(td, "uri");
+                string docPath = UriToPath(uri);
+                string text = null;
+                if (!string.IsNullOrEmpty(uri))
+                {
+                    _documents.TryGetValue(uri, out text);
+                }
+                if (text == null && !string.IsNullOrEmpty(docPath) && File.Exists(docPath))
+                {
+                    text = File.ReadAllText(docPath, Encoding.UTF8);
+                }
+
+                int line0 = GetInt(pos, "line", 0);
+                int char0 = GetInt(pos, "character", 0);
+                string targetPath;
+                int targetLine1;
+                int targetCol1;
+                if (EraWorkspaceService.ResolveDefinition(docPath, text ?? string.Empty, line0, char0, out targetPath, out targetLine1, out targetCol1))
+                {
+                    var start = new Dictionary<string, object>();
+                    start["line"] = Math.Max(0, targetLine1 - 1);
+                    start["character"] = Math.Max(0, targetCol1 - 1);
+                    var end = new Dictionary<string, object>();
+                    end["line"] = Math.Max(0, targetLine1 - 1);
+                    end["character"] = Math.Max(0, targetCol1);
+
+                    var range = new Dictionary<string, object>();
+                    range["start"] = start;
+                    range["end"] = end;
+
+                    var loc = new Dictionary<string, object>();
+                    loc["uri"] = string.IsNullOrEmpty(targetPath) ? (uri ?? string.Empty) : new Uri(Path.GetFullPath(targetPath)).AbsoluteUri;
+                    loc["range"] = range;
+
+                    if (hasId) SendResponse(idObj, loc);
+                }
+                else
+                {
+                    if (hasId) SendResponse(idObj, null);
+                }
                 return;
             }
 
@@ -403,6 +454,23 @@ namespace Era.Ude.Lsp
                 return val as string;
             }
             return null;
+        }
+
+        private static int GetInt(Dictionary<string, object> map, string key, int fallback)
+        {
+            if (map == null) return fallback;
+            object val;
+            if (map.TryGetValue(key, out val) && val != null)
+            {
+                try
+                {
+                    return Convert.ToInt32(val, CultureInfo.InvariantCulture);
+                }
+                catch
+                {
+                }
+            }
+            return fallback;
         }
 
         private static Dictionary<string, object> GetMap(Dictionary<string, object> map, string key)

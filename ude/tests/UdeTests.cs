@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using Era.Ude.Core;
 using Era.Ude.Desktop;
 using Era.Ude.Lsp;
@@ -26,7 +27,10 @@ namespace Era.Ude.Tests
                 new KeyValuePair<string, TestAction>("EditorHelper_LineNumbersAndCoordinates", EditorHelper_LineNumbersAndCoordinates),
                 new KeyValuePair<string, TestAction>("Desktop_WindowAndTree_InitializeOnSta", Desktop_WindowAndTree_InitializeOnSta),
                 new KeyValuePair<string, TestAction>("JsonCodec_RoundTrip_AndEscapes", JsonCodec_RoundTrip_AndEscapes),
-                new KeyValuePair<string, TestAction>("LspServer_EndToEndProtocolFlow", LspServer_EndToEndProtocolFlow)
+                new KeyValuePair<string, TestAction>("LspServer_EndToEndProtocolFlow", LspServer_EndToEndProtocolFlow),
+                new KeyValuePair<string, TestAction>("ExternalLibraries_Scan_And_LspDefinition_IntoEdk", ExternalLibraries_Scan_And_LspDefinition_IntoEdk),
+                new KeyValuePair<string, TestAction>("Desktop_Themes_Tabs_EdkDock_And_Logos_OnSta", Desktop_Themes_Tabs_EdkDock_And_Logos_OnSta),
+                new KeyValuePair<string, TestAction>("Enterprise_SyntaxOverlay_And_MenuActions_OnSta", Enterprise_SyntaxOverlay_And_MenuActions_OnSta)
             };
 
             int passed = 0;
@@ -210,7 +214,7 @@ namespace Era.Ude.Tests
                         File.WriteAllText(Path.Combine(dir, "hello.era"), EditorHelper.DefaultSampleCode);
                         var tree = new TreeView();
                         ProjectTreeHelper.PopulateTree(tree, dir);
-                        AssertEqual(1, tree.Items.Count, "Tree root added");
+                        AssertTrue(tree.Items.Count >= 1 && tree.Items.Count <= 2, "Workspace root (+ optional External Libraries root) added");
 
                         string assetSource32 = FindRepoAsset("era-logo-32.png");
                         string assetSource128 = FindRepoAsset("era-logo-128.png");
@@ -226,9 +230,14 @@ namespace Era.Ude.Tests
 
                         var treeWithIcon = new TreeView();
                         ProjectTreeHelper.PopulateTree(treeWithIcon, dir);
-                        AssertEqual(1, treeWithIcon.Items.Count, "Tree root added");
+                        AssertTrue(treeWithIcon.Items.Count >= 1 && treeWithIcon.Items.Count <= 2, "Workspace root (+ optional External Libraries root) added");
                         var rootNode = treeWithIcon.Items[0] as TreeViewItem;
                         AssertTrue(rootNode != null && rootNode.Items.Count == 1, "hello.era child node present");
+                        if (treeWithIcon.Items.Count == 2)
+                        {
+                            var edkNode = treeWithIcon.Items[1] as TreeViewItem;
+                            AssertTrue(edkNode != null && string.Equals(edkNode.Header as string, "External Libraries", StringComparison.Ordinal), "External Libraries sibling root added");
+                        }
                         var fileNode = rootNode.Items[0] as TreeViewItem;
                         var headerPanel = fileNode.Header as StackPanel;
                         AssertTrue(headerPanel != null && headerPanel.Children.Count == 2, ".era node renders icon + text StackPanel");
@@ -359,6 +368,377 @@ namespace Era.Ude.Tests
             AssertEqual(1, diag2List.Count, "Broken code emits 1 diagnostic");
 
             AssertTrue(messages[4].ContainsKey("result"), "Shutdown ack present");
+        }
+
+        private static void ExternalLibraries_Scan_And_LspDefinition_IntoEdk()
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "era_ude_edk_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                string docPath = Path.Combine(tempRoot, "app.era");
+                File.WriteAllText(docPath, "use era.data.json\nJsonValue node = Json.parse(\"{}\");\n", new UTF8Encoding(false));
+
+                string repoRoot = Environment.GetEnvironmentVariable("ERA_ROOT");
+                string oldEdkEnv = Environment.GetEnvironmentVariable("ERA_EDK_DIR");
+                if (!string.IsNullOrEmpty(repoRoot) && Directory.Exists(Path.Combine(repoRoot, "edk")))
+                {
+                    Environment.SetEnvironmentVariable("ERA_EDK_DIR", Path.Combine(repoRoot, "edk"));
+                }
+
+                try
+                {
+                    WorkspaceEntry edkRoot = EraWorkspaceService.ScanExternalEdk(tempRoot);
+                    AssertTrue(edkRoot != null, "ScanExternalEdk returns External Libraries root");
+                    AssertEqual("External Libraries", edkRoot.Name, "External Libraries root label");
+                    AssertTrue(edkRoot.IsReadOnly, "External Libraries marked read-only");
+                    AssertTrue(edkRoot.Children.Count == 1 && edkRoot.Children[0].Name == "< ERA EDK 0.3 >", "EDK version container node present");
+                    AssertTrue(edkRoot.Children[0].Children.Count >= 5, "All 5 EDK modules discovered");
+
+                    string targetPath;
+                    int targetLine;
+                    int targetCol;
+                    bool found = EraWorkspaceService.ResolveDefinition(
+                        docPath,
+                        "use era.data.json\nJsonValue node = Json.parse(\"{}\");\n",
+                        1,
+                        2,
+                        out targetPath,
+                        out targetLine,
+                        out targetCol);
+                    AssertTrue(found, "LSP definition resolves JsonValue into EDK");
+                    AssertTrue(!string.IsNullOrEmpty(targetPath) && targetPath.EndsWith("json.era", StringComparison.OrdinalIgnoreCase), "Definition targets json.era");
+                    AssertTrue(targetLine >= 1, "Definition line valid");
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("ERA_EDK_DIR", oldEdkEnv);
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        private static void Desktop_Themes_Tabs_EdkDock_And_Logos_OnSta()
+        {
+            Exception threadEx = null;
+            var thread = new Thread(delegate()
+            {
+                try
+                {
+                    string repoRoot = Environment.GetEnvironmentVariable("ERA_ROOT");
+                    string oldEdkEnv = Environment.GetEnvironmentVariable("ERA_EDK_DIR");
+                    if (!string.IsNullOrEmpty(repoRoot) && Directory.Exists(Path.Combine(repoRoot, "edk")))
+                    {
+                        Environment.SetEnvironmentVariable("ERA_EDK_DIR", Path.Combine(repoRoot, "edk"));
+                    }
+
+                    string dir = Path.Combine(Path.GetTempPath(), "era_ude_stitch_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(dir);
+                    try
+                    {
+                        // 1. Verify era-logo-16/32/128.png exist and load cleanly
+                        string asset16 = FindRepoAsset("era-logo-16.png");
+                        string asset32 = FindRepoAsset("era-logo-32.png");
+                        string asset128 = FindRepoAsset("era-logo-128.png");
+                        AssertTrue(!string.IsNullOrEmpty(asset16) && File.Exists(asset16), "Repo era-logo-16.png exists");
+                        AssertTrue(!string.IsNullOrEmpty(asset32) && File.Exists(asset32), "Repo era-logo-32.png exists");
+                        AssertTrue(!string.IsNullOrEmpty(asset128) && File.Exists(asset128), "Repo era-logo-128.png exists");
+
+                        string assetsIcons = Path.Combine(dir, Path.Combine("assets", "icons"));
+                        Directory.CreateDirectory(assetsIcons);
+                        File.Copy(asset16, Path.Combine(assetsIcons, "era-logo-16.png"), true);
+                        File.Copy(asset32, Path.Combine(assetsIcons, "era-logo-32.png"), true);
+                        File.Copy(asset128, Path.Combine(assetsIcons, "era-logo-128.png"), true);
+
+                        AssertTrue(ProjectTreeHelper.TryLoadIcon(dir, "era-logo-16.png") != null, "Load era-logo-16.png");
+                        AssertTrue(ProjectTreeHelper.TryLoadIcon(dir, "era-logo-32.png") != null, "Load era-logo-32.png");
+                        AssertTrue(ProjectTreeHelper.TryLoadIcon(dir, "era-logo-128.png") != null, "Load era-logo-128.png");
+
+                        string appFile = Path.Combine(dir, "showcase.era");
+                        File.WriteAllText(appFile, EditorHelper.DefaultSampleCode, new UTF8Encoding(false));
+
+                        // Verify tree uses 16px logo for both workspace .era and External Libraries [RO] .era files
+                        var tree = new TreeView();
+                        ProjectTreeHelper.PopulateTree(tree, dir, ThemeManager.GetUiPalette(UiColorMode.Dark));
+                        AssertEqual(2, tree.Items.Count, "Tree has workspace + External Libraries roots");
+                        var edkTreeRoot = tree.Items[1] as TreeViewItem;
+                        AssertTrue(edkTreeRoot != null && edkTreeRoot.Items.Count == 1, "EDK version node present");
+                        var sdkNode = edkTreeRoot.Items[0] as TreeViewItem;
+                        AssertTrue(sdkNode != null && sdkNode.Items.Count >= 5, "EDK module nodes present in tree");
+                        var firstModNode = sdkNode.Items[0] as TreeViewItem;
+                        var firstEdkFileNode = firstModNode.Items[0] as TreeViewItem;
+                        var edkFileHeader = firstEdkFileNode.Header as StackPanel;
+                        AssertTrue(edkFileHeader != null && edkFileHeader.Children.Count == 2, "EDK .era node renders icon + text");
+                        var edkFileLabel = edkFileHeader.Children[1] as TextBlock;
+                        AssertTrue(edkFileLabel != null && edkFileLabel.Text.EndsWith(" [RO]", StringComparison.Ordinal), "EDK .era label retains [RO]");
+
+                        // 2. Initialize window and verify default Dark + ERA Neon tokens
+                        var win = new EraIdeWindow(dir);
+                        try
+                        {
+                            AssertTrue(win.Icon != null, "Window icon loaded");
+                            AssertEqual(UiColorMode.Dark, win.CurrentColorMode, "Default UI mode is Dark");
+                            AssertEqual(SyntaxThemeKind.EraNeon, win.CurrentSyntaxTheme, "Default syntax theme is ERA Neon");
+                            AssertEqual("#0E141E", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Dark editor hex");
+                            AssertEqual("#63E5DA", ThemeManager.BrushToHex(win.RunButtonBackgroundBrush), "Dark Run accent hex");
+                            AssertEqual("#F26522", ThemeManager.BrushToHex(win.KeywordLegendBrush), "ERA Neon keyword hex");
+                            AssertTrue(win.StatusBarRightText.Contains("Theme: ERA Neon (Dark)"), "Status bar shows ERA Neon (Dark)");
+
+                            // 3. Light <-> Dark toggle & auto syntax theme switch
+                            win.SetColorMode(UiColorMode.Light);
+                            AssertEqual(UiColorMode.Light, win.CurrentColorMode, "Switched to Light mode");
+                            AssertEqual(SyntaxThemeKind.CleanDaylight, win.CurrentSyntaxTheme, "Light mode auto-selects Clean Daylight");
+                            AssertEqual("#FAFBFD", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Light editor hex");
+                            AssertEqual("#0D9488", ThemeManager.BrushToHex(win.RunButtonBackgroundBrush), "Light Run accent hex");
+                            AssertEqual("#4338CA", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Clean Daylight keyword hex");
+                            AssertTrue(win.StatusBarRightText.Contains("Theme: Clean Daylight (Light)"), "Status bar shows Clean Daylight (Light)");
+
+                            win.SetColorMode(UiColorMode.Dark);
+                            AssertEqual(UiColorMode.Dark, win.CurrentColorMode, "Switched back to Dark mode");
+                            AssertEqual(SyntaxThemeKind.EraNeon, win.CurrentSyntaxTheme, "Dark mode auto-restores ERA Neon from Clean Daylight");
+                            AssertEqual("#0E141E", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Restored Dark editor hex");
+
+                            // 4. All 4 Syntax Themes
+                            win.SetSyntaxTheme(SyntaxThemeKind.MonokaiShrimp);
+                            AssertEqual("#FF6E67", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Monokai Shrimp keyword hex");
+                            AssertTrue(win.StatusBarRightText.Contains("Theme: Monokai Shrimp (Dark)"), "Status bar shows Monokai Shrimp");
+
+                            win.SetSyntaxTheme(SyntaxThemeKind.NordFrost);
+                            AssertEqual("#81A1C1", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Nord Frost keyword hex");
+                            AssertTrue(win.StatusBarRightText.Contains("Theme: Nord Frost (Dark)"), "Status bar shows Nord Frost");
+
+                            // Dark mode preserves NordFrost (only auto-switches away from CleanDaylight)
+                            win.SetColorMode(UiColorMode.Dark);
+                            AssertEqual(SyntaxThemeKind.NordFrost, win.CurrentSyntaxTheme, "Dark mode preserves Nord Frost");
+
+                            win.SetSyntaxTheme(SyntaxThemeKind.CleanDaylight);
+                            AssertEqual("#4338CA", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Clean Daylight keyword hex");
+
+                            win.SetSyntaxTheme(SyntaxThemeKind.EraNeon);
+                            AssertEqual("#F26522", ThemeManager.BrushToHex(win.KeywordLegendBrush), "ERA Neon keyword hex");
+
+                            // 5. Font Size A- / A+ (clamped 11..18) and Wrap toggle
+                            AssertEqual(14.0, win.EditorFontSize, "Default editor font size 14");
+                            for (int i = 0; i < 10; i++)
+                            {
+                                win.IncreaseFontSize();
+                            }
+                            AssertEqual(18.0, win.EditorFontSize, "Max editor font size clamped to 18");
+                            for (int i = 0; i < 15; i++)
+                            {
+                                win.DecreaseFontSize();
+                            }
+                            AssertEqual(11.0, win.EditorFontSize, "Min editor font size clamped to 11");
+
+                            AssertTrue(!win.WordWrapEnabled, "Word wrap starts Off");
+                            win.ToggleWordWrap();
+                            AssertTrue(win.WordWrapEnabled, "Word wrap toggled On");
+                            win.ToggleWordWrap();
+                            AssertTrue(!win.WordWrapEnabled, "Word wrap toggled Off");
+
+                            // 6. Open File Tabs + Reader Mode + Breadcrumb
+                            AssertEqual(1, win.OpenFileTabCount, "Initial sample tab count");
+                            win.OpenFileInEditor(appFile, false);
+                            AssertEqual(2, win.OpenFileTabCount, "Second tab opened for workspace file");
+                            AssertEqual("showcase.era", win.ActiveFileTabTitle, "Active tab title is showcase.era");
+
+                            var edkFirstEntry = firstEdkFileNode.Tag as WorkspaceEntry;
+                            AssertTrue(edkFirstEntry != null && File.Exists(edkFirstEntry.FullPath), "EDK file path valid");
+                            win.OpenFileInEditor(edkFirstEntry.FullPath, true);
+                            AssertEqual(3, win.OpenFileTabCount, "Third tab opened for read-only EDK file");
+                            AssertEqual("READER MODE", win.StatusBadgeText, "Read-only EDK file sets READER MODE badge");
+                            AssertTrue(win.BreadcrumbText.Contains("[RO]"), "Breadcrumb indicates [RO] EDK file");
+
+                            // 7. 4th Dock Tab: EDK Modules
+                            AssertEqual(4, win.DockTabCount, "Inspector dock has 4 tabs");
+                            win.SelectDockTab(3);
+                            AssertEqual(3, win.SelectedDockTabIndex, "Selected 4th dock tab (EDK Modules)");
+                            IList<string> discovered = win.GetDiscoveredEdkModuleNames();
+                            AssertTrue(win.EdkModuleCount >= 5, "At least 5 EDK modules discovered");
+                            AssertTrue(discovered.Contains("era.base"), "EDK dock lists era.base");
+                            AssertTrue(discovered.Contains("era.data"), "EDK dock lists era.data");
+                            AssertTrue(discovered.Contains("era.logging"), "EDK dock lists era.logging");
+                            AssertTrue(discovered.Contains("era.security"), "EDK dock lists era.security");
+                            AssertTrue(discovered.Contains("era.compiler"), "EDK dock lists era.compiler");
+                        }
+                        finally
+                        {
+                            win.Close();
+                        }
+                    }
+                    finally
+                    {
+                        Environment.SetEnvironmentVariable("ERA_EDK_DIR", oldEdkEnv);
+                        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    threadEx = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+
+            if (threadEx != null)
+            {
+                throw new Exception("STA Stitch theme/UI test failed: " + threadEx.Message, threadEx);
+            }
+        }
+
+        private static void Enterprise_SyntaxOverlay_And_MenuActions_OnSta()
+        {
+            Exception threadEx = null;
+            var thread = new Thread(delegate()
+            {
+                try
+                {
+                    // 1. Verify SyntaxHighlighter spans & styled Run generation across all 7 categories
+                    List<HighlightedSpan> spans = SyntaxHighlighter.HighlightToSpans(EditorHelper.DefaultSampleCode);
+                    AssertTrue(spans.Count > 20, "HighlightToSpans returns rich spans");
+
+                    var seenCategories = new HashSet<HighlightCategory>();
+                    for (int i = 0; i < spans.Count; i++)
+                    {
+                        seenCategories.Add(spans[i].Category);
+                    }
+                    AssertTrue(seenCategories.Contains(HighlightCategory.Keyword), "Keyword category detected");
+                    AssertTrue(seenCategories.Contains(HighlightCategory.Type), "Type category detected");
+                    AssertTrue(seenCategories.Contains(HighlightCategory.String), "String category detected");
+                    AssertTrue(seenCategories.Contains(HighlightCategory.Number), "Number category detected");
+                    AssertTrue(seenCategories.Contains(HighlightCategory.Function), "Function category detected");
+                    AssertTrue(seenCategories.Contains(HighlightCategory.Comment), "Comment category detected");
+                    AssertTrue(seenCategories.Contains(HighlightCategory.Operator), "Operator category detected");
+
+                    SyntaxPalette neon = ThemeManager.GetSyntaxPalette(SyntaxThemeKind.EraNeon);
+                    UiPalette darkUi = ThemeManager.GetUiPalette(UiColorMode.Dark);
+                    var previewBlock = new TextBlock();
+                    SyntaxHighlighter.ApplyHighlighting(previewBlock, EditorHelper.DefaultSampleCode, neon, darkUi);
+                    AssertTrue(previewBlock.Inlines.Count > 10, "ApplyHighlighting populates styled Run inlines");
+
+                    var rebuilt = new StringBuilder();
+                    var seenHexColors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (Inline inline in previewBlock.Inlines)
+                    {
+                        var run = inline as Run;
+                        AssertTrue(run != null, "Every inline is a Run");
+                        rebuilt.Append(run.Text);
+                        string hex = ThemeManager.BrushToHex(run.Foreground);
+                        if (!string.IsNullOrEmpty(hex))
+                        {
+                            seenHexColors.Add(hex);
+                        }
+                    }
+                    AssertEqual(EditorHelper.DefaultSampleCode, rebuilt.ToString(), "Highlighted Runs preserve exact source text");
+                    AssertTrue(seenHexColors.Contains(ThemeManager.BrushToHex(neon.Keyword)), "Keyword brush applied");
+                    AssertTrue(seenHexColors.Contains(ThemeManager.BrushToHex(neon.Type)), "Type brush applied");
+                    AssertTrue(seenHexColors.Contains(ThemeManager.BrushToHex(neon.String)), "String brush applied");
+                    AssertTrue(seenHexColors.Contains(ThemeManager.BrushToHex(neon.Number)), "Number brush applied");
+                    AssertTrue(seenHexColors.Contains(ThemeManager.BrushToHex(neon.Function)), "Function brush applied");
+                    AssertTrue(seenHexColors.Contains(ThemeManager.BrushToHex(neon.Comment)), "Comment brush applied");
+                    AssertTrue(seenHexColors.Contains(ThemeManager.BrushToHex(neon.Operator)), "Operator brush applied");
+
+                    // 2. Verify EnterpriseTemplates catalog & recent-file dedupe helper
+                    IList<StarterTemplate> allTemplates = EnterpriseTemplates.GetAll();
+                    AssertTrue(allTemplates.Count >= 5, "At least 5 starter templates available");
+                    StarterTemplate edkTemplate = EnterpriseTemplates.FindById("edk_showcase");
+                    AssertTrue(edkTemplate != null && string.Equals(edkTemplate.SuggestedFileName, "edk_demo.era", StringComparison.Ordinal), "edk_showcase template resolves");
+
+                    var recentDemo = new List<string>();
+                    EnterpriseTemplates.RecordRecentFile(recentDemo, "C:\\a.era", 2);
+                    EnterpriseTemplates.RecordRecentFile(recentDemo, "C:\\b.era", 2);
+                    EnterpriseTemplates.RecordRecentFile(recentDemo, "C:\\a.era", 2);
+                    AssertEqual(2, recentDemo.Count, "Recent list dedupes case-insensitively");
+                    AssertEqual("C:\\a.era", recentDemo[0], "Most recently used entry moves to index 0");
+
+                    // 3. Verify EraIdeWindow enterprise menu, syntax overlay, tabs, templates, save, workspace & clear console
+                    string dir1 = Path.Combine(Path.GetTempPath(), "era_ude_ent1_" + Guid.NewGuid().ToString("N"));
+                    string dir2 = Path.Combine(Path.GetTempPath(), "era_ude_ent2_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(dir1);
+                    Directory.CreateDirectory(dir2);
+                    try
+                    {
+                        File.WriteAllText(Path.Combine(dir2, "workspace_two.era"), "function main {\r\n    print 7;\r\n}\r\n", new UTF8Encoding(false));
+
+                        var win = new EraIdeWindow(dir1);
+                        try
+                        {
+                            AssertTrue(win.MenuCount >= 5, "Enterprise menu bar has at least 5 top-level menus");
+                            AssertTrue(win.IsEditorSyntaxHighlighted, "Editor syntax overlay is active");
+                            AssertTrue(win.ActiveHighlightRunCount > 5, "Active editor has > 5 highlighted runs");
+
+                            // Editor background stays #0E141E in Dark and #FAFBFD in Light despite transparent overlay TextBox
+                            AssertEqual("#0E141E", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Dark backdrop editor hex");
+                            win.SetColorMode(UiColorMode.Light);
+                            AssertEqual("#FAFBFD", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Light backdrop editor hex");
+                            AssertTrue(win.ActiveHighlightRunCount > 5, "Syntax runs remain populated in Light mode");
+                            win.SetColorMode(UiColorMode.Dark);
+                            AssertEqual("#0E141E", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Restored Dark backdrop editor hex");
+
+                            // CreateNewUntitledFile opens separate numbered untitled tabs without overwriting
+                            AssertEqual(1, win.OpenFileTabCount, "Initial sample tab");
+                            win.CreateNewUntitledFile();
+                            AssertEqual(2, win.OpenFileTabCount, "First untitled tab opened");
+                            AssertEqual("<untitled-1.era>", win.ActiveFileTabTitle, "First untitled tab title");
+                            win.CreateNewUntitledFile();
+                            AssertEqual(3, win.OpenFileTabCount, "Second untitled tab opened separately");
+                            AssertEqual("<untitled-2.era>", win.ActiveFileTabTitle, "Second untitled tab title");
+
+                            // LoadTemplateById("edk_showcase") loads edk_demo.era with EditorHelper.EdkSampleCode
+                            bool loaded = win.LoadTemplateById("edk_showcase");
+                            AssertTrue(loaded, "LoadTemplateById(edk_showcase) succeeds");
+                            AssertEqual("edk_demo.era", win.ActiveFileTabTitle, "EDK showcase tab title");
+                            AssertEqual(EditorHelper.EdkSampleCode, win.EditorText, "EDK showcase source loaded");
+                            AssertTrue(win.ActiveHighlightRunCount > 5, "EDK showcase syntax runs populated");
+
+                            // SaveFileToPath writes to disk and updates recent files
+                            string savedPath = Path.Combine(dir1, "saved_edk.era");
+                            bool saved = win.SaveFileToPath(savedPath);
+                            AssertTrue(saved, "SaveFileToPath returns true");
+                            AssertTrue(File.Exists(savedPath), "Saved file exists on disk");
+                            AssertEqual(EditorHelper.EdkSampleCode, File.ReadAllText(savedPath, Encoding.UTF8), "Saved file content matches");
+                            AssertTrue(win.RecentFileCount >= 1, "RecentFileCount incremented after save");
+                            AssertEqual("saved_edk.era", win.ActiveFileTabTitle, "Active tab renamed to saved file name");
+
+                            // SetWorkspaceFolder switches workspace cleanly
+                            win.SetWorkspaceFolder(dir2);
+                            AssertEqual(Path.GetFullPath(dir2), win.WorkspaceRootPath, "WorkspaceRootPath updated");
+
+                            // RunProgram populates console and ClearConsole clears it cleanly
+                            AssertTrue(win.LoadTemplateById("core_arithmetic"), "Core arithmetic template loaded");
+                            win.RunProgram();
+                            AssertTrue(!string.IsNullOrEmpty(win.ConsoleText) && win.ConsoleText.Contains("ERA 42"), "RunProgram writes expected stdout to console");
+                            win.ClearConsole();
+                            AssertEqual(string.Empty, win.ConsoleText, "ClearConsole empties console text");
+                        }
+                        finally
+                        {
+                            win.Close();
+                        }
+                    }
+                    finally
+                    {
+                        if (Directory.Exists(dir1)) Directory.Delete(dir1, true);
+                        if (Directory.Exists(dir2)) Directory.Delete(dir2, true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    threadEx = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+
+            if (threadEx != null)
+            {
+                throw new Exception("STA enterprise syntax/menu test failed: " + threadEx.Message, threadEx);
+            }
         }
 
         private static string FindRepoAsset(string fileName)

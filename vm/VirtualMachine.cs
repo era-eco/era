@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Era.M1.Bytecode;
 using Era.M1.Gc;
@@ -11,6 +13,15 @@ using Era.M1.Loader;
 
 namespace Era.M1.Vm
 {
+    public delegate string CompilerCheckCallback(string fileName, string sourceCode);
+    public delegate int CompilerBuildCallback(string sourcePath, string outPath);
+
+    public static class EdkToolBridge
+    {
+        public static CompilerCheckCallback InProcessCheck;
+        public static CompilerBuildCallback InProcessBuild;
+    }
+
     public class VmRuntimeException : Exception
     {
         public VmRuntimeException(string message)
@@ -2016,9 +2027,381 @@ namespace Era.M1.Vm
                     }
                     break;
 
+                case NativeSyscalls.RegexIsMatch:
+                    {
+                        string text = RequireNonNullString(regs[ins.C], "regex_is_match requires non-null text.").Value;
+                        string pattern = RequireNonNullString(regs[ins.C + 1], "regex_is_match requires non-null pattern.").Value;
+                        bool matched;
+                        try
+                        {
+                            matched = Regex.IsMatch(text, pattern);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            throw new VmRuntimeException("Invalid regex pattern: " + ex.Message, ex);
+                        }
+                        regs[ins.A] = EraValue.FromBool(matched);
+                    }
+                    break;
+
+                case NativeSyscalls.RegexFindAll:
+                    {
+                        string text = RequireNonNullString(regs[ins.C], "regex_find_all requires non-null text.").Value;
+                        string pattern = RequireNonNullString(regs[ins.C + 1], "regex_find_all requires non-null pattern.").Value;
+                        MatchCollection matches;
+                        try
+                        {
+                            matches = Regex.Matches(text, pattern);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            throw new VmRuntimeException("Invalid regex pattern: " + ex.Message, ex);
+                        }
+                        EraListObj list = new EraListObj(ValueKind.ObjectRef, matches.Count);
+                        int listId = _heap.AllocateManaged(list, rootScanner);
+                        regs[ins.A] = EraValue.FromObject(listId);
+                        for (int i = 0; i < matches.Count; i++)
+                        {
+                            int strId = _heap.AllocateString(matches[i].Value, rootScanner);
+                            list.Items.Add(EraValue.FromObject(strId));
+                        }
+                    }
+                    break;
+
+                case NativeSyscalls.RegexReplace:
+                    {
+                        string text = RequireNonNullString(regs[ins.C], "regex_replace requires non-null text.").Value;
+                        string pattern = RequireNonNullString(regs[ins.C + 1], "regex_replace requires non-null pattern.").Value;
+                        string replacement = RequireNonNullString(regs[ins.C + 2], "regex_replace requires non-null replacement.").Value;
+                        string replaced;
+                        try
+                        {
+                            replaced = Regex.Replace(text, pattern, replacement);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            throw new VmRuntimeException("Invalid regex pattern: " + ex.Message, ex);
+                        }
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(replaced, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.RegexSplit:
+                    {
+                        string text = RequireNonNullString(regs[ins.C], "regex_split requires non-null text.").Value;
+                        string pattern = RequireNonNullString(regs[ins.C + 1], "regex_split requires non-null pattern.").Value;
+                        string[] parts;
+                        try
+                        {
+                            parts = Regex.Split(text, pattern);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            throw new VmRuntimeException("Invalid regex pattern: " + ex.Message, ex);
+                        }
+                        EraListObj list = new EraListObj(ValueKind.ObjectRef, parts.Length);
+                        int listId = _heap.AllocateManaged(list, rootScanner);
+                        regs[ins.A] = EraValue.FromObject(listId);
+                        for (int i = 0; i < parts.Length; i++)
+                        {
+                            int strId = _heap.AllocateString(parts[i] ?? string.Empty, rootScanner);
+                            list.Items.Add(EraValue.FromObject(strId));
+                        }
+                    }
+                    break;
+
+                case NativeSyscalls.SecSha256:
+                    {
+                        string text = RequireNonNullString(regs[ins.C], "sec_sha256 requires non-null input.").Value;
+                        byte[] data = Encoding.UTF8.GetBytes(text);
+                        string hex;
+                        using (SHA256 sha = SHA256.Create())
+                        {
+                            hex = BytesToLowerHex(sha.ComputeHash(data));
+                        }
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(hex, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SecSha512:
+                    {
+                        string text = RequireNonNullString(regs[ins.C], "sec_sha512 requires non-null input.").Value;
+                        byte[] data = Encoding.UTF8.GetBytes(text);
+                        string hex;
+                        using (SHA512 sha = SHA512.Create())
+                        {
+                            hex = BytesToLowerHex(sha.ComputeHash(data));
+                        }
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(hex, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SecHmacSha256:
+                    {
+                        string key = RequireNonNullString(regs[ins.C], "sec_hmac_sha256 requires non-null key.").Value;
+                        string msg = RequireNonNullString(regs[ins.C + 1], "sec_hmac_sha256 requires non-null message.").Value;
+                        byte[] keyBytes = Encoding.UTF8.GetBytes(key);
+                        byte[] msgBytes = Encoding.UTF8.GetBytes(msg);
+                        string hex;
+                        using (HMACSHA256 hmac = new HMACSHA256(keyBytes))
+                        {
+                            hex = BytesToLowerHex(hmac.ComputeHash(msgBytes));
+                        }
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(hex, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SecBase64Encode:
+                    {
+                        string text = RequireNonNullString(regs[ins.C], "sec_base64_encode requires non-null input.").Value;
+                        string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(encoded, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SecBase64Decode:
+                    {
+                        string b64 = RequireNonNullString(regs[ins.C], "sec_base64_decode requires non-null input.").Value;
+                        string decoded;
+                        try
+                        {
+                            decoded = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+                        }
+                        catch (FormatException ex)
+                        {
+                            throw new VmRuntimeException("Invalid Base64 string: " + ex.Message, ex);
+                        }
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(decoded, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SecUuidV4:
+                    {
+                        string id = Guid.NewGuid().ToString("D");
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(id, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SecRandomHex:
+                    {
+                        int count = regs[ins.C].Int32Value;
+                        if (count < 0 || count > 4096)
+                        {
+                            throw new VmRuntimeException("sec_random_hex byte count must be between 0 and 4096.");
+                        }
+                        byte[] buf = new byte[count];
+                        if (count > 0)
+                        {
+                            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
+                            {
+                                rng.GetBytes(buf);
+                            }
+                        }
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(BytesToLowerHex(buf), rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.CompilerCheckSource:
+                    {
+                        string fileName = RequireNonNullString(regs[ins.C], "compiler_check_source requires non-null fileName.").Value;
+                        string sourceCode = RequireNonNullString(regs[ins.C + 1], "compiler_check_source requires non-null source.").Value;
+                        string diag = InvokeCompilerCheckSource(fileName, sourceCode);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(diag ?? string.Empty, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.CompilerBuildFile:
+                    {
+                        string srcPath = RequireNonNullString(regs[ins.C], "compiler_build_file requires non-null source path.").Value;
+                        string outPath = RequireNonNullString(regs[ins.C + 1], "compiler_build_file requires non-null output path.").Value;
+                        int code = InvokeCompilerBuildFile(srcPath, outPath);
+                        regs[ins.A] = EraValue.FromInt32(code);
+                    }
+                    break;
+
+                case NativeSyscalls.CompilerRunFile:
+                    {
+                        string srcPath = RequireNonNullString(regs[ins.C], "compiler_run_file requires non-null path.").Value;
+                        int code = InvokeCompilerRunFile(srcPath);
+                        regs[ins.A] = EraValue.FromInt32(code);
+                    }
+                    break;
+
                 default:
                     throw new VmRuntimeException("Unsupported native syscall ID.");
             }
+        }
+
+        private static string BytesToLowerHex(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0)
+            {
+                return string.Empty;
+            }
+            var sb = new StringBuilder(bytes.Length * 2);
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                sb.Append(bytes[i].ToString("x2", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        private static string InvokeCompilerCheckSource(string fileName, string sourceCode)
+        {
+            CompilerCheckCallback cb = EdkToolBridge.InProcessCheck;
+            if (cb != null)
+            {
+                return cb(fileName, sourceCode) ?? string.Empty;
+            }
+            string tempDir = Path.Combine(Path.GetTempPath(), "era_tool_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string safeName = Path.GetFileName(string.IsNullOrEmpty(fileName) ? "Check.era" : fileName);
+                if (!safeName.EndsWith(".era", StringComparison.OrdinalIgnoreCase))
+                {
+                    safeName = safeName + ".era";
+                }
+                string srcPath = Path.Combine(tempDir, safeName);
+                string erabPath = Path.ChangeExtension(srcPath, ".erab");
+                File.WriteAllText(srcPath, sourceCode ?? string.Empty, new UTF8Encoding(false));
+                string stderr;
+                int code = RunSiblingTool("erac", new string[] { srcPath, "-o", erabPath }, out stderr);
+                if (code == 0)
+                {
+                    return string.Empty;
+                }
+                return string.IsNullOrEmpty(stderr) ? ("Compilation failed with exit code " + code.ToString(CultureInfo.InvariantCulture)) : stderr.Trim();
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static int InvokeCompilerBuildFile(string srcPath, string outPath)
+        {
+            CompilerBuildCallback cb = EdkToolBridge.InProcessBuild;
+            if (cb != null)
+            {
+                return cb(srcPath, outPath);
+            }
+            string stderr;
+            return RunSiblingTool("erac", new string[] { srcPath, "-o", outPath }, out stderr);
+        }
+
+        private static int InvokeCompilerRunFile(string srcPath)
+        {
+            string stderr;
+            return RunSiblingTool("era", new string[] { "run", srcPath }, out stderr);
+        }
+
+        private static int RunSiblingTool(string toolName, string[] args, out string combinedError)
+        {
+            combinedError = string.Empty;
+            string asmDir = string.Empty;
+            try
+            {
+                string loc = typeof(VirtualMachine).Assembly.Location;
+                if (!string.IsNullOrEmpty(loc))
+                {
+                    asmDir = Path.GetDirectoryName(loc) ?? string.Empty;
+                }
+            }
+            catch { }
+
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory ?? string.Empty;
+            string exeName = toolName + ".exe";
+            string cmdName = toolName + ".cmd";
+            string dllName = string.Equals(toolName, "erac", StringComparison.OrdinalIgnoreCase) ? "Era.Compiler.dll" : "Era.Vm.dll";
+
+            string[] dirs = new string[] { asmDir, baseDir, Directory.GetParent(baseDir) != null ? Directory.GetParent(baseDir).FullName : string.Empty };
+            string targetFile = null;
+            string prefixArgs = string.Empty;
+            bool viaComSpec = false;
+
+            for (int d = 0; d < dirs.Length && targetFile == null; d++)
+            {
+                if (string.IsNullOrEmpty(dirs[d]) || !Directory.Exists(dirs[d])) continue;
+                string dllCandidate = Path.Combine(dirs[d], dllName);
+                string exeCandidate = Path.Combine(dirs[d], exeName);
+                string unixCandidate = Path.Combine(dirs[d], toolName);
+                string cmdCandidate = Path.Combine(dirs[d], cmdName);
+                if (File.Exists(dllCandidate))
+                {
+                    targetFile = "dotnet";
+                    prefixArgs = QuoteArg(dllCandidate);
+                }
+                else if (File.Exists(exeCandidate))
+                {
+                    targetFile = exeCandidate;
+                }
+                else if (File.Exists(unixCandidate) && Path.DirectorySeparatorChar == '/')
+                {
+                    targetFile = unixCandidate;
+                }
+                else if (File.Exists(cmdCandidate))
+                {
+                    targetFile = cmdCandidate;
+                    viaComSpec = true;
+                }
+            }
+
+            if (targetFile == null)
+            {
+                combinedError = "Unable to locate " + toolName + " toolchain binary.";
+                return 2;
+            }
+
+            var argSb = new StringBuilder();
+            if (!string.IsNullOrEmpty(prefixArgs))
+            {
+                argSb.Append(prefixArgs);
+            }
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (argSb.Length > 0) argSb.Append(' ');
+                argSb.Append(QuoteArg(args[i]));
+            }
+
+            var psi = new ProcessStartInfo();
+            if (viaComSpec)
+            {
+                psi.FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
+                psi.Arguments = "/c " + QuoteArg(targetFile) + " " + argSb.ToString();
+            }
+            else
+            {
+                psi.FileName = targetFile;
+                psi.Arguments = argSb.ToString();
+            }
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+
+            try
+            {
+                using (Process p = Process.Start(psi))
+                {
+                    string stdout = p.StandardOutput.ReadToEnd();
+                    string stderr = p.StandardError.ReadToEnd();
+                    p.WaitForExit();
+                    combinedError = string.IsNullOrEmpty(stderr) ? stdout : stderr;
+                    return p.ExitCode;
+                }
+            }
+            catch (Exception ex)
+            {
+                combinedError = ex.Message;
+                return 2;
+            }
+        }
+
+        private static string QuoteArg(string val)
+        {
+            if (string.IsNullOrEmpty(val)) return "\"\"";
+            return "\"" + val.Replace("\"", "\\\"") + "\"";
         }
 
         private delegate T IoOp<T>();

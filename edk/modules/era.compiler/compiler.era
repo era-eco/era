@@ -1,0 +1,78 @@
+// EDK Module: era.compiler
+// Programmatic source file abstractions and compiler diagnostics API.
+
+type EraFileKind {
+    static String SOURCE = "SOURCE";
+    static String BYTECODE = "BYTECODE";
+    static String OTHER = "OTHER";
+}
+
+type SimpleEraFileObject {
+    String uri;
+    String kind;
+    String sourceCode;
+
+    SimpleEraFileObject using String fileUri and String fileKind and String content {
+        set uri = fileUri;
+        set kind = fileKind;
+        if content == null {
+            set sourceCode = "";
+        } else {
+            set sourceCode = content;
+        }
+    }
+
+    static function fromSource using String name and String content returns SimpleEraFileObject {
+        return new SimpleEraFileObject(name, "SOURCE", content);
+    }
+
+    static function fromFile using String path returns SimpleEraFileObject {
+        String content = _file_read_text(path);
+        return new SimpleEraFileObject(path, "SOURCE", content);
+    }
+
+    function getName returns String {
+        return uri;
+    }
+
+    function toUri returns String {
+        return uri;
+    }
+
+    function getKind returns String {
+        return kind;
+    }
+
+    function getCharContent returns String {
+        return sourceCode;
+    }
+
+    function lineCount returns int {
+        if sourceCode.length == 0 {
+            return 0;
+        }
+        List of String lines = sourceCode.split("\n");
+        return lines.length;
+    }
+
+    function saveToFile using String path returns void {
+        _file_write_text(path, sourceCode);
+    }
+}
+
+type EraCompilerTool {
+    static function checkSource using SimpleEraFileObject fileObj returns String {
+        if fileObj == null {
+            return "File object is null";
+        }
+        return _compiler_check_source(fileObj.uri, fileObj.sourceCode);
+    }
+
+    static function compileFile using String sourcePath and String outErabPath returns int {
+        return _compiler_build_file(sourcePath, outErabPath);
+    }
+
+    static function runFile using String sourcePath returns int {
+        return _compiler_run_file(sourcePath);
+    }
+}

@@ -555,5 +555,61 @@ namespace Era.M1.Tests
 
             Assert.Equal(expected, CompileRoundTripAndExecute(src), "String built-in methods");
         }
+
+        [Test]
+        public void MethodCalls_SingleArgBareUsingAndParens_AllWorkTogether()
+        {
+            string src =
+                "type Box {\n" +
+                "    List of String items;\n" +
+                "    Box {\n" +
+                "        set items = new List of String;\n" +
+                "    }\n" +
+                "    function put using String val {\n" +
+                "        items.add val;\n" +
+                "    }\n" +
+                "    function getAt using int idx returns String {\n" +
+                "        return items.get idx;\n" +
+                "    }\n" +
+                "}\n" +
+                "\n" +
+                "function main {\n" +
+                "    List of String tags = new List of String;\n" +
+                "    tags.add using \"ERA\";\n" +
+                "    tags.add \"Language\";\n" +
+                "    tags.add \"Programming\".\n" +
+                "    tags.add \"ERAB\"\n" +
+                "    tags.add(\"ERAC\")\n" +
+                "\n" +
+                "    int firstIdx = 0;\n" +
+                "    int lastIdx = 4;\n" +
+                "    print tags.size;\n" +
+                "    print tags.get 0, tags.get 1, tags.get 2, tags.get 3, tags.get lastIdx;\n" +
+                "    print tags.get firstIdx == \"ERA\";\n" +
+                "\n" +
+                "    List of int nums = new List of int;\n" +
+                "    nums.add 10;\n" +
+                "    nums.add 20;\n" +
+                "    print nums.get 1 + 5;\n" +
+                "\n" +
+                "    Box b = new Box;\n" +
+                "    b.put \"Custom\";\n" +
+                "    print b.getAt 0;\n" +
+                "\n" +
+                "    // Newline-separated member access remains property read, not a cross-line call\n" +
+                "    int n = tags.size\n" +
+                "    print n;\n" +
+                "}\n";
+
+            string expected =
+                "5\n" +
+                "ERA Language Programming ERAB ERAC\n" +
+                "true\n" +
+                "25\n" +
+                "Custom\n" +
+                "5\n";
+
+            Assert.Equal(expected, CompileRoundTripAndExecute(src), "Single-argument method calls without using or parens");
+        }
     }
 }

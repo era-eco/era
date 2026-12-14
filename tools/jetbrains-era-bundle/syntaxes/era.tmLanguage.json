@@ -1,0 +1,61 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "ERA",
+  "scopeName": "source.era",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.era", "match": "//.*$" },
+        { "name": "comment.block.era", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.era",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "name": "constant.character.escape.era", "match": "\\\\." }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.era",
+          "match": "\\b(function|using|and|returns|return|print|end|if|else|loop|break|continue|use|type|set|new|of|static|const|true|false|null)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.era",
+          "match": "\\b(int|long|float|double|bool|void|String|Integer|Long|Float|Double|Boolean|List|Map|Set|Collections)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.era",
+          "match": "\\b[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?[lLfFdD]?\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.era",
+          "match": "(\\+\\+|--|->|=>|&&|\\|\\||==|!=|<=|>=|\\+|-|\\*|/|%|=|<|>|!|\\?|:)"
+        }
+      ]
+    }
+  }
+}

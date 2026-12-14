@@ -4,6 +4,44 @@ All notable changes to ERA are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and ERA `0.x` preview releases follow semantic versioning with breaking language changes explicitly called out between `0.x` milestones.
 
+## [0.3.0] - 2026-12-14
+
+Core ERA Development Kit (`EDK 0.3.0`), natural-English generics, bare single-argument method calls, Enterprise WPF Desktop UDE & LSP integration, JDK-style EDK install docs & packaging, and public static landing site (`121/121` M1 tests, `11/11` UDE tests).
+
+### Added / Changed
+- **Language & Compiler (`erac 0.3.0` & EVM `era 0.3.0`):**
+  - Preserved natural-English generics (`List of String`, `Map of Integer and String`, optional `<>`), `type` constructors, dotted `use` imports, and lambdas/closures.
+  - Added bare single-argument method call syntax (`obj.add "Language"`, `obj.get 0`, `obj.add var`) alongside `using` and parenthesized `(...)` call forms, supporting `;`, `.`, and newline statement terminators without binary/cross-line ambiguity.
+  - Added `era sdk` CLI inspection command and EVM EDK syscalls `64..77` (`bytecode/NativeSyscalls.cs`, `vm/VirtualMachine.cs`).
+- **Core EDK (`edk/` — 5 Modules, 12 Files):**
+  - Added `edk/edk-release.json` and pure-ERA EDK modules under `edk/modules/`: `era.base` (`collections`, `io`, `math`, `regex`, `stream`, `system`, `time`), `era.compiler` (`SimpleEraFileObject`), `era.data` (`csv`, `json`), `era.logging` (`Logger`), and `era.security` (`Hash`, `Base64`).
+  - Added `examples/edk_showcase.era` and `tests/m1/EdkV03Tests.cs`.
+- **Enterprise Desktop UDE, LSP & Editor Bundles (`ude/`, `tools/`):**
+  - Upgraded `ude/desktop/MainWindow.cs` with an Enterprise Menu Bar (`File`, `Edit`, `Samples & EDK`, `Build & Run`, `View`), themed split-dropdown buttons (`New ▾`, `Sample ▾`, `Open ▾`, `Save ▾`), numbered untitled tabs, `Open Workspace Folder...`, `Save As...`, recent files, and a `Clear Console` bottom-dock strip.
+  - Added `ude/desktop/EnterpriseTemplates.cs` (5 curated starter templates), live lexer-driven syntax highlighting (`ude/desktop/SyntaxHighlighter.cs`) with active-line band, and Dark/Light Stitch palettes & custom WPF control templates (`ude/desktop/ThemeManager.cs`, `ude/desktop/ProjectTreeHelper.cs`).
+  - Extended `ude/core/EraWorkspaceService.cs` and `ude/lsp/LspServer.cs` for EDK discovery (`ERA_EDK_DIR`) and read-only EDK navigation, bumped `ude/vscode/package.json` to `0.3.0`, and added `tools/jetbrains-era-bundle/`.
+- **Packaging, Install Docs & Public Website (`docs/`, `scripts/`, `website/`):**
+  - Added JDK-style setup guide `docs/INSTALL_EDK.md`, updated `README.md`, `scripts/package.ps1` (including `bin\` forwarding launchers and `bin\internal\` PowerShell isolation), `scripts/package.sh`, `Dockerfile`, and `.github/workflows/ci.yml` + `.github/workflows/release.yml` for `v0.3.0`.
+  - Upgraded `website/index.html`, `website/styles.css`, and `website/ude-stitch.html` into a self-contained static landing & EDK download portal using official brand assets (`website/assets/*`).
+- **Verified Test Gate:**
+  - `tests/m1/run_tests.ps1`: **121 passed, 0 failed, 121 total**.
+  - `ude/tests/run_ude_tests.ps1`: **11 passed, 0 failed, 11 total** (strict C# 5 `/warn:4 /warnaserror+`).
+
+## [0.2.0] - 2026-12-14
+
+Beginner-friendly syntax, typed `.erab v1.3` VM & stdlib parity, offline documentation, and public multi-OS release packaging.
+
+### Added / Changed
+- **Beginner-Friendly Language & Generics (`erac` & EVM `.erab v1.3`):**
+  - Added explicit primitive & capitalized non-primitive types (`int`, `long` `L`, `float` `f`, `double`, `bool`, `void`, `String`, `Integer`, `Long`, `Float`, `Double`, `Boolean`, `List`, `Map`, `Set`, `Collections`).
+  - Added natural-English generics (`List of String`, `Map of Integer and String`, optional `<>`), zero-arg `new List`, `Collections` polymorphic references, `function main` inside any `type`, forward `type` pre-scan, constructor parameter inference, reserved `class` keyword, dotted `use` imports, and named callbacks (`filter(isEven)`).
+- **Built-In Standard Library (`stdlib/`):** Rebuilt `System`, `Convert`, `Math`, `Io` (`StringBuilder`, `Scanner`, `File`), `Collections`, `Stream`, and `Time`/`DateTime` from scratch in pure `.era` backed by EVM syscalls `32..63`.
+- **Documentation & Examples:** Added `docs/BEGINNERS_GUIDE.md`, `docs/STDLIB_REFERENCE.md`, `docs/ARCHITECTURE_INCH_BY_INCH.md`, and `examples/program.era`.
+- **Developer Release Packaging & CI/Release Automation:**
+  - Bumped toolchain and VS Code extension (`ude/vscode/package.json`) to `0.2.0`.
+  - Updated `scripts/package.ps1` and `scripts/package.sh` to bundle `docs/`, `README.md`, `LICENSE`, `CHANGELOG.md`, `ude/` (Windows `ude.cmd` + `bin/ude.ps1` + `bin/era-lsp.ps1` + `ude/vscode/` + icons).
+  - Added `.github/workflows/release.yml` for self-contained `linux-x64`, `osx-arm64`, and `win-x64` release bundles with `checksums-sha256.txt` on `v*` tags, and added `examples/program.era` to `.github/workflows/ci.yml` and `Dockerfile`.
+
 ## [0.1.0] - 2026-12-13
 
 First public-preview release of the **ERA Virtual Machine (EVM)** toolchain, compiler, standard library, local UDE, and cross-platform `.NET 10` SDK / Windows C# 5 builds.

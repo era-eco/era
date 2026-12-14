@@ -3527,6 +3527,47 @@ namespace Era.M1.Compiler.Sema
                     paramTypes = new EraType[] { EraType.String };
                     returnType = EraType.Int32;
                     return;
+                case NativeSyscalls.RegexIsMatch:
+                    paramTypes = new EraType[] { EraType.String, EraType.String };
+                    returnType = EraType.Boolean;
+                    return;
+                case NativeSyscalls.RegexFindAll:
+                case NativeSyscalls.RegexSplit:
+                    paramTypes = new EraType[] { EraType.String, EraType.String };
+                    returnType = EraType.ListOf(EraType.String);
+                    return;
+                case NativeSyscalls.RegexReplace:
+                    paramTypes = new EraType[] { EraType.String, EraType.String, EraType.String };
+                    returnType = EraType.String;
+                    return;
+                case NativeSyscalls.SecSha256:
+                case NativeSyscalls.SecSha512:
+                case NativeSyscalls.SecBase64Encode:
+                case NativeSyscalls.SecBase64Decode:
+                    paramTypes = new EraType[] { EraType.String };
+                    returnType = EraType.String;
+                    return;
+                case NativeSyscalls.SecHmacSha256:
+                case NativeSyscalls.CompilerCheckSource:
+                    paramTypes = new EraType[] { EraType.String, EraType.String };
+                    returnType = EraType.String;
+                    return;
+                case NativeSyscalls.SecUuidV4:
+                    paramTypes = new EraType[0];
+                    returnType = EraType.String;
+                    return;
+                case NativeSyscalls.SecRandomHex:
+                    paramTypes = new EraType[] { EraType.Int32 };
+                    returnType = EraType.String;
+                    return;
+                case NativeSyscalls.CompilerBuildFile:
+                    paramTypes = new EraType[] { EraType.String, EraType.String };
+                    returnType = EraType.Int32;
+                    return;
+                case NativeSyscalls.CompilerRunFile:
+                    paramTypes = new EraType[] { EraType.String };
+                    returnType = EraType.Int32;
+                    return;
                 case SysMathCbrt:
                 case SysMathAsin:
                 case SysMathAcos:

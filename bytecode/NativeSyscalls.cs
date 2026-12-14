@@ -92,6 +92,22 @@ namespace Era.M1.Bytecode
         public const ushort StrHashCode = 62;
         public const ushort StrToHex = 63;
 
+        // v0.3.0 EDK core syscalls (64..77)
+        public const ushort RegexIsMatch = 64;
+        public const ushort RegexFindAll = 65;
+        public const ushort RegexReplace = 66;
+        public const ushort RegexSplit = 67;
+        public const ushort SecSha256 = 68;
+        public const ushort SecSha512 = 69;
+        public const ushort SecHmacSha256 = 70;
+        public const ushort SecBase64Encode = 71;
+        public const ushort SecBase64Decode = 72;
+        public const ushort SecUuidV4 = 73;
+        public const ushort SecRandomHex = 74;
+        public const ushort CompilerCheckSource = 75;
+        public const ushort CompilerBuildFile = 76;
+        public const ushort CompilerRunFile = 77;
+
         private static readonly NativeSyscallDesc[] Table = BuildTable();
         private static readonly Dictionary<string, NativeSyscallDesc> ByName = BuildByName(Table);
 
@@ -164,7 +180,23 @@ namespace Era.M1.Bytecode
                 new NativeSyscallDesc(SysNowMillisI64, "_sys_now_millis_i64", ReturnKind.Int64),
                 new NativeSyscallDesc(SysNowNanosI64, "_sys_now_nanos_i64", ReturnKind.Int64),
                 new NativeSyscallDesc(StrHashCode, "_str_hash_code", ReturnKind.Int32, ErabValueKind.ObjectRef),
-                new NativeSyscallDesc(StrToHex, "_str_to_hex", ReturnKind.ObjectRef, ErabValueKind.Int64)
+                new NativeSyscallDesc(StrToHex, "_str_to_hex", ReturnKind.ObjectRef, ErabValueKind.Int64),
+
+                // v0.3.0 EDK core syscalls (64..77)
+                new NativeSyscallDesc(RegexIsMatch, "_regex_is_match", ReturnKind.Bool, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(RegexFindAll, "_regex_find_all", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(RegexReplace, "_regex_replace", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(RegexSplit, "_regex_split", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SecSha256, "_sec_sha256", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SecSha512, "_sec_sha512", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SecHmacSha256, "_sec_hmac_sha256", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SecBase64Encode, "_sec_base64_encode", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SecBase64Decode, "_sec_base64_decode", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SecUuidV4, "_sec_uuid_v4", ReturnKind.ObjectRef),
+                new NativeSyscallDesc(SecRandomHex, "_sec_random_hex", ReturnKind.ObjectRef, ErabValueKind.Int32),
+                new NativeSyscallDesc(CompilerCheckSource, "_compiler_check_source", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(CompilerBuildFile, "_compiler_build_file", ReturnKind.Int32, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(CompilerRunFile, "_compiler_run_file", ReturnKind.Int32, ErabValueKind.ObjectRef)
             };
         }
 

@@ -58,6 +58,7 @@ jobs:
 
           dotnet "$VM_DLL" build examples/hello_era.era -o "$TMP_SMOKE/hello_era.erab"
           dotnet "$VM_DLL" "$TMP_SMOKE/hello_era.erab"
+          dotnet "$VM_DLL" run examples/program.era
           dotnet "$VM_DLL" run examples/hello_era.era
           dotnet "$VM_DLL" run examples/stdlib_showcase.era
 
@@ -70,6 +71,7 @@ jobs:
               "$STAGE_DIR/erac" --help
               "$STAGE_DIR/era" --version
               "$STAGE_DIR/era" --help
+              "$STAGE_DIR/era" run "$STAGE_DIR/examples/program.era"
               "$STAGE_DIR/era" run "$STAGE_DIR/examples/hello_era.era"
               "$STAGE_DIR/era" run "$STAGE_DIR/examples/stdlib_showcase.era"
             )

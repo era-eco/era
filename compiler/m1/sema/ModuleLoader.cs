@@ -76,8 +76,8 @@ namespace Era.M1.Compiler.Sema
             string baseDir = TryGetDirectoryName(effectivePath);
             if (ShouldAutoImportCollections(entryTokens, entryImports))
             {
-                string colPath = ResolveImportPath("Collections", false, baseDir, ctx.ExtraRoots);
-                if (colPath != null)
+                List<string> colPaths = ResolveImportPaths("Collections", false, baseDir, ctx.ExtraRoots);
+                if (colPaths.Count > 0)
                 {
                     SourceSpan autoSpan = entryTokens.Count > 0 ? entryTokens[0].Span : new SourceSpan(effectivePath, 1, 1);
                     entryImports.Add(new ImportRequest("Collections", false, autoSpan));
@@ -178,14 +178,22 @@ namespace Era.M1.Compiler.Sema
 
         private static void LoadImportRecursive(ImportRequest req, string importingDir, LoadContext ctx)
         {
-            string resolvedPath = ResolveImportPath(req.ModuleSpec, req.IsPathLiteral, importingDir, ctx.ExtraRoots);
-            if (resolvedPath == null)
+            List<string> resolvedPaths = ResolveImportPaths(req.ModuleSpec, req.IsPathLiteral, importingDir, ctx.ExtraRoots);
+            if (resolvedPaths.Count == 0)
             {
                 throw new SemanticException(
                     string.Format("Cannot find imported module '{0}'", req.ModuleSpec),
                     req.Span);
             }
 
+            for (int r = 0; r < resolvedPaths.Count; r++)
+            {
+                LoadSingleResolvedFile(resolvedPaths[r], req, ctx);
+            }
+        }
+
+        private static void LoadSingleResolvedFile(string resolvedPath, ImportRequest req, LoadContext ctx)
+        {
             string canonical = Path.GetFullPath(resolvedPath);
             if (ctx.VisitingPaths.Contains(canonical))
             {
@@ -294,6 +302,14 @@ namespace Era.M1.Compiler.Sema
                                 spec = spec + "." + tokens[j + 2].Lexeme;
                                 j += 2;
                             }
+                            if (j + 2 < tokens.Count &&
+                                tokens[j + 1].Kind == TokenKind.Dot &&
+                                tokens[j + 2].Kind == TokenKind.Star &&
+                                tokens[j + 2].Span.Line == tokens[j + 1].Span.Line)
+                            {
+                                spec = spec + ".*";
+                                j += 2;
+                            }
                             requests.Add(new ImportRequest(spec, false, tok.Span));
                         }
                     }
@@ -302,71 +318,122 @@ namespace Era.M1.Compiler.Sema
             return requests;
         }
 
-        private static string ResolveImportPath(string spec, bool isPathLiteral, string importingDir, List<string> extraRoots)
+        public static string ResolveEdkModulesDirectory(string startPath, params string[] extraSearchRoots)
         {
-            if (string.IsNullOrEmpty(spec)) return null;
-
-            if (isPathLiteral)
+            if (extraSearchRoots != null)
             {
-                if (Path.IsPathRooted(spec))
+                for (int i = 0; i < extraSearchRoots.Length; i++)
                 {
-                    return ProbeFileCandidates(spec);
+                    string mod = FindEdkModulesInOrBelow(extraSearchRoots[i]);
+                    if (mod != null) return mod;
                 }
-                if (!string.IsNullOrEmpty(importingDir))
-                {
-                    string rel = Path.Combine(importingDir, spec);
-                    string found = ProbeFileCandidates(rel);
-                    if (found != null) return found;
-                }
-                return ProbeFileCandidates(spec);
             }
 
-            // 1. Check relative to importing file's directory
-            if (!string.IsNullOrEmpty(importingDir))
+            string envEdk = Environment.GetEnvironmentVariable("ERA_EDK_DIR");
+            if (!string.IsNullOrEmpty(envEdk))
             {
-                string foundLocal = ProbeModuleNameInDir(importingDir, spec);
-                if (foundLocal != null) return foundLocal;
+                string envMod = FindEdkModulesInOrBelow(envEdk);
+                if (envMod != null) return envMod;
             }
 
-            // 2. Check explicit extra search roots
-            for (int i = 0; i < extraRoots.Count; i++)
+            string asmDir = GetAssemblyDir();
+            string baseDir = NormalizeDirectoryPath(AppDomain.CurrentDomain.BaseDirectory);
+            string[] starts = new string[]
             {
-                string foundExtra = ProbeModuleNameInDir(extraRoots[i], spec);
-                if (foundExtra != null) return foundExtra;
-            }
+                TryGetDirectoryName(startPath),
+                startPath,
+                asmDir,
+                Environment.GetEnvironmentVariable("ERA_HOME"),
+                baseDir,
+                Environment.CurrentDirectory
+            };
 
-            // 3. Check explicit stdlib/home env overrides
-            string envStdlib = Environment.GetEnvironmentVariable("ERA_STDLIB_DIR");
-            if (!string.IsNullOrEmpty(envStdlib))
+            for (int s = 0; s < starts.Length; s++)
             {
-                string foundEnvStd = ProbeModuleNameInDir(envStdlib, spec);
-                if (foundEnvStd != null) return foundEnvStd;
+                string found = FindEdkModulesRoot(starts[s]);
+                if (found != null) return found;
             }
+            return null;
+        }
 
-            // 4. Probe packaged stdlib locations adjacent to assemblyDir and baseDir (and their parents)
-            //    before walking up further, so packaged bundles work outside git without env vars.
-            string asmDir = null;
+        private static string GetAssemblyDir()
+        {
             try
             {
                 string loc = typeof(ModuleLoader).Assembly.Location;
                 if (!string.IsNullOrEmpty(loc))
                 {
-                    asmDir = NormalizeDirectoryPath(Path.GetDirectoryName(loc));
+                    return NormalizeDirectoryPath(Path.GetDirectoryName(loc));
                 }
             }
             catch
             {
             }
+            return null;
+        }
 
+        private static List<string> ResolveImportPaths(string spec, bool isPathLiteral, string importingDir, List<string> extraRoots)
+        {
+            var results = new List<string>();
+            if (string.IsNullOrEmpty(spec)) return results;
+
+            if (isPathLiteral)
+            {
+                string foundLiteral = null;
+                if (Path.IsPathRooted(spec))
+                {
+                    foundLiteral = ProbeFileCandidates(spec);
+                }
+                else if (!string.IsNullOrEmpty(importingDir))
+                {
+                    foundLiteral = ProbeFileCandidates(Path.Combine(importingDir, spec));
+                }
+                if (foundLiteral == null && !Path.IsPathRooted(spec))
+                {
+                    foundLiteral = ProbeFileCandidates(spec);
+                }
+                if (foundLiteral != null) results.Add(foundLiteral);
+                return results;
+            }
+
+            // 1. Check relative to importing file's directory
+            if (!string.IsNullOrEmpty(importingDir))
+            {
+                if (ProbeModuleNameOrBundleInDir(importingDir, spec, results)) return results;
+            }
+
+            // 2. Check explicit extra search roots
+            for (int i = 0; i < extraRoots.Count; i++)
+            {
+                string edkExtra = FindEdkModulesInOrBelow(extraRoots[i]);
+                if (edkExtra != null && ProbeEdkModules(edkExtra, spec, results)) return results;
+                if (ProbeModuleNameOrBundleInDir(extraRoots[i], spec, results)) return results;
+            }
+
+            // 3. Check explicit ERA_EDK_DIR and ERA_STDLIB_DIR overrides
+            string envEdk = Environment.GetEnvironmentVariable("ERA_EDK_DIR");
+            if (!string.IsNullOrEmpty(envEdk))
+            {
+                string envEdkMod = FindEdkModulesInOrBelow(envEdk);
+                if (envEdkMod != null && ProbeEdkModules(envEdkMod, spec, results)) return results;
+            }
+
+            string envStdlib = Environment.GetEnvironmentVariable("ERA_STDLIB_DIR");
+            if (!string.IsNullOrEmpty(envStdlib))
+            {
+                if (ProbeModuleNameOrBundleInDir(envStdlib, spec, results)) return results;
+            }
+
+            // 4. Probe packaged EDK & stdlib adjacent to assemblyDir and baseDir (and their parents)
+            string asmDir = GetAssemblyDir();
             string baseDir = NormalizeDirectoryPath(AppDomain.CurrentDomain.BaseDirectory);
 
-            string foundPackaged = ProbePackagedStdlib(asmDir, spec);
-            if (foundPackaged != null) return foundPackaged;
+            if (ProbePackagedEdk(asmDir, spec, results)) return results;
+            if (ProbePackagedEdk(baseDir, spec, results)) return results;
+            if (ProbePackagedStdlib(asmDir, spec, results)) return results;
+            if (ProbePackagedStdlib(baseDir, spec, results)) return results;
 
-            foundPackaged = ProbePackagedStdlib(baseDir, spec);
-            if (foundPackaged != null) return foundPackaged;
-
-            // 5. Walk up from importing directory, assembly location, ERA_HOME, AppDomain BaseDirectory, and CurrentDirectory for stdlib/
+            // 5. Walk up for edk/modules first, then stdlib/
             string[] searchStarts = new string[]
             {
                 importingDir,
@@ -378,41 +445,58 @@ namespace Era.M1.Compiler.Sema
 
             for (int s = 0; s < searchStarts.Length; s++)
             {
-                string stdlibRoot = FindStdlibRoot(searchStarts[s]);
-                if (stdlibRoot != null)
-                {
-                    string foundStd = ProbeModuleNameInDir(stdlibRoot, spec);
-                    if (foundStd != null) return foundStd;
-                }
+                string edkRoot = FindEdkModulesRoot(searchStarts[s]);
+                if (edkRoot != null && ProbeEdkModules(edkRoot, spec, results)) return results;
             }
 
-            return null;
+            for (int s = 0; s < searchStarts.Length; s++)
+            {
+                string stdlibRoot = FindStdlibRoot(searchStarts[s]);
+                if (stdlibRoot != null && ProbeModuleNameOrBundleInDir(stdlibRoot, spec, results)) return results;
+            }
+
+            return results;
         }
 
-        private static string ProbePackagedStdlib(string dir, string moduleName)
+        private static bool ProbePackagedEdk(string dir, string moduleName, List<string> results)
         {
             string normalized = NormalizeDirectoryPath(dir);
-            if (string.IsNullOrEmpty(normalized)) return null;
+            if (string.IsNullOrEmpty(normalized)) return false;
+
+            string directEdk = FindEdkModulesInOrBelow(normalized);
+            if (directEdk != null && ProbeEdkModules(directEdk, moduleName, results)) return true;
+
+            DirectoryInfo parent = Directory.GetParent(normalized);
+            if (parent != null && !string.IsNullOrEmpty(parent.FullName))
+            {
+                string parentEdk = FindEdkModulesInOrBelow(parent.FullName);
+                if (parentEdk != null && ProbeEdkModules(parentEdk, moduleName, results)) return true;
+            }
+            return false;
+        }
+
+        private static bool ProbePackagedStdlib(string dir, string moduleName, List<string> results)
+        {
+            string normalized = NormalizeDirectoryPath(dir);
+            if (string.IsNullOrEmpty(normalized)) return false;
 
             string directStdlib = Path.Combine(normalized, "stdlib");
-            if (Directory.Exists(directStdlib))
+            if (Directory.Exists(directStdlib) && ProbeModuleNameOrBundleInDir(directStdlib, moduleName, results))
             {
-                string found = ProbeModuleNameInDir(directStdlib, moduleName);
-                if (found != null) return found;
+                return true;
             }
 
             DirectoryInfo parent = Directory.GetParent(normalized);
             if (parent != null && !string.IsNullOrEmpty(parent.FullName))
             {
                 string parentStdlib = Path.Combine(parent.FullName, "stdlib");
-                if (Directory.Exists(parentStdlib))
+                if (Directory.Exists(parentStdlib) && ProbeModuleNameOrBundleInDir(parentStdlib, moduleName, results))
                 {
-                    string foundParent = ProbeModuleNameInDir(parentStdlib, moduleName);
-                    if (foundParent != null) return foundParent;
+                    return true;
                 }
             }
 
-            return null;
+            return false;
         }
 
         private static string NormalizeDirectoryPath(string dir)
@@ -443,9 +527,147 @@ namespace Era.M1.Compiler.Sema
             return null;
         }
 
-        private static string ProbeModuleNameInDir(string dir, string moduleName)
+        private static string FindEdkModulesInOrBelow(string dir)
         {
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
+            string normalized = NormalizeDirectoryPath(dir);
+            if (string.IsNullOrEmpty(normalized) || !Directory.Exists(normalized)) return null;
+
+            string direct = Path.Combine(Path.Combine(normalized, "edk"), "modules");
+            if (Directory.Exists(direct)) return direct;
+
+            string mods = Path.Combine(normalized, "modules");
+            if (Directory.Exists(mods) && File.Exists(Path.Combine(normalized, "edk-release.json")))
+            {
+                return mods;
+            }
+            return null;
+        }
+
+        private static string FindEdkModulesRoot(string startDir)
+        {
+            string cur = NormalizeDirectoryPath(startDir);
+            for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(cur); depth++)
+            {
+                string candidate = FindEdkModulesInOrBelow(cur);
+                if (candidate != null) return candidate;
+                DirectoryInfo parent = Directory.GetParent(cur);
+                cur = parent != null ? parent.FullName : null;
+            }
+            return null;
+        }
+
+        private static bool ProbeEdkModules(string edkModulesRoot, string moduleName, List<string> results)
+        {
+            if (string.IsNullOrEmpty(edkModulesRoot) || !Directory.Exists(edkModulesRoot) || string.IsNullOrEmpty(moduleName))
+            {
+                return false;
+            }
+
+            string trimmed = moduleName.EndsWith(".*", StringComparison.Ordinal)
+                ? moduleName.Substring(0, moduleName.Length - 2)
+                : moduleName;
+            bool wantsBundle = moduleName.EndsWith(".*", StringComparison.Ordinal);
+
+            // 1. Exact EDK module directory bundle (e.g. 'era.base', 'era.data.*', 'era.logging', 'era.security', 'era.compiler')
+            string modFolder = Path.Combine(edkModulesRoot, trimmed);
+            if (!Directory.Exists(modFolder))
+            {
+                string modFolderLower = Path.Combine(edkModulesRoot, trimmed.ToLowerInvariant());
+                if (Directory.Exists(modFolderLower)) modFolder = modFolderLower;
+            }
+            if (Directory.Exists(modFolder))
+            {
+                return CollectDirectoryEraFiles(modFolder, results);
+            }
+            if (wantsBundle)
+            {
+                return false;
+            }
+
+            // 2. Sub-module inside an EDK package (e.g. 'era.base.math', 'era.data.json', 'era.base.regex')
+            int lastDot = trimmed.LastIndexOf('.');
+            if (lastDot > 0)
+            {
+                string pkgPart = trimmed.Substring(0, lastDot);
+                string filePart = trimmed.Substring(lastDot + 1);
+                string pkgDir = Path.Combine(edkModulesRoot, pkgPart);
+                if (!Directory.Exists(pkgDir))
+                {
+                    pkgDir = Path.Combine(edkModulesRoot, pkgPart.ToLowerInvariant());
+                }
+                if (Directory.Exists(pkgDir))
+                {
+                    string f1 = Path.Combine(pkgDir, filePart + ".era");
+                    if (File.Exists(f1)) { results.Add(f1); return true; }
+                    string f2 = Path.Combine(pkgDir, filePart.ToLowerInvariant() + ".era");
+                    if (File.Exists(f2)) { results.Add(f2); return true; }
+                }
+            }
+
+            // 3. Short module names & convenience aliases inside EDK
+            string lower = trimmed.ToLowerInvariant();
+            string aliasSubPath = MapShortEdkAlias(lower);
+            if (aliasSubPath != null)
+            {
+                string aliasFull = Path.Combine(edkModulesRoot, aliasSubPath);
+                if (File.Exists(aliasFull)) { results.Add(aliasFull); return true; }
+            }
+
+            string[] subDirs = Directory.GetDirectories(edkModulesRoot);
+            Array.Sort(subDirs, StringComparer.OrdinalIgnoreCase);
+            for (int d = 0; d < subDirs.Length; d++)
+            {
+                string c1 = Path.Combine(subDirs[d], trimmed + ".era");
+                if (File.Exists(c1)) { results.Add(c1); return true; }
+                string c2 = Path.Combine(subDirs[d], lower + ".era");
+                if (File.Exists(c2)) { results.Add(c2); return true; }
+            }
+
+            return false;
+        }
+
+        private static string MapShortEdkAlias(string lowerName)
+        {
+            if (lowerName == "system" || lowerName == "convert") return Path.Combine("era.base", "system.era");
+            if (lowerName == "math") return Path.Combine("era.base", "math.era");
+            if (lowerName == "io" || lowerName == "file" || lowerName == "scanner" || lowerName == "stringbuilder") return Path.Combine("era.base", "io.era");
+            if (lowerName == "collections" || lowerName == "map" || lowerName == "set" || lowerName == "deque" || lowerName == "optional" || lowerName == "random") return Path.Combine("era.base", "collections.era");
+            if (lowerName == "stream") return Path.Combine("era.base", "stream.era");
+            if (lowerName == "time" || lowerName == "datetime") return Path.Combine("era.base", "time.era");
+            if (lowerName == "regex") return Path.Combine("era.base", "regex.era");
+            if (lowerName == "logger" || lowerName == "logging") return Path.Combine("era.logging", "logging.era");
+            if (lowerName == "json") return Path.Combine("era.data", "json.era");
+            if (lowerName == "csv") return Path.Combine("era.data", "csv.era");
+            if (lowerName == "security" || lowerName == "hash" || lowerName == "base64" || lowerName == "uuid" || lowerName == "securerandom") return Path.Combine("era.security", "security.era");
+            if (lowerName == "compiler" || lowerName == "eracompilertool" || lowerName == "simpleerafileobject") return Path.Combine("era.compiler", "compiler.era");
+            return null;
+        }
+
+        private static bool CollectDirectoryEraFiles(string folderPath, List<string> results)
+        {
+            string[] files = Directory.GetFiles(folderPath, "*.era", SearchOption.TopDirectoryOnly);
+            if (files.Length == 0) return false;
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < files.Length; i++)
+            {
+                results.Add(files[i]);
+            }
+            return true;
+        }
+
+        private static bool ProbeModuleNameOrBundleInDir(string dir, string moduleName, List<string> results)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+
+            if (moduleName.EndsWith(".*", StringComparison.Ordinal))
+            {
+                string baseSpec = moduleName.Substring(0, moduleName.Length - 2);
+                string rel = ResolveRelativeSegments(dir, baseSpec, false);
+                if (Directory.Exists(rel) && CollectDirectoryEraFiles(rel, results)) return true;
+                string relLower = ResolveRelativeSegments(dir, baseSpec, true);
+                if (Directory.Exists(relLower) && CollectDirectoryEraFiles(relLower, results)) return true;
+                return false;
+            }
 
             if (moduleName.IndexOf('.') >= 0)
             {
@@ -454,7 +676,7 @@ namespace Era.M1.Compiler.Sema
                 string relLower = dir;
                 for (int i = 0; i < parts.Length; i++)
                 {
-                    if (string.IsNullOrEmpty(parts[i])) return null;
+                    if (string.IsNullOrEmpty(parts[i])) return false;
                     relOrig = Path.Combine(relOrig, parts[i]);
                     relLower = Path.Combine(relLower, parts[i].ToLowerInvariant());
                 }
@@ -471,10 +693,11 @@ namespace Era.M1.Compiler.Sema
                 {
                     if (File.Exists(dottedCandidates[i]))
                     {
-                        return dottedCandidates[i];
+                        results.Add(dottedCandidates[i]);
+                        return true;
                     }
                 }
-                return null;
+                return false;
             }
 
             string lower = moduleName.ToLowerInvariant();
@@ -490,10 +713,23 @@ namespace Era.M1.Compiler.Sema
             {
                 if (File.Exists(candidates[i]))
                 {
-                    return candidates[i];
+                    results.Add(candidates[i]);
+                    return true;
                 }
             }
-            return null;
+            return false;
+        }
+
+        private static string ResolveRelativeSegments(string rootDir, string dotted, bool lowercase)
+        {
+            string[] parts = dotted.Split('.');
+            string cur = rootDir;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (string.IsNullOrEmpty(parts[i])) return rootDir;
+                cur = Path.Combine(cur, lowercase ? parts[i].ToLowerInvariant() : parts[i]);
+            }
+            return cur;
         }
 
         private static string FindStdlibRoot(string startDir)

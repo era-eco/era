@@ -3,7 +3,8 @@ param(
     [string]$OutDir = '',
     [string]$Configuration = 'Release',
     [string]$Runtime = '',
-    [switch]$SelfContained
+    [switch]$SelfContained,
+    [switch]$Zip
 )
 
 $ErrorActionPreference = 'Stop'
@@ -89,11 +90,16 @@ try {
 
     $BinDir = Join-Path $TargetDir 'bin'
     $SrcOut = Join-Path $TargetDir 'src'
+    $EdkOut = Join-Path $TargetDir 'edk'
     $StdlibOut = Join-Path $TargetDir 'stdlib'
     $ExamplesOut = Join-Path $TargetDir 'examples'
+    $DocsOut = Join-Path $TargetDir 'docs'
+    $UdeOut = Join-Path $TargetDir 'ude'
+    $AssetsOut = Join-Path $TargetDir 'assets\icons'
+    $ToolsOut = Join-Path $TargetDir 'tools'
 
     New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
-    foreach ($sub in @($BinDir, $SrcOut, $StdlibOut, $ExamplesOut)) {
+    foreach ($sub in @($BinDir, $SrcOut, $EdkOut, $StdlibOut, $ExamplesOut, $DocsOut, $UdeOut, $AssetsOut, $ToolsOut)) {
         if (Test-Path -LiteralPath $sub) {
             Remove-Item -LiteralPath $sub -Recurse -Force
         }
@@ -146,12 +152,24 @@ try {
         }
     }
 
-    # Copy stdlib/
+    # Copy edk/ and stdlib/
+    $EdkSrc = Join-Path $RepoRoot 'edk'
+    if (Test-Path -LiteralPath $EdkSrc) {
+        Get-ChildItem -LiteralPath $EdkSrc -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $EdkOut -Recurse -Force
+        }
+    }
+
     $StdlibSrc = Join-Path $RepoRoot 'stdlib'
     if (Test-Path -LiteralPath $StdlibSrc) {
         Get-ChildItem -LiteralPath $StdlibSrc -Force | ForEach-Object {
             Copy-Item -LiteralPath $_.FullName -Destination $StdlibOut -Recurse -Force
         }
+    }
+
+    $JbSrc = Join-Path $RepoRoot 'tools\jetbrains-era-bundle'
+    if (Test-Path -LiteralPath $JbSrc) {
+        Copy-Item -LiteralPath $JbSrc -Destination $ToolsOut -Recurse -Force
     }
 
     # Copy examples/ (excluding examples/legacy/ and compiled .erab files)
@@ -169,13 +187,47 @@ try {
         Get-ChildItem -LiteralPath $ExamplesOut -Recurse -Filter '*.erab' -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }
 
+    $pkgRepoRoot = Split-Path -Parent $PSScriptRoot
+    foreach ($topDoc in @('README.md', 'LICENSE', 'CHANGELOG.md')) {
+        $srcDoc = Join-Path $pkgRepoRoot $topDoc
+        if (Test-Path -LiteralPath $srcDoc) {
+            Copy-Item -LiteralPath $srcDoc -Destination (Join-Path $TargetDir $topDoc) -Force
+        }
+    }
+
+    $docsSrcDir = Join-Path $pkgRepoRoot 'docs'
+    foreach ($docName in @('INSTALL_EDK.md', 'BEGINNERS_GUIDE.md', 'STDLIB_REFERENCE.md', 'ARCHITECTURE_INCH_BY_INCH.md')) {
+        $docSrc = Join-Path $docsSrcDir $docName
+        if (Test-Path -LiteralPath $docSrc) {
+            Copy-Item -LiteralPath $docSrc -Destination (Join-Path $DocsOut $docName) -Force
+        }
+    }
+
+    $udeSrcDir = Join-Path $pkgRepoRoot 'ude'
+    foreach ($udeSub in @('core', 'desktop', 'lsp', 'vscode')) {
+        $udeSubSrc = Join-Path $udeSrcDir $udeSub
+        if (Test-Path -LiteralPath $udeSubSrc) {
+            Copy-Item -LiteralPath $udeSubSrc -Destination $UdeOut -Recurse -Force
+        }
+    }
+
+    $iconsSrcDir = Join-Path $pkgRepoRoot 'assets\icons'
+    if (Test-Path -LiteralPath $iconsSrcDir) {
+        Get-ChildItem -LiteralPath $iconsSrcDir -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $AssetsOut -Recurse -Force
+        }
+    }
+
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
     $eraPs1 = @(
         '$ErrorActionPreference = ''Stop''',
         '',
         '$cliArgs = [string[]]@($args)',
-        '$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot ''..'')).Path',
+        '$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot ''..\..'')).Path',
+        'if ([string]::IsNullOrEmpty($env:ERA_EDK_DIR)) {',
+        '    $env:ERA_EDK_DIR = Join-Path $DistRoot ''edk''',
+        '}',
         'if ([string]::IsNullOrEmpty($env:ERA_STDLIB_DIR)) {',
         '    $env:ERA_STDLIB_DIR = Join-Path $DistRoot ''stdlib''',
         '}',
@@ -204,7 +256,10 @@ try {
         '$ErrorActionPreference = ''Stop''',
         '',
         '$cliArgs = [string[]]@($args)',
-        '$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot ''..'')).Path',
+        '$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot ''..\..'')).Path',
+        'if ([string]::IsNullOrEmpty($env:ERA_EDK_DIR)) {',
+        '    $env:ERA_EDK_DIR = Join-Path $DistRoot ''edk''',
+        '}',
         'if ([string]::IsNullOrEmpty($env:ERA_STDLIB_DIR)) {',
         '    $env:ERA_STDLIB_DIR = Join-Path $DistRoot ''stdlib''',
         '}',
@@ -229,8 +284,10 @@ try {
         'exit $code'
     ) -join "`r`n"
 
-    [System.IO.File]::WriteAllText((Join-Path $BinDir 'era.ps1'), $eraPs1 + "`r`n", $utf8NoBom)
-    [System.IO.File]::WriteAllText((Join-Path $BinDir 'erac.ps1'), $eracPs1 + "`r`n", $utf8NoBom)
+    $BinInternalDir = Join-Path $BinDir 'internal'
+    New-Item -ItemType Directory -Path $BinInternalDir -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $BinInternalDir 'era.ps1'), $eraPs1 + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinInternalDir 'erac.ps1'), $eracPs1 + "`r`n", $utf8NoBom)
 
     if ($SelfContained.IsPresent) {
         $eraFastInvoke = '"%~dp0bin\Era.Vm.exe" %* 2>"%ERA_ERR%"'
@@ -239,7 +296,17 @@ try {
         $eraSh = @(
             '#!/usr/bin/env bash',
             'set -euo pipefail',
-            'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+            'SOURCE="${BASH_SOURCE[0]}"',
+            'while [ -L "$SOURCE" ]; do',
+            '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            '    TARGET="$(readlink "$SOURCE")"',
+            '    case "$TARGET" in',
+            '        /*) SOURCE="$TARGET" ;;',
+            '        *) SOURCE="$DIR/$TARGET" ;;',
+            '    esac',
+            'done',
+            'SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            'export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"',
             'export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"',
             'exec "$SCRIPT_DIR/bin/Era.Vm" "$@"'
         ) -join "`n"
@@ -247,7 +314,17 @@ try {
         $eracSh = @(
             '#!/usr/bin/env bash',
             'set -euo pipefail',
-            'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+            'SOURCE="${BASH_SOURCE[0]}"',
+            'while [ -L "$SOURCE" ]; do',
+            '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            '    TARGET="$(readlink "$SOURCE")"',
+            '    case "$TARGET" in',
+            '        /*) SOURCE="$TARGET" ;;',
+            '        *) SOURCE="$DIR/$TARGET" ;;',
+            '    esac',
+            'done',
+            'SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            'export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"',
             'export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"',
             'exec "$SCRIPT_DIR/bin/Era.Compiler" "$@"'
         ) -join "`n"
@@ -258,7 +335,17 @@ try {
         $eraSh = @(
             '#!/usr/bin/env bash',
             'set -euo pipefail',
-            'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+            'SOURCE="${BASH_SOURCE[0]}"',
+            'while [ -L "$SOURCE" ]; do',
+            '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            '    TARGET="$(readlink "$SOURCE")"',
+            '    case "$TARGET" in',
+            '        /*) SOURCE="$TARGET" ;;',
+            '        *) SOURCE="$DIR/$TARGET" ;;',
+            '    esac',
+            'done',
+            'SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            'export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"',
             'export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"',
             'exec dotnet "$SCRIPT_DIR/bin/Era.Vm.dll" "$@"'
         ) -join "`n"
@@ -266,7 +353,17 @@ try {
         $eracSh = @(
             '#!/usr/bin/env bash',
             'set -euo pipefail',
-            'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+            'SOURCE="${BASH_SOURCE[0]}"',
+            'while [ -L "$SOURCE" ]; do',
+            '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            '    TARGET="$(readlink "$SOURCE")"',
+            '    case "$TARGET" in',
+            '        /*) SOURCE="$TARGET" ;;',
+            '        *) SOURCE="$DIR/$TARGET" ;;',
+            '    esac',
+            'done',
+            'SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            'export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"',
             'export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"',
             'exec dotnet "$SCRIPT_DIR/bin/Era.Compiler.dll" "$@"'
         ) -join "`n"
@@ -275,6 +372,7 @@ try {
     $eraCmd = @(
         '@echo off',
         'setlocal',
+        'if "%ERA_EDK_DIR%"=="" set "ERA_EDK_DIR=%~dp0edk"',
         'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
         'set "ERA_TMP=%TEMP%"',
         'if "%ERA_TMP%"=="" set "ERA_TMP=%TMP%"',
@@ -296,13 +394,14 @@ try {
         ':fallback',
         'if exist "%ERA_ERR%" del /f /q "%ERA_ERR%" >nul 2>&1',
         'if "%ERA_COMPILER%"=="" set "ERA_COMPILER=%~dp0erac.cmd"',
-        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\era.ps1" %*',
+        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\internal\era.ps1" %*',
         'exit /b %errorlevel%'
     ) -join "`r`n"
 
     $eracCmd = @(
         '@echo off',
         'setlocal',
+        'if "%ERA_EDK_DIR%"=="" set "ERA_EDK_DIR=%~dp0edk"',
         'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
         'set "ERA_TMP=%TEMP%"',
         'if "%ERA_TMP%"=="" set "ERA_TMP=%TMP%"',
@@ -323,16 +422,196 @@ try {
         'exit /b %ERA_RC%',
         ':fallback',
         'if exist "%ERA_ERR%" del /f /q "%ERA_ERR%" >nul 2>&1',
-        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\erac.ps1" %*',
+        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\internal\erac.ps1" %*',
         'exit /b %errorlevel%'
     ) -join "`r`n"
 
+    $udePs1 = @'
+param(
+    [string]$WorkspaceRoot = ""
+)
+
+$ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($WorkspaceRoot)) {
+    $WorkspaceRoot = (Get-Location).Path
+}
+
+if ([System.Threading.Thread]::CurrentThread.ApartmentState -ne [System.Threading.ApartmentState]::STA) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -STA -File $PSCommandPath $WorkspaceRoot
+    exit $LASTEXITCODE
+}
+
+$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$SrcRoot = Join-Path $DistRoot 'src'
+$UdeRoot = Join-Path $DistRoot 'ude'
+
+$SourceFiles = @()
+$SourceGlobs = @(
+    (Join-Path $SrcRoot 'bytecode\*.cs'),
+    (Join-Path $SrcRoot 'loader\*.cs'),
+    (Join-Path $SrcRoot 'gc\*.cs'),
+    (Join-Path $SrcRoot 'vm\BuiltinPrint.cs'),
+    (Join-Path $SrcRoot 'vm\CallFrame.cs'),
+    (Join-Path $SrcRoot 'vm\VirtualMachine.cs'),
+    (Join-Path $SrcRoot 'compiler\m1\lexer\*.cs'),
+    (Join-Path $SrcRoot 'compiler\m1\parser\*.cs'),
+    (Join-Path $SrcRoot 'compiler\m1\sema\*.cs'),
+    (Join-Path $SrcRoot 'compiler\m1\codegen\*.cs'),
+    (Join-Path $UdeRoot 'core\*.cs'),
+    (Join-Path $UdeRoot 'desktop\*.cs')
+)
+
+foreach ($glob in $SourceGlobs) {
+    $matched = Get-ChildItem -Path $glob -File | Sort-Object FullName
+    foreach ($item in $matched) {
+        $SourceFiles += $item.FullName
+    }
+}
+
+if (-not ('Era.Ude.Desktop.UdeDesktopMain' -as [type])) {
+    Add-Type -Path $SourceFiles -ReferencedAssemblies @(
+        'System.Core',
+        'PresentationFramework',
+        'PresentationCore',
+        'WindowsBase',
+        'System.Xaml'
+    ) -ErrorAction Stop
+}
+
+$code = [Era.Ude.Desktop.UdeDesktopMain]::Run([string[]]@($WorkspaceRoot))
+exit $code
+'@
+
+    $eraLspPs1 = @'
+$ErrorActionPreference = 'Stop'
+
+$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$SrcRoot = Join-Path $DistRoot 'src'
+$UdeRoot = Join-Path $DistRoot 'ude'
+
+$SourceFiles = @()
+$SourceGlobs = @(
+    (Join-Path $SrcRoot 'bytecode\*.cs'),
+    (Join-Path $SrcRoot 'loader\*.cs'),
+    (Join-Path $SrcRoot 'gc\*.cs'),
+    (Join-Path $SrcRoot 'vm\BuiltinPrint.cs'),
+    (Join-Path $SrcRoot 'vm\CallFrame.cs'),
+    (Join-Path $SrcRoot 'vm\VirtualMachine.cs'),
+    (Join-Path $SrcRoot 'compiler\m1\lexer\*.cs'),
+    (Join-Path $SrcRoot 'compiler\m1\parser\*.cs'),
+    (Join-Path $SrcRoot 'compiler\m1\sema\*.cs'),
+    (Join-Path $SrcRoot 'compiler\m1\codegen\*.cs'),
+    (Join-Path $UdeRoot 'core\*.cs'),
+    (Join-Path $UdeRoot 'lsp\*.cs')
+)
+
+foreach ($glob in $SourceGlobs) {
+    $matched = Get-ChildItem -Path $glob -File | Sort-Object FullName
+    foreach ($item in $matched) {
+        $SourceFiles += $item.FullName
+    }
+}
+
+if (-not ('Era.Ude.Lsp.LspMain' -as [type])) {
+    Add-Type -Path $SourceFiles -ErrorAction Stop
+}
+
+$code = [Era.Ude.Lsp.LspMain]::RunStdio()
+exit $code
+'@
+
+    $udeCmd = @'
+@echo off
+setlocal
+set "DIST=%~dp0"
+if "%ERA_EDK_DIR%"=="" set "ERA_EDK_DIR=%DIST%edk"
+if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%DIST%stdlib"
+powershell -NoProfile -ExecutionPolicy Bypass -STA -File "%DIST%bin\internal\ude.ps1" %*
+exit /b %errorlevel%
+'@
+
+    $binEraCmd = @(
+        '@echo off',
+        'setlocal',
+        'for %%I in ("%~dp0..") do set "ERA_BUNDLE_ROOT=%%~fI"',
+        'call "%ERA_BUNDLE_ROOT%\era.cmd" %*',
+        'exit /b %errorlevel%'
+    ) -join "`r`n"
+
+    $binEracCmd = @(
+        '@echo off',
+        'setlocal',
+        'for %%I in ("%~dp0..") do set "ERA_BUNDLE_ROOT=%%~fI"',
+        'call "%ERA_BUNDLE_ROOT%\erac.cmd" %*',
+        'exit /b %errorlevel%'
+    ) -join "`r`n"
+
+    $binUdeCmd = @(
+        '@echo off',
+        'setlocal',
+        'for %%I in ("%~dp0..") do set "ERA_BUNDLE_ROOT=%%~fI"',
+        'call "%ERA_BUNDLE_ROOT%\ude.cmd" %*',
+        'exit /b %errorlevel%'
+    ) -join "`r`n"
+
+    $binEraSh = @(
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        'SOURCE="${BASH_SOURCE[0]}"',
+        'while [ -L "$SOURCE" ]; do',
+        '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+        '    TARGET="$(readlink "$SOURCE")"',
+        '    case "$TARGET" in',
+        '        /*) SOURCE="$TARGET" ;;',
+        '        *) SOURCE="$DIR/$TARGET" ;;',
+        '    esac',
+        'done',
+        'BIN_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+        'DIST_DIR="$(cd -P "$BIN_DIR/.." && pwd)"',
+        'exec "$DIST_DIR/era" "$@"'
+    ) -join "`n"
+
+    $binEracSh = @(
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        'SOURCE="${BASH_SOURCE[0]}"',
+        'while [ -L "$SOURCE" ]; do',
+        '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+        '    TARGET="$(readlink "$SOURCE")"',
+        '    case "$TARGET" in',
+        '        /*) SOURCE="$TARGET" ;;',
+        '        *) SOURCE="$DIR/$TARGET" ;;',
+        '    esac',
+        'done',
+        'BIN_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+        'DIST_DIR="$(cd -P "$BIN_DIR/.." && pwd)"',
+        'exec "$DIST_DIR/erac" "$@"'
+    ) -join "`n"
+
+    [System.IO.File]::WriteAllText((Join-Path $BinInternalDir 'ude.ps1'), $udePs1 + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'era-lsp.ps1'), $eraLspPs1 + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'era.cmd'), $binEraCmd + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'erac.cmd'), $binEracCmd + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'ude.cmd'), $binUdeCmd + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'era'), $binEraSh + "`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'erac'), $binEracSh + "`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $TargetDir 'ude.cmd'), $udeCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'era.cmd'), $eraCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'erac.cmd'), $eracCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'era'), $eraSh + "`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'erac'), $eracSh + "`n", $utf8NoBom)
 
-    Write-Host "Packaged ERA 0.1.0 into $TargetDir"
+    if ($Zip.IsPresent) {
+        $zipPath = "$TargetDir.zip"
+        if (Test-Path -LiteralPath $zipPath) {
+            Remove-Item -LiteralPath $zipPath -Force
+        }
+        Compress-Archive -Path $TargetDir -DestinationPath $zipPath -Force
+        Write-Host "Created archive $zipPath"
+    }
+
+    Write-Host "Packaged ERA 0.3.0 into $TargetDir"
 } finally {
     foreach ($key in $savedEnv.Keys) {
         [System.Environment]::SetEnvironmentVariable($key, $savedEnv[$key], 'Process')

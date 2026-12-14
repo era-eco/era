@@ -1,0 +1,20 @@
+// EDK Module: era.base.regex
+// Regular expression matching, searching, replacement, and splitting.
+
+type Regex {
+    static function isMatch using String text and String pattern returns bool {
+        return _regex_is_match(text, pattern);
+    }
+
+    static function findAll using String text and String pattern returns List of String {
+        return _regex_find_all(text, pattern);
+    }
+
+    static function replaceAll using String text and String pattern and String replacement returns String {
+        return _regex_replace(text, pattern, replacement);
+    }
+
+    static function split using String text and String pattern returns List of String {
+        return _regex_split(text, pattern);
+    }
+}

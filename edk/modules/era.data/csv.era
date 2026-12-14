@@ -1,0 +1,97 @@
+// EDK Module: era.data.csv
+// Pure-ERA RFC-4180 CSV parser and writer.
+
+type Csv {
+    static function parse using String text returns List of List of String {
+        List of List of String rows = new List of List of String();
+        if text == null || text.length == 0 {
+            return rows;
+        }
+
+        List of String currentRow = new List of String();
+        List of String fieldParts = new List of String();
+        bool inQuotes = false;
+        int i = 0;
+        int len = text.length;
+
+        loop (i < len) {
+            String ch = text.charAt(i);
+            if inQuotes {
+                if ch == "\"" {
+                    if i + 1 < len && text.charAt(i + 1) == "\"" {
+                        fieldParts.add("\"");
+                        i = i + 2;
+                    } else {
+                        inQuotes = false;
+                        i = i + 1;
+                    }
+                } else {
+                    fieldParts.add(ch);
+                    i = i + 1;
+                }
+            } else {
+                if ch == "\"" {
+                    inQuotes = true;
+                    i = i + 1;
+                } else if ch == "," {
+                    currentRow.add(_str_join(fieldParts, ""));
+                    fieldParts = new List of String();
+                    i = i + 1;
+                } else if ch == "\r" {
+                    i = i + 1;
+                    if i < len && text.charAt(i) == "\n" {
+                        i = i + 1;
+                    }
+                    currentRow.add(_str_join(fieldParts, ""));
+                    fieldParts = new List of String();
+                    rows.add(currentRow);
+                    currentRow = new List of String();
+                } else if ch == "\n" {
+                    currentRow.add(_str_join(fieldParts, ""));
+                    fieldParts = new List of String();
+                    rows.add(currentRow);
+                    currentRow = new List of String();
+                    i = i + 1;
+                } else {
+                    fieldParts.add(ch);
+                    i = i + 1;
+                }
+            }
+        }
+
+        if fieldParts.length > 0 || currentRow.length > 0 {
+            currentRow.add(_str_join(fieldParts, ""));
+            rows.add(currentRow);
+        }
+        return rows;
+    }
+
+    static function escapeCell using String cell returns String {
+        if cell == null {
+            return "";
+        }
+        bool needsQuote = cell.contains(",") || cell.contains("\"") || cell.contains("\n") || cell.contains("\r");
+        if !needsQuote {
+            return cell;
+        }
+        String doubled = cell.replace("\"", "\"\"");
+        return "\"" + doubled + "\"";
+    }
+
+    static function stringify using List of List of String rows returns String {
+        List of String lines = new List of String();
+        int r = 0;
+        loop (r < rows.length) {
+            List of String row = rows.get(r);
+            List of String encoded = new List of String();
+            int c = 0;
+            loop (c < row.length) {
+                encoded.add(Csv.escapeCell(row.get(c)));
+                c = c + 1;
+            }
+            lines.add(_str_join(encoded, ","));
+            r = r + 1;
+        }
+        return _str_join(lines, "\n");
+    }
+}

@@ -110,14 +110,21 @@ namespace Era.Ude.Core
         public string RelativePath { get; private set; }
         public string FullPath { get; private set; }
         public bool IsDirectory { get; private set; }
+        public bool IsReadOnly { get; private set; }
         public List<WorkspaceEntry> Children { get; private set; }
 
         public WorkspaceEntry(string name, string relativePath, string fullPath, bool isDirectory)
+            : this(name, relativePath, fullPath, isDirectory, false)
+        {
+        }
+
+        public WorkspaceEntry(string name, string relativePath, string fullPath, bool isDirectory, bool isReadOnly)
         {
             Name = name;
             RelativePath = relativePath;
             FullPath = fullPath;
             IsDirectory = isDirectory;
+            IsReadOnly = isReadOnly;
             Children = new List<WorkspaceEntry>();
         }
     }
@@ -429,6 +436,170 @@ namespace Era.Ude.Core
                 lines[i] = diagnostics[i].ToString();
             }
             return string.Join(Environment.NewLine, lines);
+        }
+
+        public static WorkspaceEntry ScanExternalEdk(string workspaceRoot)
+        {
+            string edkModulesDir = ModuleLoader.ResolveEdkModulesDirectory(workspaceRoot);
+            if (string.IsNullOrEmpty(edkModulesDir) || !Directory.Exists(edkModulesDir))
+            {
+                return null;
+            }
+
+            var externalRoot = new WorkspaceEntry("External Libraries", "<edk>", string.Empty, true, true);
+            var sdkNode = new WorkspaceEntry("< ERA EDK 0.3 >", "<edk>/era-0.3.0", edkModulesDir, true, true);
+            externalRoot.Children.Add(sdkNode);
+
+            string[] modDirs = Directory.GetDirectories(edkModulesDir);
+            Array.Sort(modDirs, StringComparer.OrdinalIgnoreCase);
+            for (int d = 0; d < modDirs.Length; d++)
+            {
+                string dirPath = modDirs[d];
+                string modName = Path.GetFileName(dirPath);
+                if (ShouldSkipDirectory(modName)) continue;
+
+                var modEntry = new WorkspaceEntry(modName, "edk/" + modName, dirPath, true, true);
+                string[] eraFiles = Directory.GetFiles(dirPath, "*.era", SearchOption.TopDirectoryOnly);
+                Array.Sort(eraFiles, StringComparer.OrdinalIgnoreCase);
+                for (int f = 0; f < eraFiles.Length; f++)
+                {
+                    string filePath = eraFiles[f];
+                    string fileName = Path.GetFileName(filePath);
+                    modEntry.Children.Add(new WorkspaceEntry(fileName, "edk/" + modName + "/" + fileName, filePath, false, true));
+                }
+                if (modEntry.Children.Count > 0)
+                {
+                    sdkNode.Children.Add(modEntry);
+                }
+            }
+
+            return externalRoot;
+        }
+
+        public static bool ResolveDefinition(
+            string documentPath,
+            string sourceText,
+            int lineZeroBased,
+            int characterZeroBased,
+            out string targetPath,
+            out int targetLineOneBased,
+            out int targetColOneBased)
+        {
+            targetPath = null;
+            targetLineOneBased = 1;
+            targetColOneBased = 1;
+
+            if (string.IsNullOrEmpty(sourceText) || lineZeroBased < 0)
+            {
+                return false;
+            }
+
+            string[] lines = sourceText.Replace("\r\n", "\n").Split('\n');
+            if (lineZeroBased >= lines.Length)
+            {
+                return false;
+            }
+
+            string lineText = lines[lineZeroBased] ?? string.Empty;
+            string ident = ExtractIdentifierAt(lineText, characterZeroBased);
+            if (string.IsNullOrEmpty(ident))
+            {
+                return false;
+            }
+
+            // 1. Check current document for `type <ident>` or `function <ident>`
+            int foundLine;
+            int foundCol;
+            if (FindDeclarationInLines(lines, ident, out foundLine, out foundCol))
+            {
+                targetPath = documentPath;
+                targetLineOneBased = foundLine;
+                targetColOneBased = foundCol;
+                return true;
+            }
+
+            // 2. Probe EDK modules directory for declaration or module file
+            string edkDir = ModuleLoader.ResolveEdkModulesDirectory(documentPath);
+            if (!string.IsNullOrEmpty(edkDir) && Directory.Exists(edkDir))
+            {
+                string[] files = Directory.GetFiles(edkDir, "*.era", SearchOption.AllDirectories);
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string[] modLines = File.ReadAllLines(files[i], System.Text.Encoding.UTF8);
+                    if (FindDeclarationInLines(modLines, ident, out foundLine, out foundCol))
+                    {
+                        targetPath = files[i];
+                        targetLineOneBased = foundLine;
+                        targetColOneBased = foundCol;
+                        return true;
+                    }
+                }
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string baseName = Path.GetFileNameWithoutExtension(files[i]);
+                    if (string.Equals(baseName, ident, StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetPath = files[i];
+                        targetLineOneBased = 1;
+                        targetColOneBased = 1;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static string ExtractIdentifierAt(string line, int col)
+        {
+            if (string.IsNullOrEmpty(line)) return string.Empty;
+            int idx = Math.Max(0, Math.Min(line.Length - 1, col));
+            if (!IsIdentChar(line[idx]) && idx > 0 && IsIdentChar(line[idx - 1]))
+            {
+                idx--;
+            }
+            if (!IsIdentChar(line[idx])) return string.Empty;
+
+            int start = idx;
+            while (start > 0 && IsIdentChar(line[start - 1])) start--;
+            int end = idx;
+            while (end + 1 < line.Length && IsIdentChar(line[end + 1])) end++;
+            return line.Substring(start, end - start + 1);
+        }
+
+        private static bool IsIdentChar(char c)
+        {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+        }
+
+        private static bool FindDeclarationInLines(string[] lines, string ident, out int lineOneBased, out int colOneBased)
+        {
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string trimmed = (lines[i] ?? string.Empty).TrimStart();
+                if (StartsWithDeclKeyword(trimmed, "type ", ident) ||
+                    StartsWithDeclKeyword(trimmed, "function ", ident) ||
+                    StartsWithDeclKeyword(trimmed, "static function ", ident))
+                {
+                    lineOneBased = i + 1;
+                    int rawIdx = lines[i].IndexOf(ident, StringComparison.Ordinal);
+                    colOneBased = rawIdx >= 0 ? (rawIdx + 1) : 1;
+                    return true;
+                }
+            }
+            lineOneBased = 1;
+            colOneBased = 1;
+            return false;
+        }
+
+        private static bool StartsWithDeclKeyword(string trimmedLine, string prefix, string ident)
+        {
+            if (!trimmedLine.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            string rest = trimmedLine.Substring(prefix.Length).TrimStart();
+            if (!rest.StartsWith(ident, StringComparison.Ordinal)) return false;
+            if (rest.Length == ident.Length) return true;
+            return !IsIdentChar(rest[ident.Length]);
         }
 
         private static void TryDeleteFile(string path)

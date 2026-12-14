@@ -1,0 +1,82 @@
+// EDK Module: era.logging
+// Structured console and optional file logging with UTC ISO-8601 timestamps.
+
+type LogLevel {
+    static int DEBUG = 10;
+    static int INFO = 20;
+    static int WARN = 30;
+    static int ERROR = 40;
+
+    static function labelOf using int level returns String {
+        if level <= 10 {
+            return "DEBUG";
+        }
+        if level <= 20 {
+            return "INFO";
+        }
+        if level <= 30 {
+            return "WARN";
+        }
+        return "ERROR";
+    }
+}
+
+type Logger {
+    String loggerName;
+    int minLevel;
+    String logFilePath;
+
+    Logger using String name {
+        set loggerName = name;
+        set minLevel = 20;
+        set logFilePath = "";
+    }
+
+    static function getLogger using String name returns Logger {
+        return new Logger(name);
+    }
+
+    function setLevel using int level returns Logger {
+        set minLevel = level;
+        return this;
+    }
+
+    function setFile using String path returns Logger {
+        if path == null {
+            set logFilePath = "";
+        } else {
+            set logFilePath = path;
+        }
+        return this;
+    }
+
+    function log using int level and String message returns void {
+        if level < minLevel {
+            return;
+        }
+        long nowMs = _sys_now_millis_i64();
+        String ts = _time_format_iso(nowMs);
+        String lvl = LogLevel.labelOf(level);
+        String line = "[" + ts + "] [" + lvl + "] [" + loggerName + "] " + message + "\n";
+        _io_print(line);
+        if logFilePath.length > 0 {
+            _file_append_text(logFilePath, line);
+        }
+    }
+
+    function debug using String message returns void {
+        log(10, message);
+    }
+
+    function info using String message returns void {
+        log(20, message);
+    }
+
+    function warn using String message returns void {
+        log(30, message);
+    }
+
+    function error using String message returns void {
+        log(40, message);
+    }
+}

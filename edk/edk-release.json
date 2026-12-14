@@ -1,0 +1,49 @@
+{
+  "name": "ERA Development Kit (EDK)",
+  "version": "0.3.0",
+  "bytecodeAbi": "v1.3",
+  "modules": [
+    {
+      "name": "era.base",
+      "description": "Core runtime primitives, math, collections, streams, file I/O, time, and regex.",
+      "files": [
+        "system.era",
+        "math.era",
+        "io.era",
+        "collections.era",
+        "stream.era",
+        "time.era",
+        "regex.era"
+      ]
+    },
+    {
+      "name": "era.logging",
+      "description": "Structured severity levels and console/file Logger with UTC ISO timestamps.",
+      "files": [
+        "logging.era"
+      ]
+    },
+    {
+      "name": "era.data",
+      "description": "Pure-ERA structured data codecs: JSON parser/serializer and RFC-4180 CSV.",
+      "files": [
+        "json.era",
+        "csv.era"
+      ]
+    },
+    {
+      "name": "era.security",
+      "description": "SHA-256, SHA-512, HMAC-SHA256, Base64, UUID v4, and cryptographic random hex.",
+      "files": [
+        "security.era"
+      ]
+    },
+    {
+      "name": "era.compiler",
+      "description": "Programmatic source objects (SimpleEraFileObject) and compiler toolchain API.",
+      "files": [
+        "compiler.era"
+      ]
+    }
+  ]
+}

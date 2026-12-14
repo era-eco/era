@@ -18,14 +18,15 @@ WORKDIR /workspace
 
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     ERA_HOME=/opt/era \
+    ERA_EDK_DIR=/opt/era/edk \
     ERA_STDLIB_DIR=/opt/era/stdlib \
     PATH="/opt/era:${PATH}"
 
 COPY --from=build /opt/era /opt/era
 
 RUN chmod +x /opt/era/era /opt/era/erac \
-    && test "$(era --version)" = "era 0.1.0" \
-    && test "$(erac --version)" = "erac 0.1.0"
+    && test "$(era --version)" = "era 0.3.0" \
+    && test "$(erac --version)" = "erac 0.3.0"
 
 ENTRYPOINT ["era"]
 CMD ["--help"]

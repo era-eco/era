@@ -1,0 +1,38 @@
+// EDK Module: era.security
+// Cryptographic hashing, HMAC-SHA256, Base64 encoding, UUID v4, and secure random generation.
+
+type Hash {
+    static function sha256 using String text returns String {
+        return _sec_sha256(text);
+    }
+
+    static function sha512 using String text returns String {
+        return _sec_sha512(text);
+    }
+
+    static function hmacSha256 using String key and String message returns String {
+        return _sec_hmac_sha256(key, message);
+    }
+}
+
+type Base64 {
+    static function encode using String text returns String {
+        return _sec_base64_encode(text);
+    }
+
+    static function decode using String encoded returns String {
+        return _sec_base64_decode(encoded);
+    }
+}
+
+type Uuid {
+    static function randomV4 returns String {
+        return _sec_uuid_v4();
+    }
+}
+
+type SecureRandom {
+    static function nextHex using int byteCount returns String {
+        return _sec_random_hex(byteCount);
+    }
+}

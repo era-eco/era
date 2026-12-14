@@ -2,7 +2,7 @@
   "name": "era-language-ude",
   "displayName": "ERA Language & Local UDE",
   "description": "Syntax highlighting, live diagnostics, outline symbols, and erac/era runner for ERA",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": "aisdop",
   "icon": "./icons/era-logo-128.png",
   "engines": {

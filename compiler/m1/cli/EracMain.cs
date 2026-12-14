@@ -13,7 +13,7 @@ namespace Era.M1.Compiler.Cli
 {
     public static class EracMain
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.3.0";
 
         public static int Main(string[] args)
         {

@@ -1,0 +1,22 @@
+// ERA EDK v0.3.0 Showcase
+use era.base.*
+use era.data
+use era.security
+use era.logging
+use era.compiler
+
+type Main {
+    function main {
+        Logger log = Logger.getLogger("demo");
+        log.info("Starting ERA EDK v0.3.0 showcase");
+
+        JsonValue payload = Json.parse("{\"sdk\":\"ERA EDK\",\"version\":\"0.3.0\",\"modules\":[\"era.base\",\"era.data\",\"era.security\",\"era.compiler\"]}");
+        print payload.get("sdk").asString(), payload.get("version").asString(), payload.get("modules").size();
+
+        String digest = Hash.sha256("era-0.3.0");
+        print "sha256=" + digest;
+
+        SimpleEraFileObject srcObj = SimpleEraFileObject.fromSource("Hello.era", "print 42;");
+        print srcObj.getName(), srcObj.lineCount();
+    }
+}

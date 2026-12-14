@@ -1,0 +1,174 @@
+use Collections
+
+type Stream<T> {
+    List of T items;
+
+    Stream using List of T source {
+        set items = source;
+    }
+
+    static function of<E> using List of E source returns Stream<E> {
+        return new Stream<E>(source);
+    }
+
+    static function empty<E> returns Stream<E> {
+        return new Stream<E>(new List of E());
+    }
+
+    static function range using int start and int endExclusive returns Stream<int> {
+        List of int xs = new List of int();
+        loop int i = start; i < endExclusive; i++ {
+            xs.add(i);
+        }
+        return new Stream<int>(xs);
+    }
+
+    static function rangeClosed using int start and int endInclusive returns Stream<int> {
+        List of int xs = new List of int();
+        loop int i = start; i <= endInclusive; i++ {
+            xs.add(i);
+        }
+        return new Stream<int>(xs);
+    }
+
+    function filter using (T) -> bool predicate returns Stream<T> {
+        List of T out = new List of T();
+        loop int i = 0; i < items.length; i++ {
+            T v = items.get(i);
+            if predicate(v) {
+                out.add(v);
+            }
+        }
+        return new Stream<T>(out);
+    }
+
+    function map<R> using (T) -> R mapper returns Stream<R> {
+        List of R out = new List of R();
+        loop int i = 0; i < items.length; i++ {
+            out.add(mapper(items.get(i)));
+        }
+        return new Stream<R>(out);
+    }
+
+    function flatMap<R> using (T) -> Stream<R> mapper returns Stream<R> {
+        List of R out = new List of R();
+        loop int i = 0; i < items.length; i++ {
+            List of R sub = mapper(items.get(i)).toList();
+            loop int j = 0; j < sub.length; j++ {
+                out.add(sub.get(j));
+            }
+        }
+        return new Stream<R>(out);
+    }
+
+    function sorted using (T, T) -> double comparator returns Stream<T> {
+        List of T out = Collections.copy(items);
+        Collections.sortWith(out, comparator);
+        return new Stream<T>(out);
+    }
+
+    function distinct returns Stream<T> {
+        List of T out = new List of T();
+        loop int i = 0; i < items.length; i++ {
+            T v = items.get(i);
+            if !Collections.contains(out, v) {
+                out.add(v);
+            }
+        }
+        return new Stream<T>(out);
+    }
+
+    function take using int limit returns Stream<T> {
+        List of T out = new List of T();
+        loop int i = 0; i < items.length && i < limit; i++ {
+            out.add(items.get(i));
+        }
+        return new Stream<T>(out);
+    }
+
+    function skip using int countToSkip returns Stream<T> {
+        List of T out = new List of T();
+        int start = countToSkip;
+        if start < 0 {
+            start = 0;
+        }
+        loop int i = start; i < items.length; i++ {
+            out.add(items.get(i));
+        }
+        return new Stream<T>(out);
+    }
+
+    function peek using (T) -> void action returns Stream<T> {
+        List of T out = new List of T();
+        loop int i = 0; i < items.length; i++ {
+            T v = items.get(i);
+            action(v);
+            out.add(v);
+        }
+        return new Stream<T>(out);
+    }
+
+    function forEach using (T) -> void action returns void {
+        loop int i = 0; i < items.length; i++ {
+            action(items.get(i));
+        }
+    }
+
+    function reduce<R> using R identity and (R, T) -> R accumulator returns R {
+        R acc = identity;
+        loop int i = 0; i < items.length; i++ {
+            acc = accumulator(acc, items.get(i));
+        }
+        return acc;
+    }
+
+    function count returns int {
+        return items.length;
+    }
+
+    function anyMatch using (T) -> bool predicate returns bool {
+        loop int i = 0; i < items.length; i++ {
+            if predicate(items.get(i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function allMatch using (T) -> bool predicate returns bool {
+        loop int i = 0; i < items.length; i++ {
+            if !predicate(items.get(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function noneMatch using (T) -> bool predicate returns bool {
+        loop int i = 0; i < items.length; i++ {
+            if predicate(items.get(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function findFirst returns Optional<T> {
+        if items.length == 0 {
+            return Optional.empty<T>();
+        }
+        return Optional.of(items.get(0));
+    }
+
+    function toList returns List of T {
+        return Collections.copy(items);
+    }
+
+    function joining using String sep returns String {
+        List of String parts = new List of String();
+        loop int i = 0; i < items.length; i++ {
+            parts.add(items.get(i) + "");
+        }
+        return _str_join(parts, sep);
+    }
+}

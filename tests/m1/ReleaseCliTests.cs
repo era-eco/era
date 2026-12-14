@@ -78,19 +78,19 @@ namespace Era.M1.Tests
             {
                 ToolResult eraVersion = TestToolRunner.RunTool("era", ws.Root, "--version");
                 Assert.Equal(0, eraVersion.ExitCode, "era --version exit code. StdErr: " + eraVersion.StdErr);
-                Assert.Contains("era 0.1.0", eraVersion.StdOut, "era --version stdout");
+                Assert.Contains("era 0.3.0", eraVersion.StdOut, "era --version stdout");
 
                 ToolResult eraShortVersion = TestToolRunner.RunTool("era", ws.Root, "-v");
                 Assert.Equal(0, eraShortVersion.ExitCode, "era -v exit code. StdErr: " + eraShortVersion.StdErr);
-                Assert.Contains("era 0.1.0", eraShortVersion.StdOut, "era -v stdout");
+                Assert.Contains("era 0.3.0", eraShortVersion.StdOut, "era -v stdout");
 
                 ToolResult eracVersion = TestToolRunner.RunTool("erac", ws.Root, "--version");
                 Assert.Equal(0, eracVersion.ExitCode, "erac --version exit code. StdErr: " + eracVersion.StdErr);
-                Assert.Contains("erac 0.1.0", eracVersion.StdOut, "erac --version stdout");
+                Assert.Contains("erac 0.3.0", eracVersion.StdOut, "erac --version stdout");
 
                 ToolResult eracShortVersion = TestToolRunner.RunTool("erac", ws.Root, "-v");
                 Assert.Equal(0, eracShortVersion.ExitCode, "erac -v exit code. StdErr: " + eracShortVersion.StdErr);
-                Assert.Contains("erac 0.1.0", eracShortVersion.StdOut, "erac -v stdout");
+                Assert.Contains("erac 0.3.0", eracShortVersion.StdOut, "erac -v stdout");
 
                 ToolResult eraHelp = TestToolRunner.RunTool("era", ws.Root, "--help");
                 Assert.Equal(0, eraHelp.ExitCode, "era --help exit code. StdErr: " + eraHelp.StdErr);

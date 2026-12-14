@@ -334,7 +334,7 @@ namespace Era.M1.Compiler.Parser
             {
                 Advance();
                 moduleSpec = target.Lexeme;
-                // Dotted module imports: use helpers.student
+                // Dotted module imports: use helpers.student or use era.base.*
                 while (PeekRawAt(0).Kind == TokenKind.Dot &&
                        PeekRawAt(1).Kind == TokenKind.Ident &&
                        PeekRawAt(1).Span.Line == PeekRawAt(0).Span.Line)
@@ -342,6 +342,14 @@ namespace Era.M1.Compiler.Parser
                     Advance(); // '.'
                     Token seg = Advance(); // Ident
                     moduleSpec = moduleSpec + "." + seg.Lexeme;
+                }
+                if (PeekRawAt(0).Kind == TokenKind.Dot &&
+                    PeekRawAt(1).Kind == TokenKind.Star &&
+                    PeekRawAt(1).Span.Line == PeekRawAt(0).Span.Line)
+                {
+                    Advance(); // '.'
+                    Advance(); // '*'
+                    moduleSpec = moduleSpec + ".*";
                 }
             }
             else
@@ -1694,6 +1702,34 @@ namespace Era.M1.Compiler.Parser
                 || kind == TokenKind.KwPrint;
         }
 
+        private static bool IsBareSingleArgStart(Token anchorTok, Token after)
+        {
+            if (after.Kind == TokenKind.Newline || after.Kind == TokenKind.Eof)
+            {
+                return false;
+            }
+            if (after.Span.Line != anchorTok.Span.Line)
+            {
+                return false;
+            }
+            switch (after.Kind)
+            {
+                case TokenKind.Ident:
+                case TokenKind.StringLiteral:
+                case TokenKind.IntLiteral:
+                case TokenKind.LongLiteral:
+                case TokenKind.FloatLiteral:
+                case TokenKind.DoubleLiteral:
+                case TokenKind.KwTrue:
+                case TokenKind.KwFalse:
+                case TokenKind.KwNull:
+                case TokenKind.KwNew:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private ExprNode ParsePostfix()
         {
             ExprNode expr = ParsePrimary();
@@ -1735,6 +1771,13 @@ namespace Era.M1.Compiler.Parser
                     else if (after.Kind == TokenKind.KwUsing)
                     {
                         List<ExprNode> args = ParseUsingArgs();
+                        expr = new MethodCallExpr(expr, memberTok.Lexeme, methodTypeArgs, args, memberTok.Span);
+                    }
+                    else if (IsBareSingleArgStart(memberTok, after))
+                    {
+                        ExprNode singleArg = ParsePostfix();
+                        var args = new List<ExprNode>(1);
+                        args.Add(singleArg);
                         expr = new MethodCallExpr(expr, memberTok.Lexeme, methodTypeArgs, args, memberTok.Span);
                     }
                     else

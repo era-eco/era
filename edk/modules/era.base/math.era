@@ -1,0 +1,164 @@
+type Math {
+    static double PI = 3.141592653589793;
+    static double E = 2.718281828459045;
+
+    static function min using double left and double right returns double {
+        if left < right {
+            return left;
+        }
+        return right;
+    }
+
+    static function max using double left and double right returns double {
+        if left > right {
+            return left;
+        }
+        return right;
+    }
+
+    static function abs using double value returns double {
+        if value < 0.0 {
+            return 0.0 - value;
+        }
+        return value;
+    }
+
+    static function sign using double value returns double {
+        if value > 0.0 {
+            return 1.0;
+        }
+        if value < 0.0 {
+            return -1.0;
+        }
+        return 0.0;
+    }
+
+    static function clamp using double value, double lower and double upper returns double {
+        if value < lower {
+            return lower;
+        }
+        if value > upper {
+            return upper;
+        }
+        return value;
+    }
+
+    static function isEven using double value returns bool {
+        return Math.floor(value) == value && value % 2.0 == 0.0;
+    }
+
+    static function isOdd using double value returns bool {
+        return Math.floor(value) == value && value % 2.0 != 0.0;
+    }
+
+    static function gcd using double first and double second returns double {
+        double x = Math.abs(Math.floor(first));
+        double y = Math.abs(Math.floor(second));
+        loop y != 0.0 {
+            double r = x % y;
+            x = y;
+            y = r;
+        }
+        return x;
+    }
+
+    static function lcm using double first and double second returns double {
+        if first == 0.0 || second == 0.0 {
+            return 0.0;
+        }
+        double g = Math.gcd(first, second);
+        return Math.abs(Math.floor(first) / g * Math.floor(second));
+    }
+
+    static function factorial using double n returns double {
+        double result = 1.0;
+        loop int i = 2; i <= n; i++ {
+            result = result * i;
+        }
+        return result;
+    }
+
+    static function sqrt using double value returns double {
+        return _math_sqrt(value);
+    }
+
+    static function cbrt using double value returns double {
+        return _math_cbrt(value);
+    }
+
+    static function pow using double baseValue and double exponent returns double {
+        return _math_pow(baseValue, exponent);
+    }
+
+    static function hypot using double x and double y returns double {
+        return _math_hypot(x, y);
+    }
+
+    static function exp using double value returns double {
+        return _math_exp(value);
+    }
+
+    static function log using double value returns double {
+        return _math_log(value);
+    }
+
+    static function log10 using double value returns double {
+        return _math_log(value) / _math_log(10.0);
+    }
+
+    static function log2 using double value returns double {
+        return _math_log(value) / _math_log(2.0);
+    }
+
+    static function sin using double radians returns double {
+        return _math_sin(radians);
+    }
+
+    static function cos using double radians returns double {
+        return _math_cos(radians);
+    }
+
+    static function tan using double radians returns double {
+        return _math_tan(radians);
+    }
+
+    static function asin using double value returns double {
+        return _math_asin(value);
+    }
+
+    static function acos using double value returns double {
+        return _math_acos(value);
+    }
+
+    static function atan using double value returns double {
+        return _math_atan(value);
+    }
+
+    static function atan2 using double y and double x returns double {
+        return _math_atan2(y, x);
+    }
+
+    static function floor using double value returns double {
+        return _math_floor(value);
+    }
+
+    static function ceil using double value returns double {
+        return _math_ceil(value);
+    }
+
+    static function round using double value returns double {
+        return _math_round(value);
+    }
+
+    static function random returns double {
+        return _math_random();
+    }
+
+    static function toRadians using double degrees returns double {
+        return degrees * Math.PI / 180.0;
+    }
+
+    static function toDegrees using double radians returns double {
+        return radians * 180.0 / Math.PI;
+    }
+}

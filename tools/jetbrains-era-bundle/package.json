@@ -1,0 +1,68 @@
+{
+  "name": "era-language-ude",
+  "displayName": "ERA Language & Local UDE",
+  "description": "Syntax highlighting, live diagnostics, outline symbols, and erac/era runner for ERA",
+  "version": "0.3.0",
+  "publisher": "aisdop",
+  "icon": "./icons/era-logo-128.png",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:era",
+    "onCommand:era.compile",
+    "onCommand:era.run",
+    "onCommand:era.openUde"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "era",
+        "aliases": [
+          "ERA",
+          "era"
+        ],
+        "extensions": [
+          ".era"
+        ],
+        "icon": {
+          "light": "./icons/era-logo-32.png",
+          "dark": "./icons/era-logo-32.png"
+        },
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "era-icons",
+        "label": "ERA File Icons",
+        "path": "./icons/era-icon-theme.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "era",
+        "scopeName": "source.era",
+        "path": "./syntaxes/era.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "era.compile",
+        "title": "ERA: Compile Current File (erac)"
+      },
+      {
+        "command": "era.run",
+        "title": "ERA: Run Current File (era)"
+      },
+      {
+        "command": "era.openUde",
+        "title": "ERA: Open Local Desktop UDE"
+      }
+    ]
+  }
+}

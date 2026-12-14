@@ -1,45 +1,63 @@
-# ERA (`v0.2.0`)
+# ERA (`v0.3.0`)
 
-**ERA** is an [AISDOP](AGENTS.md) product: an independent programming language and development ecosystem targeting a January 1, 2027 public beta (target, not a promise).
+**ERA** is an [AISDOP](https://aisdop.tech) product ([era.aisdop.tech](https://era.aisdop.tech)): an independent programming language and development ecosystem targeting a January 1, 2027 public beta (target, not a promise).
 
-ERA ships a cross-platform **`.erab` bytecode compiler (`erac`) and ERA Virtual Machine (`era` / EVM)** runtime (`.erab v1.0–v1.3`), a pure-ERA standard library (`stdlib/`), local editor/IDE tooling (`ude/`), portable packaging scripts, and Docker support.
+- **Website:** [era.aisdop.tech](https://era.aisdop.tech) · **Organization:** [aisdop.tech](https://aisdop.tech)
+- **Repository:** [github.com/era-eco/era](https://github.com/era-eco/era)
+- **Releases:** [github.com/era-eco/era/releases/latest](https://github.com/era-eco/era/releases/latest)
+
+ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.erab` bytecode compiler (`erac`) and ERA Virtual Machine (`era` / EVM)** runtime (`.erab v1.0–v1.3`), 5 Core EDK modules (`edk/`), a pure-ERA standard library (`stdlib/`), local IDE/editor tooling (`ude/` + `tools/jetbrains-era-bundle/`), portable packaging scripts, and Docker support.
 
 > **Start Reading:**
+> - **[EDK Installation Guide (`docs/INSTALL_EDK.md`)](docs/INSTALL_EDK.md)** — Java-JDK-style setup (`C:\Era\edk` / `/opt/era`, `ERA_EDK_DIR`, `PATH`, SHA-256 verification, and `era sdk`)
 > - **[ERA Beginner's Guide (`docs/BEGINNERS_GUIDE.md`)](docs/BEGINNERS_GUIDE.md)** — Zero-to-hero tutorial (`function main`, `of` generics, `using`, `Collections`)
-> - **[Standard Library & Built-In Reference (`docs/STDLIB_REFERENCE.md`)](docs/STDLIB_REFERENCE.md)** — Complete Java-parity & built-in API reference + pure-ERA data/AI roadmap
+> - **[Standard Library & Built-In Reference (`docs/STDLIB_REFERENCE.md`)](docs/STDLIB_REFERENCE.md)** — Complete built-in `.era` standard library API reference + data/AI roadmap
 > - **[Architecture Inch-by-Inch (`docs/ARCHITECTURE_INCH_BY_INCH.md`)](docs/ARCHITECTURE_INCH_BY_INCH.md)** — Deep trace from `.era` source text through `.erab v1.3` to `stdout`
 
 ---
 
-## Architecture & Scope in `v0.2.0`
+## What's New & Architecture in `v0.3.0`
 
+- **ERA Development Kit (`edk/`, `era sdk`):**
+  - Ships 5 modular Core EDK packages under `edk/modules/` (manifest in `edk/edk-release.json`):
+    - `era.base` (`system`, `math`, `io`, `collections`, `stream`, `time`, `regex`)
+    - `era.logging` (structured severity levels and UTC ISO `Logger`)
+    - `era.data` (pure-ERA JSON parser/serializer and RFC-4180 CSV codecs)
+    - `era.security` (`SHA-256`, `SHA-512`, `HMAC-SHA256`, `Base64`, `UUID v4`, cryptographic random hex)
+    - `era.compiler` (`SimpleEraFileObject` programmatic source API)
+  - Inspect installed modules anytime with `era sdk` and run `era run examples/edk_showcase.era`.
 - **Bytecode & EVM Runtime (`bytecode/`, `loader/`, `gc/`, `vm/`, `compiler/m1/`):**
   - Two-stage register-based pipeline compiling `.era` source files into binary `.erab` modules (`v1.0`–`v1.3`) and executing them on `VirtualMachine` with forward CFG dataflow verification (`ErabValidator`), iterative BFS Mark-and-Sweep garbage collection (`GcHeap`), resolved-AST and peephole bytecode optimization (`BytecodeOptimizer`), typed 32/64-bit integer and 32-bit float instructions (`0x2C..0x56`), and VM execution telemetry (`VmProfiler`).
   - Core source is strict C# 5 (`<LangVersion>5</LangVersion>`, `/warn:4 /warnaserror+`) with zero third-party dependencies, building identically with the cross-platform **.NET 10 SDK** (`Era.sln`, `net10.0`) and Windows **.NET Framework 4.0.30319** (`csc.exe` via `compiler/m1/build.ps1`).
   - Independent compiler toolchain goal: LLVM is not a required dependency.
-- **Language & Standard Library (`v0.2.0` Syntax & Pure-ERA Stdlib):**
-  - Java-width primitive types (`int`, `long`, `float`, `double`, `bool`, `void`) and capitalized non-primitives (`String`, `List`, `Map`, `Set`, `Collections`, wrapper aliases `Integer`/`Long`/`Float`/`Double`/`Boolean`, and user `type` declarations).
-  - Readable natural-language ergonomics: `function main` inside any `type`, `of` generics (`List of String`, `Map of Integer and String`), zero-arg `new List` / `new Map` / `new Set` inference, polymorphic `Collections` variables, `using ... and ...` and `(...)` calls, `print a, b, c;`, `String + value`, constructor parameter inference, `list[i]`, ternary `cond ? a : b`, dotted `use helpers.student`, named function callbacks (`filter(isEven)`), and lambdas `(x) => ...`.
-  - Pure-ERA `.era` standard library modules backed by VM native syscalls (`0..63`): `System` & `Convert`, `Math`, `Io` (`StringBuilder`, `Io`, `Scanner`, `File`), `Collections` (`Optional`, `Stack`, `Queue`, `Deque`, `StringMap`, `StringSet`, `Map`, `Set`, `Random`, `Collections`), `Stream`, and `Time` (`Time`, `DateTime`). *(Post-Wave-2 Windows gate PASSED on `preview-0.2`: `compiler\m1\build.ps1` exit `0`, `tests\m1\run_tests.ps1` `116/116` passing, `ude\tests\run_ude_tests.ps1` `8/8` passing, `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`, `scripts\package.ps1` standalone bundle examples exit `0`; Linux CI execution remains unverified locally until pushed to GitHub Actions.)*
-- **Local UDE, LSP & VS Code Extension (`ude/`):**
-  - Windows WPF desktop IDE (`ude.cmd` / `ude/desktop/`), dependency-free stdio JSON-RPC 2.0 Language Server (`ude/lsp/` / `ude/era-lsp.ps1`), and VS Code extension (`ude/vscode/`) with ERA `.era` file icons (`assets/icons/`).
+- **Language & Standard Library (`stdlib/`):**
+  - Explicit primitive types (`int`, `long`, `float`, `double`, `bool`, `void`) and capitalized non-primitives (`String`, `List`, `Map`, `Set`, `Collections`, wrapper aliases `Integer`/`Long`/`Float`/`Double`/`Boolean`, and user `type` declarations).
+  - Readable natural-language ergonomics: `function main` inside any `type`, `of` generics (`List of String`, `Map of Integer and String`), zero-arg `new List` / `new Map` / `new Set` inference, polymorphic `Collections` variables, `using ... and ...` and `(...)` calls, `print a, b, c;`, `String + value`, constructor parameter inference, `list[i]`, ternary `cond ? a : b`, dotted `use era.data` / `use era.base.*`, named function callbacks (`filter(isEven)`), and lambdas `(x) => ...`.
+  - Pure-ERA `.era` standard library modules backed by VM native syscalls (`0..63`): `System` & `Convert`, `Math`, `Io` (`StringBuilder`, `Io`, `Scanner`, `File`), `Collections` (`Optional`, `Stack`, `Queue`, `Deque`, `StringMap`, `StringSet`, `Map`, `Set`, `Random`, `Collections`), `Stream`, and `Time` (`Time`, `DateTime`).
+- **UDE `v0.3.0`, LSP, VS Code & JetBrains (`ude/`, `tools/jetbrains-era-bundle/`):**
+  - Windows WPF desktop IDE (`ude.cmd` / `ude/desktop/`) featuring Light & Dark UI modes, 4 syntax themes (`EraNeon`, `MonokaiShrimp`, `NordFrost`, `CleanDaylight`), starter templates (`EnterpriseTemplates`), recent files, `.erab` bytecode disassembly, and an **EDK Modules** explorer tab.
+  - Dependency-free stdio JSON-RPC 2.0 Language Server (`ude/lsp/` / `ude/era-lsp.ps1`), VS Code extension (`ude/vscode/`) with ERA `.era` file icons (`assets/icons/`), and JetBrains TextMate bundle (`tools/jetbrains-era-bundle/`).
 - **Deferred Roadmap & Frozen Prototypes:**
-  - **Deferred Post-`v0.2.0` Features:** `try`/`catch`/`finally`/`throw` (reserved keywords), inheritance (`extends` / `implements`), `with` deterministic cleanup, `Http`/`Json`/`Ai`/`Vector`/`Matrix`/`Table`/`Csv`, `era serve`, and optional native/ONNX modules remain deferred until explicit capability/design approval.
+  - **Deferred Features:** `try`/`catch`/`finally`/`throw` (reserved keywords), inheritance (`extends` / `implements`), `with` deterministic cleanup, `Http`/`Ai`/`Vector`/`Matrix`/`Table`, `era serve`, and optional native/ONNX modules remain deferred until explicit capability/design approval.
   - **Frozen Native Prototype:** Legacy Windows x64 AOT prototype directories (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) are kept frozen for reference; EVM is the active `0.x` runtime, and Pass 4D (native/JIT backend) remains gated on architecture approval.
 
 ---
 
 ## 30-Second Quickstart
 
-### From a packaged bundle (`scripts/package.sh` or `scripts/package.ps1`)
+### From an Official `v0.3.0` Release Archive (Recommended)
+
+Download `era-0.3.0-win-x64.zip`, `era-0.3.0-linux-x64.tar.gz`, or `era-0.3.0-osx-arm64.tar.gz` from [github.com/era-eco/era/releases/latest](https://github.com/era-eco/era/releases/latest) and follow [docs/INSTALL_EDK.md](docs/INSTALL_EDK.md) to extract to `C:\Era\edk` (Windows) or `/opt/era` (Linux/macOS), set `ERA_EDK_DIR`, and add `bin` to `PATH`.
 
 ```bash
-# Check CLI versions and usage
-era --version       # prints: era 0.1.0
-erac --version      # prints: erac 0.1.0
+# Check CLI versions, usage, and installed EDK modules
+era --version       # prints: era 0.3.0
+erac --version      # prints: erac 0.3.0
+era sdk             # lists Core EDK v0.3.0 modules and ABI
 era --help
 
-# Compile and run an example directly
+# Run the v0.3.0 EDK showcase and core examples
+era run examples/edk_showcase.era
 era run examples/hello_era.era
 era run examples/stdlib_showcase.era
 
@@ -102,9 +120,9 @@ bash benchmarks/run_benchmarks.sh --warmups 1 --runs 1 --no-build
 ### Docker (Linux runtime image)
 
 ```bash
-docker build -t era:0.1.0 .
-docker run --rm era:0.1.0 --version
-docker run --rm era:0.1.0 run examples/hello_era.era
+docker build -t era:0.3.0 .
+docker run --rm era:0.3.0 --version
+docker run --rm era:0.3.0 run examples/edk_showcase.era
 ```
 
 ### Windows (C# 5 `csc.exe` + `.NET 10` SDK)
@@ -157,26 +175,30 @@ Recorded in [benchmarks/results/BASELINE_2026-12-12.md](benchmarks/results/BASEL
 |---|---|
 | `bytecode/`, `loader/`, `gc/`, `vm/` | `.erab` format, validator, Mark-and-Sweep GC, and EVM runtime (`era`) |
 | `compiler/m1/` | C# 5 compiler (`erac`: lexer, parser, semantic analyzer, module loader, register allocator, optimizer, emitter) |
+| `edk/` | Core EDK `v0.3.0` modules (`era.base`, `era.logging`, `era.data`, `era.security`, `era.compiler`) & manifest |
 | `stdlib/` | Pure-ERA standard library (`system`, `math`, `io`, `collections`, `stream`, `time`) |
-| `examples/` | Runnable `v0.1.0` examples (`hello_era.era`, `stdlib_showcase.era`; archived `stage0` samples in `examples/legacy/`) |
-| `tests/m1/` | Core compiler, loader, validator, GC, stdlib, optimizer, and CLI E2E test suite |
+| `examples/` | Runnable examples (`edk_showcase.era`, `hello_era.era`, `program.era`, `stdlib_showcase.era`; archived `stage0` samples in `examples/legacy/`) |
+| `tests/m1/` | Core compiler, loader, validator, GC, stdlib, EDK, optimizer, and CLI E2E test suite |
 | `ude/` | Windows WPF desktop IDE (`ude.cmd`), stdio LSP server, VS Code extension, and UDE tests |
+| `tools/jetbrains-era-bundle/` | JetBrains TextMate syntax & language configuration bundle |
 | `benchmarks/` | 6-workload EVM benchmark suite (`run_benchmarks.ps1`, `run_benchmarks.sh`, `results/BASELINE_2026-12-12.md`) |
 | `scripts/` | Portable packaging scripts (`package.sh`, `package.ps1`) |
-| `docs/` | Architecture, decision records (`docs/decisions/`), and release notes (`docs/RELEASE_v0.1.0.md`) |
-| `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/` | Frozen native Windows x64 prototype (excluded from active `0.1.0` EVM builds) |
+| `docs/` | Installation guide (`INSTALL_EDK.md`), architecture, decision records (`docs/decisions/`), and release notes |
+| `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/` | Frozen native Windows x64 prototype (excluded from active `0.x` EVM builds) |
 
 ---
 
 ## Documentation & Governance
 
-- [docs/BEGINNERS_GUIDE.md](docs/BEGINNERS_GUIDE.md) — Zero-to-hero `v0.2.0` beginner tutorial
-- [docs/STDLIB_REFERENCE.md](docs/STDLIB_REFERENCE.md) — Built-in & Java-parity stdlib reference + pure-ERA data/AI roadmap
+- [docs/INSTALL_EDK.md](docs/INSTALL_EDK.md) — Java-JDK-style EDK `v0.3.0` installation, SHA-256 verification, `ERA_EDK_DIR`, and `PATH` setup
+- [docs/BEGINNERS_GUIDE.md](docs/BEGINNERS_GUIDE.md) — Zero-to-hero `v0.2.0`+ beginner tutorial
+- [docs/STDLIB_REFERENCE.md](docs/STDLIB_REFERENCE.md) — Built-in standard library reference + pure-ERA data/AI roadmap
 - [docs/ARCHITECTURE_INCH_BY_INCH.md](docs/ARCHITECTURE_INCH_BY_INCH.md) — Step-by-step trace from `.era` source to `stdout`
 - [AGENTS.md](AGENTS.md) — Engineering governance and product constraints
-- [SYNTAX_FREEZ.md](SYNTAX_FREEZ.md) — Syntax freeze record for the `0.x` series (implemented in `v0.2.0`)
+- [SYNTAX_FREEZ.md](SYNTAX_FREEZ.md) — Syntax freeze record for the `0.x` series
 - [CHANGELOG.md](CHANGELOG.md) — Release history starting at `v0.1.0`
 - [docs/RELEASE_v0.1.0.md](docs/RELEASE_v0.1.0.md) — `v0.1.0` release notes, compatibility, and verification template
 - [docs/decisions/LANGUAGE_V0_2_DECISION_2026-12-13.md](docs/decisions/LANGUAGE_V0_2_DECISION_2026-12-13.md) — Accepted `v0.2.0` language, `.erab v1.3`, and library decisions
 - [docs/decisions/DECISIONS.md](docs/decisions/DECISIONS.md) — Accepted architectural and milestone decisions
 - [LICENSE](LICENSE) — Apache License, Version 2.0
+- [era.aisdop.tech](https://era.aisdop.tech) · [aisdop.tech](https://aisdop.tech) · [github.com/era-eco/era](https://github.com/era-eco/era)

@@ -1,0 +1,188 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 0.2.0)"
+        required: false
+        default: "0.2.0"
+
+jobs:
+  package-linux:
+    name: Package Linux (linux-x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          RAW="${{ inputs.version }}"
+          if [ -z "$RAW" ]; then
+            RAW="${GITHUB_REF_NAME#v}"
+          fi
+          echo "VERSION=${RAW:-0.2.0}" >> "$GITHUB_ENV"
+
+      - name: Restore, build, and test
+        run: |
+          dotnet build Era.sln --configuration Release
+          dotnet test tests/m1/Era.M1.Tests.csproj --configuration Release --no-build
+
+      - name: Package self-contained Linux bundle
+        run: |
+          STAGE_DIR="dist/era-${{ env.VERSION }}-linux-x64"
+          bash scripts/package.sh "$STAGE_DIR" --runtime linux-x64 --self-contained
+          test "$("$STAGE_DIR/era" --version)" = "era ${{ env.VERSION }}"
+          test "$("$STAGE_DIR/erac" --version)" = "erac ${{ env.VERSION }}"
+          "$STAGE_DIR/era" --help >/dev/null
+          "$STAGE_DIR/erac" --help >/dev/null
+          "$STAGE_DIR/era" run "$STAGE_DIR/examples/program.era"
+          "$STAGE_DIR/era" run "$STAGE_DIR/examples/hello_era.era"
+          "$STAGE_DIR/era" run "$STAGE_DIR/examples/stdlib_showcase.era"
+          test -f "$STAGE_DIR/docs/BEGINNERS_GUIDE.md"
+          tar -C dist -czf "dist/era-${{ env.VERSION }}-linux-x64.tar.gz" "era-${{ env.VERSION }}-linux-x64"
+
+      - name: Upload Linux release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: era-linux-x64
+          path: dist/era-*-linux-x64.tar.gz
+
+  package-macos:
+    name: Package macOS (osx-arm64)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          RAW="${{ inputs.version }}"
+          if [ -z "$RAW" ]; then
+            RAW="${GITHUB_REF_NAME#v}"
+          fi
+          echo "VERSION=${RAW:-0.2.0}" >> "$GITHUB_ENV"
+
+      - name: Restore, build, and test
+        run: |
+          dotnet build Era.sln --configuration Release
+          dotnet test tests/m1/Era.M1.Tests.csproj --configuration Release --no-build
+
+      - name: Package self-contained macOS bundle
+        run: |
+          STAGE_DIR="dist/era-${{ env.VERSION }}-osx-arm64"
+          bash scripts/package.sh "$STAGE_DIR" --runtime osx-arm64 --self-contained
+          test "$("$STAGE_DIR/era" --version)" = "era ${{ env.VERSION }}"
+          test "$("$STAGE_DIR/erac" --version)" = "erac ${{ env.VERSION }}"
+          "$STAGE_DIR/era" --help >/dev/null
+          "$STAGE_DIR/erac" --help >/dev/null
+          "$STAGE_DIR/era" run "$STAGE_DIR/examples/program.era"
+          "$STAGE_DIR/era" run "$STAGE_DIR/examples/hello_era.era"
+          "$STAGE_DIR/era" run "$STAGE_DIR/examples/stdlib_showcase.era"
+          test -f "$STAGE_DIR/docs/BEGINNERS_GUIDE.md"
+          tar -C dist -czf "dist/era-${{ env.VERSION }}-osx-arm64.tar.gz" "era-${{ env.VERSION }}-osx-arm64"
+
+      - name: Upload macOS release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: era-osx-arm64
+          path: dist/era-*-osx-arm64.tar.gz
+
+  package-windows:
+    name: Package Windows (win-x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          $raw = "${{ inputs.version }}"
+          if ([string]::IsNullOrWhiteSpace($raw)) {
+            $raw = "${{ github.ref_name }}" -replace '^v', ''
+          }
+          if ([string]::IsNullOrWhiteSpace($raw)) { $raw = '0.2.0' }
+          "VERSION=$raw" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run M1 and UDE tests
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/m1/run_tests.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File ude/tests/run_ude_tests.ps1
+
+      - name: Package self-contained Windows bundle
+        shell: pwsh
+        run: |
+          $stageDir = "dist\era-$($env:VERSION)-win-x64"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -OutDir $stageDir -Runtime win-x64 -SelfContained
+          $eraVer = (& (Join-Path $stageDir 'era.cmd') --version).Trim()
+          $eracVer = (& (Join-Path $stageDir 'erac.cmd') --version).Trim()
+          if ($eraVer -ne "era $($env:VERSION)") { throw "Unexpected era version: $eraVer" }
+          if ($eracVer -ne "erac $($env:VERSION)") { throw "Unexpected erac version: $eracVer" }
+          & (Join-Path $stageDir 'era.cmd') --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "era --help failed" }
+          & (Join-Path $stageDir 'erac.cmd') --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "erac --help failed" }
+          & (Join-Path $stageDir 'era.cmd') run (Join-Path $stageDir 'examples\program.era')
+          if ($LASTEXITCODE -ne 0) { throw "program.era failed" }
+          & (Join-Path $stageDir 'era.cmd') run (Join-Path $stageDir 'examples\hello_era.era')
+          if ($LASTEXITCODE -ne 0) { throw "hello_era.era failed" }
+          & (Join-Path $stageDir 'era.cmd') run (Join-Path $stageDir 'examples\stdlib_showcase.era')
+          if ($LASTEXITCODE -ne 0) { throw "stdlib_showcase.era failed" }
+          if (-not (Test-Path (Join-Path $stageDir 'docs\BEGINNERS_GUIDE.md'))) { throw "Missing bundled docs" }
+          if (-not (Test-Path (Join-Path $stageDir 'ude.cmd'))) { throw "Missing bundled ude.cmd" }
+          Compress-Archive -Path $stageDir -DestinationPath "dist\era-$($env:VERSION)-win-x64.zip" -Force
+
+      - name: Upload Windows release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: era-win-x64
+          path: dist/era-*-win-x64.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [package-linux, package-macos, package-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaged archives
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-assets
+          sha256sum * > checksums-sha256.txt
+          cat checksums-sha256.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

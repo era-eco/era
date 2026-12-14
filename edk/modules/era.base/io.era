@@ -1,0 +1,439 @@
+type StringBuilder {
+    List of String parts;
+    int charLength;
+
+    StringBuilder {
+        set parts = new List of String();
+        set charLength = 0;
+    }
+
+    function append using String text returns StringBuilder {
+        if text == null {
+            parts.add("null");
+            set charLength = charLength + 4;
+        } else {
+            parts.add(text);
+            set charLength = charLength + text.length;
+        }
+        return this;
+    }
+
+    function appendLine using String text returns StringBuilder {
+        append(text);
+        parts.add("\n");
+        set charLength = charLength + 1;
+        return this;
+    }
+
+    function appendInt using int value returns StringBuilder {
+        String text = _str_from_int(value);
+        parts.add(text);
+        set charLength = charLength + text.length;
+        return this;
+    }
+
+    function appendLong using long value returns StringBuilder {
+        String text = _str_from_long(value);
+        parts.add(text);
+        set charLength = charLength + text.length;
+        return this;
+    }
+
+    function appendFloat using float value returns StringBuilder {
+        String text = _str_from_float(value);
+        parts.add(text);
+        set charLength = charLength + text.length;
+        return this;
+    }
+
+    function appendDouble using double value returns StringBuilder {
+        String text = _str_from_number(value);
+        parts.add(text);
+        set charLength = charLength + text.length;
+        return this;
+    }
+
+    function appendNumber using double value returns StringBuilder {
+        return appendDouble(value);
+    }
+
+    function appendBool using bool value returns StringBuilder {
+        String text = _str_from_bool(value);
+        parts.add(text);
+        set charLength = charLength + text.length;
+        return this;
+    }
+
+    function appendByte using int byteValue returns StringBuilder {
+        String text = _str_from_byte(byteValue);
+        parts.add(text);
+        set charLength = charLength + text.length;
+        return this;
+    }
+
+    function length returns int {
+        return charLength;
+    }
+
+    function count returns int {
+        return parts.length;
+    }
+
+    function clear returns void {
+        parts.clear();
+        set charLength = 0;
+    }
+
+    function toString returns String {
+        return _str_join(parts, "");
+    }
+}
+
+type Io {
+    static function print using String text returns void {
+        if text == null {
+            _io_print("null");
+        } else {
+            _io_print(text);
+        }
+    }
+
+    static function println using String text returns void {
+        if text == null {
+            _io_print("null\n");
+        } else {
+            _io_print(text + "\n");
+        }
+    }
+
+    static function printInt using int value returns void {
+        _io_print(_str_from_int(value));
+    }
+
+    static function printNumber using double value returns void {
+        _io_print(_str_from_number(value));
+    }
+
+    static function readLine returns String {
+        return _io_read_line();
+    }
+
+    static function readByte returns int {
+        return _io_read_byte().toInt();
+    }
+
+    static function writeByte using int byteValue returns void {
+        _io_write_byte(byteValue);
+    }
+
+    static function isSpace using int ch returns bool {
+        return ch == 32 || ch == 9 || ch == 10 || ch == 13;
+    }
+
+    static function readInt returns int {
+        int ch = _io_read_byte().toInt();
+        loop ch != -1 && Io.isSpace(ch) {
+            ch = _io_read_byte().toInt();
+        }
+
+        bool negative = false;
+        if ch == 45 {
+            negative = true;
+            ch = _io_read_byte().toInt();
+        } else if ch == 43 {
+            ch = _io_read_byte().toInt();
+        }
+
+        int value = 0;
+        bool hasDigits = false;
+        loop ch >= 48 && ch <= 57 {
+            int digit = ch - 48;
+            value = value * 10 + digit;
+            hasDigits = true;
+            ch = _io_read_byte().toInt();
+        }
+
+        if !hasDigits {
+            _sys_exit(2);
+        }
+        if negative {
+            return 0 - value;
+        }
+        return value;
+    }
+}
+
+type Scanner {
+    bool useStdin;
+    String sourceText;
+    int pos;
+    int pushed;
+    bool hasPushed;
+    bool eofReached;
+    bool closed;
+
+    Scanner {
+        set useStdin = true;
+        set sourceText = "";
+        set pos = 0;
+        set pushed = -1;
+        set hasPushed = false;
+        set eofReached = false;
+        set closed = false;
+    }
+
+    function initText using String text returns void {
+        set useStdin = false;
+        if text == null {
+            set sourceText = "";
+        } else {
+            set sourceText = text;
+        }
+        set pos = 0;
+        set pushed = -1;
+        set hasPushed = false;
+        set eofReached = false;
+        set closed = false;
+    }
+
+    static function fromText using String text returns Scanner {
+        Scanner scanner = new Scanner();
+        scanner.initText(text);
+        return scanner;
+    }
+
+    function nextChar returns int {
+        if closed {
+            return -1;
+        }
+        if !useStdin {
+            if pos >= sourceText.length {
+                set eofReached = true;
+                return -1;
+            }
+            int ch = sourceText.byteAt(pos);
+            set pos = pos + 1;
+            return ch;
+        }
+        if hasPushed {
+            set hasPushed = false;
+            return pushed;
+        }
+        if eofReached {
+            return -1;
+        }
+        int ch = _io_read_byte().toInt();
+        if ch == -1 {
+            set eofReached = true;
+        }
+        return ch;
+    }
+
+    function unreadChar using int ch returns void {
+        if closed || ch == -1 {
+            return;
+        }
+        if !useStdin {
+            if pos > 0 {
+                set pos = pos - 1;
+                set eofReached = false;
+            }
+            return;
+        }
+        set pushed = ch;
+        set hasPushed = true;
+    }
+
+    function hasNext returns bool {
+        if closed {
+            return false;
+        }
+        int ch = nextChar();
+        loop ch != -1 && Io.isSpace(ch) {
+            ch = nextChar();
+        }
+        if ch == -1 {
+            return false;
+        }
+        unreadChar(ch);
+        return true;
+    }
+
+    function next returns String {
+        if closed {
+            _sys_exit(2);
+        }
+        if !useStdin {
+            loop pos < sourceText.length && Io.isSpace(sourceText.byteAt(pos)) {
+                set pos = pos + 1;
+            }
+            if pos >= sourceText.length {
+                set eofReached = true;
+                _sys_exit(2);
+            }
+            int startPos = pos;
+            loop pos < sourceText.length && !Io.isSpace(sourceText.byteAt(pos)) {
+                set pos = pos + 1;
+            }
+            return sourceText.slice(startPos, pos - startPos);
+        }
+
+        int ch = nextChar();
+        loop ch != -1 && Io.isSpace(ch) {
+            ch = nextChar();
+        }
+        if ch == -1 {
+            _sys_exit(2);
+        }
+        StringBuilder sb = new StringBuilder();
+        loop ch != -1 && !Io.isSpace(ch) {
+            sb.appendByte(ch);
+            ch = nextChar();
+        }
+        if ch != -1 {
+            unreadChar(ch);
+        }
+        return sb.toString();
+    }
+
+    function nextLine returns String {
+        if closed {
+            return "";
+        }
+        if !useStdin {
+            if pos >= sourceText.length {
+                set eofReached = true;
+                return "";
+            }
+            int startPos = pos;
+            loop pos < sourceText.length && sourceText.byteAt(pos) != 10 {
+                set pos = pos + 1;
+            }
+            int endPos = pos;
+            if endPos > startPos && sourceText.byteAt(endPos - 1) == 13 {
+                endPos = endPos - 1;
+            }
+            if pos < sourceText.length && sourceText.byteAt(pos) == 10 {
+                set pos = pos + 1;
+            }
+            return sourceText.slice(startPos, endPos - startPos);
+        }
+
+        StringBuilder sb = new StringBuilder();
+        int ch = nextChar();
+        loop ch != -1 && ch != 10 {
+            if ch != 13 {
+                sb.appendByte(ch);
+            } else {
+                int peek = nextChar();
+                if peek == 10 {
+                    return sb.toString();
+                }
+                sb.appendByte(13);
+                if peek != -1 {
+                    unreadChar(peek);
+                }
+            }
+            ch = nextChar();
+        }
+        return sb.toString();
+    }
+
+    function nextInt returns int {
+        return _str_to_i64(next()).toInt();
+    }
+
+    function nextLong returns long {
+        return _str_to_i64(next());
+    }
+
+    function nextDouble returns double {
+        return _str_to_f64(next());
+    }
+
+    function close returns void {
+        set closed = true;
+        set hasPushed = false;
+        set eofReached = true;
+    }
+}
+
+type File {
+    static function exists using String path returns bool {
+        return _file_exists(path);
+    }
+
+    static function readText using String path returns String {
+        return _file_read_text(path);
+    }
+
+    static function writeText using String path and String content returns void {
+        _file_write_text(path, content);
+    }
+
+    static function appendText using String path and String content returns void {
+        _file_append_text(path, content);
+    }
+
+    static function delete using String path returns bool {
+        return _file_delete(path);
+    }
+
+    static function isDirectory using String path returns bool {
+        return _file_is_dir(path);
+    }
+
+    static function listDir using String path returns List of String {
+        return _file_list_dir(path);
+    }
+
+    static function makeDirs using String path returns void {
+        _file_make_dirs(path);
+    }
+
+    static function readBytes using String path returns List of double {
+        return _file_read_bytes(path);
+    }
+
+    static function writeBytes using String path and List of double bytes returns void {
+        _file_write_bytes(path, bytes);
+    }
+
+    static function readLines using String path returns List of String {
+        String raw = _file_read_text(path);
+        List of String lines = new List of String();
+        int start = 0;
+        int len = raw.length;
+        loop int i = 0; i < len; i++ {
+            int b = raw.byteAt(i);
+            if b == 10 {
+                int endPos = i;
+                if endPos > start && raw.byteAt(endPos - 1) == 13 {
+                    endPos = endPos - 1;
+                }
+                lines.add(raw.slice(start, endPos - start));
+                start = i + 1;
+            }
+        }
+        if start <= len {
+            if start < len || len == 0 {
+                if len > 0 {
+                    int tailLen = len - start;
+                    if tailLen > 0 && raw.byteAt(len - 1) == 13 {
+                        tailLen = tailLen - 1;
+                    }
+                    lines.add(raw.slice(start, tailLen));
+                }
+            }
+        }
+        return lines;
+    }
+
+    static function writeLines using String path and List of String lines returns void {
+        if lines.length == 0 {
+            _file_write_text(path, "");
+            return;
+        }
+        _file_write_text(path, _str_join(lines, "\n") + "\n");
+    }
+}

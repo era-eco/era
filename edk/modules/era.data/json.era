@@ -1,0 +1,366 @@
+// EDK Module: era.data.json
+// Pure-ERA recursive-descent JSON parser and serializer.
+
+type JsonValue {
+    int kind;
+    bool boolVal;
+    double numVal;
+    String strVal;
+    List of JsonValue arrayItems;
+    List of String objectKeys;
+    List of JsonValue objectValues;
+
+    JsonValue using int k {
+        set kind = k;
+        set boolVal = false;
+        set numVal = 0.0;
+        set strVal = "";
+        set arrayItems = new List of JsonValue();
+        set objectKeys = new List of String();
+        set objectValues = new List of JsonValue();
+    }
+
+    static function ofNull returns JsonValue {
+        return new JsonValue(0);
+    }
+
+    function setBoolValue using bool v returns JsonValue {
+        set boolVal = v;
+        return this;
+    }
+
+    function setNumValue using double v returns JsonValue {
+        set numVal = v;
+        return this;
+    }
+
+    function setStrValue using String v returns JsonValue {
+        if v != null {
+            set strVal = v;
+        }
+        return this;
+    }
+
+    function setArrayValue using List of JsonValue items returns JsonValue {
+        if items != null {
+            set arrayItems = items;
+        }
+        return this;
+    }
+
+    function setObjectValue using List of String keys and List of JsonValue values returns JsonValue {
+        if keys != null && values != null {
+            set objectKeys = keys;
+            set objectValues = values;
+        }
+        return this;
+    }
+
+    static function ofBool using bool v returns JsonValue {
+        return new JsonValue(1).setBoolValue(v);
+    }
+
+    static function ofNumber using double v returns JsonValue {
+        return new JsonValue(2).setNumValue(v);
+    }
+
+    static function ofString using String v returns JsonValue {
+        return new JsonValue(3).setStrValue(v);
+    }
+
+    static function ofArray using List of JsonValue items returns JsonValue {
+        return new JsonValue(4).setArrayValue(items);
+    }
+
+    static function ofObject using List of String keys and List of JsonValue values returns JsonValue {
+        return new JsonValue(5).setObjectValue(keys, values);
+    }
+
+    function isNull returns bool { return kind == 0; }
+    function isBool returns bool { return kind == 1; }
+    function isNumber returns bool { return kind == 2; }
+    function isString returns bool { return kind == 3; }
+    function isArray returns bool { return kind == 4; }
+    function isObject returns bool { return kind == 5; }
+
+    function asBool returns bool { return boolVal; }
+    function asNumber returns double { return numVal; }
+    function asInt returns int { return numVal.toInt(); }
+    function asString returns String { return strVal; }
+    function asArray returns List of JsonValue { return arrayItems; }
+    function keys returns List of String { return objectKeys; }
+
+    function size returns int {
+        if kind == 4 { return arrayItems.length; }
+        if kind == 5 { return objectKeys.length; }
+        return 0;
+    }
+
+    function hasKey using String key returns bool {
+        if kind != 5 { return false; }
+        int i = 0;
+        loop (i < objectKeys.length) {
+            if objectKeys.get(i) == key {
+                return true;
+            }
+            i = i + 1;
+        }
+        return false;
+    }
+
+    function get using String key returns JsonValue {
+        if kind != 5 { return JsonValue.ofNull(); }
+        int i = 0;
+        loop (i < objectKeys.length) {
+            if objectKeys.get(i) == key {
+                return objectValues.get(i);
+            }
+            i = i + 1;
+        }
+        return JsonValue.ofNull();
+    }
+
+    function at using int index returns JsonValue {
+        if kind != 4 || index < 0 || index >= arrayItems.length {
+            return JsonValue.ofNull();
+        }
+        return arrayItems.get(index);
+    }
+
+    function setKey using String key and JsonValue val returns JsonValue {
+        if kind != 5 { return this; }
+        int i = 0;
+        loop (i < objectKeys.length) {
+            if objectKeys.get(i) == key {
+                objectValues.set(i, val);
+                return this;
+            }
+            i = i + 1;
+        }
+        objectKeys.add(key);
+        objectValues.add(val);
+        return this;
+    }
+
+    function toString returns String {
+        return Json.stringify(this);
+    }
+}
+
+type JsonCursor {
+    String text;
+    int pos;
+    int len;
+
+    JsonCursor using String input {
+        set text = input;
+        set pos = 0;
+        if input == null {
+            set len = 0;
+        } else {
+            set len = input.length;
+        }
+    }
+
+    function skipWs returns void {
+        loop (pos < len) {
+            String ch = text.charAt(pos);
+            if ch == " " || ch == "\t" || ch == "\r" || ch == "\n" {
+                set pos = pos + 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    function parseValue returns JsonValue {
+        skipWs();
+        if pos >= len {
+            return JsonValue.ofNull();
+        }
+        String ch = text.charAt(pos);
+        if ch == "\"" {
+            return JsonValue.ofString(parseStringLiteral());
+        }
+        if ch == "{" {
+            return parseObjectLiteral();
+        }
+        if ch == "[" {
+            return parseArrayLiteral();
+        }
+        if ch == "t" && text.slice(pos, 4) == "true" {
+            set pos = pos + 4;
+            return JsonValue.ofBool(true);
+        }
+        if ch == "f" && text.slice(pos, 5) == "false" {
+            set pos = pos + 5;
+            return JsonValue.ofBool(false);
+        }
+        if ch == "n" && text.slice(pos, 4) == "null" {
+            set pos = pos + 4;
+            return JsonValue.ofNull();
+        }
+        return parseNumberLiteral();
+    }
+
+    function parseStringLiteral returns String {
+        set pos = pos + 1; // skip opening quote
+        List of String parts = new List of String();
+        loop (pos < len) {
+            String ch = text.charAt(pos);
+            if ch == "\"" {
+                set pos = pos + 1;
+                return _str_join(parts, "");
+            }
+            if ch == "\\" && pos + 1 < len {
+                set pos = pos + 1;
+                String esc = text.charAt(pos);
+                if esc == "n" {
+                    parts.add("\n");
+                } else if esc == "r" {
+                    parts.add("\r");
+                } else if esc == "t" {
+                    parts.add("\t");
+                } else {
+                    parts.add(esc);
+                }
+                set pos = pos + 1;
+            } else {
+                parts.add(ch);
+                set pos = pos + 1;
+            }
+        }
+        return _str_join(parts, "");
+    }
+
+    function parseNumberLiteral returns JsonValue {
+        int start = pos;
+        loop (pos < len) {
+            int code = text.byteAt(pos);
+            bool ok = (code >= 48 && code <= 57) || code == 45 || code == 43 || code == 46 || code == 101 || code == 69;
+            if ok {
+                set pos = pos + 1;
+            } else {
+                break;
+            }
+        }
+        String raw = text.slice(start, pos - start);
+        if _str_is_f64(raw) {
+            return JsonValue.ofNumber(_str_to_f64(raw));
+        }
+        return JsonValue.ofNumber(0.0);
+    }
+
+    function parseArrayLiteral returns JsonValue {
+        set pos = pos + 1; // skip '['
+        List of JsonValue items = new List of JsonValue();
+        skipWs();
+        if pos < len && text.charAt(pos) == "]" {
+            set pos = pos + 1;
+            return JsonValue.ofArray(items);
+        }
+        loop (pos < len) {
+            items.add(parseValue());
+            skipWs();
+            if pos < len && text.charAt(pos) == "," {
+                set pos = pos + 1;
+            } else if pos < len && text.charAt(pos) == "]" {
+                set pos = pos + 1;
+                break;
+            } else {
+                break;
+            }
+        }
+        return JsonValue.ofArray(items);
+    }
+
+    function parseObjectLiteral returns JsonValue {
+        set pos = pos + 1; // skip '{'
+        List of String keys = new List of String();
+        List of JsonValue values = new List of JsonValue();
+        skipWs();
+        if pos < len && text.charAt(pos) == "}" {
+            set pos = pos + 1;
+            return JsonValue.ofObject(keys, values);
+        }
+        loop (pos < len) {
+            skipWs();
+            String key = "";
+            if pos < len && text.charAt(pos) == "\"" {
+                key = parseStringLiteral();
+            }
+            skipWs();
+            if pos < len && text.charAt(pos) == ":" {
+                set pos = pos + 1;
+            }
+            JsonValue val = parseValue();
+            keys.add(key);
+            values.add(val);
+            skipWs();
+            if pos < len && text.charAt(pos) == "," {
+                set pos = pos + 1;
+            } else if pos < len && text.charAt(pos) == "}" {
+                set pos = pos + 1;
+                break;
+            } else {
+                break;
+            }
+        }
+        return JsonValue.ofObject(keys, values);
+    }
+}
+
+type Json {
+    static function parse using String jsonText returns JsonValue {
+        if jsonText == null || jsonText.trim().length == 0 {
+            return JsonValue.ofNull();
+        }
+        JsonCursor cursor = new JsonCursor(jsonText);
+        return cursor.parseValue();
+    }
+
+    static function escape using String raw returns String {
+        if raw == null {
+            return "";
+        }
+        String s = raw.replace("\\", "\\\\");
+        s = s.replace("\"", "\\\"");
+        s = s.replace("\n", "\\n");
+        s = s.replace("\r", "\\r");
+        s = s.replace("\t", "\\t");
+        return s;
+    }
+
+    static function stringify using JsonValue node returns String {
+        if node == null || node.kind == 0 {
+            return "null";
+        }
+        if node.kind == 1 {
+            return _str_from_bool(node.boolVal);
+        }
+        if node.kind == 2 {
+            return _str_from_number(node.numVal);
+        }
+        if node.kind == 3 {
+            return "\"" + Json.escape(node.strVal) + "\"";
+        }
+        if node.kind == 4 {
+            List of String items = new List of String();
+            int i = 0;
+            loop (i < node.arrayItems.length) {
+                items.add(Json.stringify(node.arrayItems.get(i)));
+                i = i + 1;
+            }
+            return "[" + _str_join(items, ",") + "]";
+        }
+        List of String pairs = new List of String();
+        int k = 0;
+        loop (k < node.objectKeys.length) {
+            String keyTxt = "\"" + Json.escape(node.objectKeys.get(k)) + "\"";
+            String valTxt = Json.stringify(node.objectValues.get(k));
+            pairs.add(keyTxt + ":" + valTxt);
+            k = k + 1;
+        }
+        return "{" + _str_join(pairs, ",") + "}";
+    }
+}

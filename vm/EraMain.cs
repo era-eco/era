@@ -13,7 +13,7 @@ namespace Era.M1.Vm
 {
     public static class EraMain
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.3.0";
         private const string UsageText = "Usage: era [--profile] [--max-steps <N>] <file>";
         private const string BuildUsageText = "Usage: era build <file.era> [-o <out.erab>]";
         private const string RunUsageText = "Usage: era run [--profile] [--max-steps <N>] <file.era|file.erab>";
@@ -65,6 +65,12 @@ namespace Era.M1.Vm
             if (string.Equals(args[0], "run", StringComparison.Ordinal))
             {
                 return HandleRun(args, 1, true);
+            }
+
+            if (string.Equals(args[0], "sdk", StringComparison.Ordinal) ||
+                string.Equals(args[0], "modules", StringComparison.Ordinal))
+            {
+                return HandleSdkCommand(args);
             }
 
             return HandleRun(args, 0, false);
@@ -1051,6 +1057,99 @@ namespace Era.M1.Vm
             }
         }
 
+        private static int HandleSdkCommand(string[] args)
+        {
+            if (args.Length > 1 &&
+                !string.Equals(args[1], "--help", StringComparison.Ordinal) &&
+                !string.Equals(args[1], "-h", StringComparison.Ordinal) &&
+                !string.Equals(args[1], "list", StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine("era sdk: unknown argument '" + args[1] + "'");
+                return 2;
+            }
+            if (args.Length > 1 &&
+                (string.Equals(args[1], "--help", StringComparison.Ordinal) ||
+                 string.Equals(args[1], "-h", StringComparison.Ordinal)))
+            {
+                Console.WriteLine("Usage: era sdk [list]");
+                Console.WriteLine("Displays the installed ERA Development Kit (EDK) version and modules.");
+                return 0;
+            }
+
+            string edkRoot = FindEdkRootDir();
+            Console.WriteLine("ERA Development Kit (EDK) " + Version);
+            Console.WriteLine("Bytecode ABI: .erab v1.3");
+            if (string.IsNullOrEmpty(edkRoot))
+            {
+                Console.WriteLine("EDK Location: <not found>");
+                return 0;
+            }
+
+            Console.WriteLine("EDK Location: " + edkRoot);
+            string modulesDir = Path.Combine(edkRoot, "modules");
+            if (Directory.Exists(modulesDir))
+            {
+                string[] dirs = Directory.GetDirectories(modulesDir);
+                Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+                Console.WriteLine("Modules:");
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    string modName = Path.GetFileName(dirs[i]);
+                    string[] files = Directory.GetFiles(dirs[i], "*.era", SearchOption.TopDirectoryOnly);
+                    Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                    string[] fileNames = new string[files.Length];
+                    for (int f = 0; f < files.Length; f++)
+                    {
+                        fileNames[f] = Path.GetFileNameWithoutExtension(files[f]);
+                    }
+                    Console.WriteLine("  - " + modName + " (" + string.Join(", ", fileNames) + ")");
+                }
+            }
+            return 0;
+        }
+
+        private static string FindEdkRootDir()
+        {
+            string envEdk = Environment.GetEnvironmentVariable("ERA_EDK_DIR");
+            if (!string.IsNullOrEmpty(envEdk) && Directory.Exists(Path.Combine(envEdk, "modules")))
+            {
+                return Path.GetFullPath(envEdk);
+            }
+
+            string asmDir = null;
+            try
+            {
+                string loc = typeof(EraMain).Assembly.Location;
+                if (!string.IsNullOrEmpty(loc)) asmDir = Path.GetDirectoryName(loc);
+            }
+            catch
+            {
+            }
+
+            string[] starts = new string[]
+            {
+                asmDir,
+                AppDomain.CurrentDomain.BaseDirectory,
+                Environment.GetEnvironmentVariable("ERA_HOME"),
+                Environment.CurrentDirectory
+            };
+            for (int s = 0; s < starts.Length; s++)
+            {
+                string cur = starts[s];
+                for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(cur); depth++)
+                {
+                    string candidate = Path.Combine(cur, "edk");
+                    if (Directory.Exists(Path.Combine(candidate, "modules")))
+                    {
+                        return Path.GetFullPath(candidate);
+                    }
+                    DirectoryInfo parent = Directory.GetParent(cur);
+                    cur = parent != null ? parent.FullName : null;
+                }
+            }
+            return null;
+        }
+
         private static void PrintHelp(TextWriter writer)
         {
             writer.WriteLine("ERA Runtime & CLI (era) " + Version);
@@ -1058,6 +1157,7 @@ namespace Era.M1.Vm
             writer.WriteLine("Usage:");
             writer.WriteLine("  era run [--profile] [--max-steps <N>] <file.era|file.erab>");
             writer.WriteLine("  era build <file.era> [-o <out.erab>]");
+            writer.WriteLine("  era sdk [list]");
             writer.WriteLine("  era [--profile] [--max-steps <N>] <file>");
             writer.WriteLine("  era --version | -v");
             writer.WriteLine("  era --help | -h");
@@ -1065,6 +1165,7 @@ namespace Era.M1.Vm
             writer.WriteLine("Commands:");
             writer.WriteLine("  run             Compile (if .era) and execute a program on the ERA VM");
             writer.WriteLine("  build           Compile a .era source file to .erab bytecode");
+            writer.WriteLine("  sdk, modules    Inspect installed EDK modules and version");
             writer.WriteLine();
             writer.WriteLine("Options:");
             writer.WriteLine("  --profile       Print VM execution and GC profile summary to stderr");
