@@ -1,0 +1,68 @@
+// ERA Spaces Data Science Demo (num.numpy, data.pandas, viz.matplotlib)
+// Before running: era load numpy pandas matplot to Space
+use NumPy
+use Pandas
+use MatPlot
+use Errors
+
+type SpaceDataScienceDemo {
+    function main {
+        print "Spaces available:", NumPy.isAvailable(), Pandas.isAvailable(), MatPlot.isAvailable();
+
+        // 1. NumPy: 1D/2D NDArray operations and LinAlg
+        NDArray x = NumPy.linspace(0.0, 4.0, 5);
+        NDArray y = NumPy.arange(1.0, 6.0, 1.0);
+        double dotVal = x.dot(y);
+        print "linspace mean/std:", x.mean(), x.std();
+        print "dot(x, y):", dotVal;
+
+        List<double> matData = [2.0, 1.0, 1.0, 3.0];
+        NDArray a = NDArray.of2d(2, 2, matData);
+        NDArray eye2 = NumPy.eye(2);
+        NDArray prod = a.matmul(eye2);
+        double detA = LinAlg.det(a);
+        List<double> rhsData = [5.0, 10.0];
+        NDArray b = NDArray.of1d(rhsData);
+        NDArray sol = LinAlg.solve(a, b);
+        print "matmul(0,0):", prod.at(0, 0), "det(A):", detA, "solve(A,b):", sol.get(0), sol.get(1);
+
+        // 2. Pandas: DataFrame construction, filtering, sorting, groupMean, describe, markdown
+        String csvText = "region,quarter,revenue,units\nNorth,Q1,120.0,10\nSouth,Q1,90.0,8\nNorth,Q2,180.0,15\nSouth,Q2,140.0,12\n";
+        DataFrame df = Pandas.fromCsv(csvText);
+        DataFrame highRev = df.filterGt("revenue", 100.0).sortBy("revenue", false);
+        DataFrame byRegion = df.groupMean("region", "revenue");
+        DataFrame summary = df.describe();
+        print "Filtered & sorted DataFrame:";
+        print highRev.toMarkdown();
+        print "Mean revenue by region:";
+        print byRegion.toMarkdown();
+        print "Summary statistics:";
+        print summary.toMarkdown();
+
+        // 3. MatPlot: line + bar charts -> SVG & HTML
+        Figure fig = MatPlot.figureWithSize(720, 420);
+        fig.setTitle("ERA Data Science Demo");
+        fig.setXLabel("Index / Region");
+        fig.setYLabel("Value");
+        fig.setGrid(true);
+        fig.line(x.toList(), y.toList(), "Trend");
+
+        List<String> regions = byRegion.column("region").toList();
+        List<double> meanRev = byRegion.column("revenue_mean").toDoubles().toList();
+        fig.bar(regions, meanRev, "Mean Revenue");
+
+        String svg = fig.toSvg();
+        String html = fig.toHtml();
+        print "SVG length:", svg.length, "HTML length:", html.length;
+
+        // 4. Explicit close + SpaceError guard
+        fig.close();
+        try {
+            fig.toSvg();
+        } catch SpaceError as err {
+            print "Caught SpaceError after close:", err.getMessage();
+        }
+        df.close();
+        print "DataFrame open after close:", df.isOpen();
+    }
+}

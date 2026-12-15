@@ -1,0 +1,830 @@
+use Errors
+
+type NDArray {
+    int rows;
+    int cols;
+    int ndim;
+    int size;
+    List of double data;
+
+    NDArray using int r, int c, int d and List of double values throws InvalidArgumentError {
+        if values == null {
+            throw new InvalidArgumentError("NDArray values must not be null.");
+        }
+        if r < 0 || c < 0 {
+            throw new InvalidArgumentError("NDArray dimensions must be non-negative.");
+        }
+        if d != 1 && d != 2 {
+            throw new InvalidArgumentError("NDArray ndim must be 1 or 2.");
+        }
+        if r * c != values.length {
+            throw new InvalidArgumentError("NDArray data length does not match rows * cols.");
+        }
+        List of double copied = new List of double;
+        loop int i = 0; i < values.length; i++ {
+            copied.add(values.get(i));
+        }
+        set rows = r;
+        set cols = c;
+        set ndim = d;
+        set size = copied.length;
+        set data = copied;
+    }
+
+    static function of1d using List of double values returns NDArray throws InvalidArgumentError {
+        if values == null {
+            throw new InvalidArgumentError("NDArray.of1d requires a non-null List of double.");
+        }
+        return new NDArray(1, values.length, 1, values);
+    }
+
+    static function of2d using int r, int c and List of double values returns NDArray throws InvalidArgumentError {
+        if values == null {
+            throw new InvalidArgumentError("NDArray.of2d requires a non-null List of double.");
+        }
+        if r < 0 || c < 0 {
+            throw new InvalidArgumentError("NDArray.of2d dimensions must be non-negative.");
+        }
+        if r * c != values.length {
+            throw new InvalidArgumentError("NDArray.of2d data length does not match rows * cols.");
+        }
+        return new NDArray(r, c, 2, values);
+    }
+
+    function shape returns List of int {
+        List of int dims = new List of int;
+        if ndim == 1 {
+            dims.add(size);
+        } else {
+            dims.add(rows);
+            dims.add(cols);
+        }
+        return dims;
+    }
+
+    function copy returns NDArray throws InvalidArgumentError {
+        return new NDArray(rows, cols, ndim, data);
+    }
+
+    function get using int i returns double throws InvalidArgumentError {
+        if i < 0 || i >= size {
+            throw new InvalidArgumentError("NDArray.get index out of bounds: " + _str_from_int(i) + " (size " + _str_from_int(size) + ").");
+        }
+        return data.get(i);
+    }
+
+    function at using int r and int c returns double throws InvalidArgumentError {
+        if r < 0 || r >= rows || c < 0 || c >= cols {
+            throw new InvalidArgumentError("NDArray.at index out of bounds: (" + _str_from_int(r) + ", " + _str_from_int(c) + ") for shape (" + _str_from_int(rows) + ", " + _str_from_int(cols) + ").");
+        }
+        return data.get(r * cols + c);
+    }
+
+    function setAt using int i and double val returns void throws InvalidArgumentError {
+        if i < 0 || i >= size {
+            throw new InvalidArgumentError("NDArray.setAt index out of bounds: " + _str_from_int(i) + " (size " + _str_from_int(size) + ").");
+        }
+        data.set(i, val);
+    }
+
+    function set2d using int r, int c and double val returns void throws InvalidArgumentError {
+        if r < 0 || r >= rows || c < 0 || c >= cols {
+            throw new InvalidArgumentError("NDArray.set2d index out of bounds: (" + _str_from_int(r) + ", " + _str_from_int(c) + ") for shape (" + _str_from_int(rows) + ", " + _str_from_int(cols) + ").");
+        }
+        data.set(r * cols + c, val);
+    }
+
+    function reshape using int r and int c returns NDArray throws InvalidArgumentError {
+        if r < 0 || c < 0 {
+            throw new InvalidArgumentError("NDArray.reshape dimensions must be non-negative.");
+        }
+        if r * c != size {
+            throw new InvalidArgumentError("NDArray.reshape cannot reshape size " + _str_from_int(size) + " into (" + _str_from_int(r) + ", " + _str_from_int(c) + ").");
+        }
+        return new NDArray(r, c, 2, data);
+    }
+
+    function transpose returns NDArray throws InvalidArgumentError {
+        if ndim == 1 {
+            return new NDArray(1, size, 1, data);
+        }
+        List of double out = new List of double;
+        loop int c = 0; c < cols; c++ {
+            loop int r = 0; r < rows; r++ {
+                out.add(data.get(r * cols + c));
+            }
+        }
+        return new NDArray(cols, rows, 2, out);
+    }
+
+    function checkSameShape using NDArray other and String opName returns void throws InvalidArgumentError {
+        if other == null {
+            throw new InvalidArgumentError("NDArray." + opName + " requires a non-null NDArray.");
+        }
+        if ndim != other.ndim || rows != other.rows || cols != other.cols || size != other.size {
+            throw new InvalidArgumentError("NDArray." + opName + " shape mismatch.");
+        }
+    }
+
+    function add using NDArray other returns NDArray throws InvalidArgumentError {
+        checkSameShape(other, "add");
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            out.add(data.get(i) + other.data.get(i));
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function sub using NDArray other returns NDArray throws InvalidArgumentError {
+        checkSameShape(other, "sub");
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            out.add(data.get(i) - other.data.get(i));
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function mul using NDArray other returns NDArray throws InvalidArgumentError {
+        checkSameShape(other, "mul");
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            out.add(data.get(i) * other.data.get(i));
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function div using NDArray other returns NDArray throws InvalidArgumentError, ArithmeticError {
+        checkSameShape(other, "div");
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            double denom = other.data.get(i);
+            if denom == 0.0 {
+                throw new ArithmeticError("Division by zero in NDArray.div at index " + _str_from_int(i) + ".");
+            }
+            out.add(data.get(i) / denom);
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function scale using double factor returns NDArray throws InvalidArgumentError, SpaceError {
+        if _space_available("num.numpy") {
+            long handle = _space_open("num.numpy", "{}");
+            List of double scaled = new List of double;
+            try {
+                String meta = "{\"scale\":" + _str_from_number(factor) + "}";
+                scaled = _space_call_bin(handle, "scale", data, meta);
+            } finally {
+                _space_close(handle);
+            }
+            return new NDArray(rows, cols, ndim, scaled);
+        }
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            out.add(data.get(i) * factor);
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function dot using NDArray other returns double throws InvalidArgumentError, SpaceError {
+        if other == null {
+            throw new InvalidArgumentError("NDArray.dot requires a non-null NDArray.");
+        }
+        if size != other.size {
+            throw new InvalidArgumentError("NDArray.dot requires arrays of equal length (" + _str_from_int(size) + " vs " + _str_from_int(other.size) + ").");
+        }
+        if size == 0 {
+            return 0.0;
+        }
+        if _space_available("num.numpy") {
+            List of double combined = new List of double;
+            loop int i = 0; i < size; i++ {
+                combined.add(data.get(i));
+            }
+            loop int j = 0; j < size; j++ {
+                combined.add(other.data.get(j));
+            }
+            long handle = _space_open("num.numpy", "{}");
+            List of double res = new List of double;
+            try {
+                res = _space_call_bin(handle, "dot", combined, "{}");
+            } finally {
+                _space_close(handle);
+            }
+            return res.get(0);
+        }
+        double acc = 0.0;
+        loop int k = 0; k < size; k++ {
+            acc = acc + data.get(k) * other.data.get(k);
+        }
+        return acc;
+    }
+
+    function matmul using NDArray other returns NDArray throws InvalidArgumentError {
+        if other == null {
+            throw new InvalidArgumentError("NDArray.matmul requires a non-null NDArray.");
+        }
+        if ndim == 2 && other.ndim == 2 {
+            if cols != other.rows {
+                throw new InvalidArgumentError("NDArray.matmul shape mismatch: (" + _str_from_int(rows) + ", " + _str_from_int(cols) + ") x (" + _str_from_int(other.rows) + ", " + _str_from_int(other.cols) + ").");
+            }
+            List of double out = new List of double;
+            loop int r = 0; r < rows; r++ {
+                loop int c = 0; c < other.cols; c++ {
+                    double acc = 0.0;
+                    loop int k = 0; k < cols; k++ {
+                        acc = acc + data.get(r * cols + k) * other.data.get(k * other.cols + c);
+                    }
+                    out.add(acc);
+                }
+            }
+            return new NDArray(rows, other.cols, 2, out);
+        }
+        if ndim == 2 && other.ndim == 1 {
+            if cols != other.size {
+                throw new InvalidArgumentError("NDArray.matmul shape mismatch: (" + _str_from_int(rows) + ", " + _str_from_int(cols) + ") x (" + _str_from_int(other.size) + ").");
+            }
+            List of double out = new List of double;
+            loop int r = 0; r < rows; r++ {
+                double acc = 0.0;
+                loop int k = 0; k < cols; k++ {
+                    acc = acc + data.get(r * cols + k) * other.data.get(k);
+                }
+                out.add(acc);
+            }
+            return new NDArray(1, rows, 1, out);
+        }
+        if ndim == 1 && other.ndim == 2 {
+            if size != other.rows {
+                throw new InvalidArgumentError("NDArray.matmul shape mismatch: (" + _str_from_int(size) + ") x (" + _str_from_int(other.rows) + ", " + _str_from_int(other.cols) + ").");
+            }
+            List of double out = new List of double;
+            loop int c = 0; c < other.cols; c++ {
+                double acc = 0.0;
+                loop int k = 0; k < size; k++ {
+                    acc = acc + data.get(k) * other.data.get(k * other.cols + c);
+                }
+                out.add(acc);
+            }
+            return new NDArray(1, other.cols, 1, out);
+        }
+        if size != other.size {
+            throw new InvalidArgumentError("NDArray.matmul 1D length mismatch: " + _str_from_int(size) + " vs " + _str_from_int(other.size) + ".");
+        }
+        double acc1d = 0.0;
+        loop int idx = 0; idx < size; idx++ {
+            acc1d = acc1d + data.get(idx) * other.data.get(idx);
+        }
+        List of double single = new List of double;
+        single.add(acc1d);
+        return new NDArray(1, 1, 1, single);
+    }
+
+    function computeStats returns List of double throws InvalidArgumentError, SpaceError {
+        if size == 0 {
+            throw new InvalidArgumentError("Cannot compute statistics on an empty NDArray.");
+        }
+        if _space_available("num.numpy") {
+            long handle = _space_open("num.numpy", "{}");
+            List of double stats = new List of double;
+            try {
+                stats = _space_call_bin(handle, "stats", data, "{}");
+            } finally {
+                _space_close(handle);
+            }
+            return stats;
+        }
+        double total = 0.0;
+        double lo = data.get(0);
+        double hi = data.get(0);
+        loop int i = 0; i < size; i++ {
+            double v = data.get(i);
+            total = total + v;
+            if v < lo {
+                lo = v;
+            }
+            if v > hi {
+                hi = v;
+            }
+        }
+        double n = size.toDouble();
+        double avg = total / n;
+        double sq = 0.0;
+        loop int j = 0; j < size; j++ {
+            double diff = data.get(j) - avg;
+            sq = sq + diff * diff;
+        }
+        List of double out = new List of double;
+        out.add(n);
+        out.add(total);
+        out.add(avg);
+        out.add(lo);
+        out.add(hi);
+        out.add(sq / n);
+        return out;
+    }
+
+    function sum returns double throws InvalidArgumentError, SpaceError {
+        if size == 0 {
+            return 0.0;
+        }
+        List of double stats = computeStats();
+        return stats.get(1);
+    }
+
+    function mean returns double throws InvalidArgumentError, SpaceError {
+        List of double stats = computeStats();
+        return stats.get(2);
+    }
+
+    function variance returns double throws InvalidArgumentError, SpaceError {
+        List of double stats = computeStats();
+        return stats.get(5);
+    }
+
+    function std returns double throws InvalidArgumentError, SpaceError {
+        double v = variance();
+        return _math_sqrt(v);
+    }
+
+    function min returns double throws InvalidArgumentError, SpaceError {
+        List of double stats = computeStats();
+        return stats.get(3);
+    }
+
+    function max returns double throws InvalidArgumentError, SpaceError {
+        List of double stats = computeStats();
+        return stats.get(4);
+    }
+
+    function argmin returns int throws InvalidArgumentError {
+        if size == 0 {
+            throw new InvalidArgumentError("Cannot compute argmin on an empty NDArray.");
+        }
+        int bestIdx = 0;
+        double bestVal = data.get(0);
+        loop int i = 1; i < size; i++ {
+            double v = data.get(i);
+            if v < bestVal {
+                bestVal = v;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    function argmax returns int throws InvalidArgumentError {
+        if size == 0 {
+            throw new InvalidArgumentError("Cannot compute argmax on an empty NDArray.");
+        }
+        int bestIdx = 0;
+        double bestVal = data.get(0);
+        loop int i = 1; i < size; i++ {
+            double v = data.get(i);
+            if v > bestVal {
+                bestVal = v;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    function clip using double lo and double hi returns NDArray throws InvalidArgumentError {
+        if lo > hi {
+            throw new InvalidArgumentError("NDArray.clip requires lo <= hi.");
+        }
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            double v = data.get(i);
+            if v < lo {
+                out.add(lo);
+            } else if v > hi {
+                out.add(hi);
+            } else {
+                out.add(v);
+            }
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function abs returns NDArray throws InvalidArgumentError {
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            double v = data.get(i);
+            if v < 0.0 {
+                out.add(0.0 - v);
+            } else {
+                out.add(v);
+            }
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function sqrt returns NDArray throws InvalidArgumentError, ArithmeticError {
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            double v = data.get(i);
+            if v < 0.0 {
+                throw new ArithmeticError("NDArray.sqrt received a negative value at index " + _str_from_int(i) + ".");
+            }
+            out.add(_math_sqrt(v));
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function exp returns NDArray throws InvalidArgumentError {
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            out.add(_math_exp(data.get(i)));
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function log returns NDArray throws InvalidArgumentError, ArithmeticError {
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            double v = data.get(i);
+            if v <= 0.0 {
+                throw new ArithmeticError("NDArray.log requires strictly positive values (index " + _str_from_int(i) + ").");
+            }
+            out.add(_math_log(v));
+        }
+        return new NDArray(rows, cols, ndim, out);
+    }
+
+    function toList returns List of double {
+        List of double out = new List of double;
+        loop int i = 0; i < size; i++ {
+            out.add(data.get(i));
+        }
+        return out;
+    }
+
+    function toString returns String {
+        if ndim == 1 {
+            String text = "[";
+            loop int i = 0; i < size; i++ {
+                if i > 0 {
+                    text = text + ", ";
+                }
+                text = text + _str_from_number(data.get(i));
+            }
+            return text + "]";
+        }
+        String matText = "[";
+        loop int r = 0; r < rows; r++ {
+            if r > 0 {
+                matText = matText + ", ";
+            }
+            matText = matText + "[";
+            loop int c = 0; c < cols; c++ {
+                if c > 0 {
+                    matText = matText + ", ";
+                }
+                matText = matText + _str_from_number(data.get(r * cols + c));
+            }
+            matText = matText + "]";
+        }
+        return matText + "]";
+    }
+}
+
+type LinAlg {
+    static function absVal using double x returns double {
+        if x < 0.0 {
+            return 0.0 - x;
+        }
+        return x;
+    }
+
+    static function norm using NDArray arr returns double throws InvalidArgumentError, SpaceError {
+        if arr == null {
+            throw new InvalidArgumentError("LinAlg.norm requires a non-null NDArray.");
+        }
+        if arr.size == 0 {
+            return 0.0;
+        }
+        return _math_sqrt(arr.dot(arr));
+    }
+
+    static function trace using NDArray mat returns double throws InvalidArgumentError {
+        if mat == null || mat.ndim != 2 || mat.rows != mat.cols {
+            throw new InvalidArgumentError("LinAlg.trace requires a square 2D NDArray.");
+        }
+        double acc = 0.0;
+        loop int i = 0; i < mat.rows; i++ {
+            acc = acc + mat.at(i, i);
+        }
+        return acc;
+    }
+
+    static function det using NDArray mat returns double throws InvalidArgumentError {
+        if mat == null || mat.ndim != 2 || mat.rows != mat.cols {
+            throw new InvalidArgumentError("LinAlg.det requires a square 2D NDArray.");
+        }
+        int n = mat.rows;
+        if n == 0 {
+            return 1.0;
+        }
+        if n == 1 {
+            return mat.at(0, 0);
+        }
+        if n == 2 {
+            return mat.at(0, 0) * mat.at(1, 1) - mat.at(0, 1) * mat.at(1, 0);
+        }
+        List of double work = mat.toList();
+        double sign = 1.0;
+        loop int col = 0; col < n; col++ {
+            int pivotRow = col;
+            double maxAbs = LinAlg.absVal(work.get(col * n + col));
+            loop int r = col + 1; r < n; r++ {
+                double cand = LinAlg.absVal(work.get(r * n + col));
+                if cand > maxAbs {
+                    maxAbs = cand;
+                    pivotRow = r;
+                }
+            }
+            if maxAbs <= 1e-12 {
+                return 0.0;
+            }
+            if pivotRow != col {
+                loop int c = col; c < n; c++ {
+                    double tmp = work.get(col * n + c);
+                    work.set(col * n + c, work.get(pivotRow * n + c));
+                    work.set(pivotRow * n + c, tmp);
+                }
+                sign = 0.0 - sign;
+            }
+            double pivotVal = work.get(col * n + col);
+            loop int r2 = col + 1; r2 < n; r2++ {
+                double factor = work.get(r2 * n + col) / pivotVal;
+                work.set(r2 * n + col, 0.0);
+                loop int c2 = col + 1; c2 < n; c2++ {
+                    double updated = work.get(r2 * n + c2) - factor * work.get(col * n + c2);
+                    work.set(r2 * n + c2, updated);
+                }
+            }
+        }
+        double product = sign;
+        loop int i = 0; i < n; i++ {
+            product = product * work.get(i * n + i);
+        }
+        return product;
+    }
+
+    static function solve using NDArray a and NDArray b returns NDArray throws InvalidArgumentError, ArithmeticError {
+        if a == null || b == null {
+            throw new InvalidArgumentError("LinAlg.solve requires non-null NDArrays.");
+        }
+        if a.ndim != 2 || a.rows != a.cols || a.rows == 0 {
+            throw new InvalidArgumentError("LinAlg.solve requires a non-empty square 2D matrix A.");
+        }
+        int n = a.rows;
+        int nrhs = 1;
+        bool bIs1d = false;
+        if b.ndim == 1 {
+            if b.size != n {
+                throw new InvalidArgumentError("LinAlg.solve vector b length must match A rows.");
+            }
+            bIs1d = true;
+            nrhs = 1;
+        } else {
+            if b.rows != n || b.cols == 0 {
+                throw new InvalidArgumentError("LinAlg.solve matrix b row count must match A rows.");
+            }
+            nrhs = b.cols;
+        }
+
+        List of double workA = a.toList();
+        List of double workB = b.toList();
+
+        loop int col = 0; col < n; col++ {
+            int pivotRow = col;
+            double maxAbs = LinAlg.absVal(workA.get(col * n + col));
+            loop int r = col + 1; r < n; r++ {
+                double cand = LinAlg.absVal(workA.get(r * n + col));
+                if cand > maxAbs {
+                    maxAbs = cand;
+                    pivotRow = r;
+                }
+            }
+            if maxAbs <= 1e-12 {
+                throw new ArithmeticError("LinAlg.solve: matrix is singular.");
+            }
+            if pivotRow != col {
+                loop int c = col; c < n; c++ {
+                    double tmpA = workA.get(col * n + c);
+                    workA.set(col * n + c, workA.get(pivotRow * n + c));
+                    workA.set(pivotRow * n + c, tmpA);
+                }
+                loop int j = 0; j < nrhs; j++ {
+                    double tmpB = workB.get(col * nrhs + j);
+                    workB.set(col * nrhs + j, workB.get(pivotRow * nrhs + j));
+                    workB.set(pivotRow * nrhs + j, tmpB);
+                }
+            }
+            double pivotVal = workA.get(col * n + col);
+            loop int r2 = col + 1; r2 < n; r2++ {
+                double factor = workA.get(r2 * n + col) / pivotVal;
+                workA.set(r2 * n + col, 0.0);
+                loop int c2 = col + 1; c2 < n; c2++ {
+                    double nextA = workA.get(r2 * n + c2) - factor * workA.get(col * n + c2);
+                    workA.set(r2 * n + c2, nextA);
+                }
+                loop int j2 = 0; j2 < nrhs; j2++ {
+                    double nextB = workB.get(r2 * nrhs + j2) - factor * workB.get(col * nrhs + j2);
+                    workB.set(r2 * nrhs + j2, nextB);
+                }
+            }
+        }
+
+        List of double x = new List of double;
+        loop int initIdx = 0; initIdx < n * nrhs; initIdx++ {
+            x.add(0.0);
+        }
+
+        loop int row = n - 1; row >= 0; row-- {
+            double diag = workA.get(row * n + row);
+            if LinAlg.absVal(diag) <= 1e-12 {
+                throw new ArithmeticError("LinAlg.solve: matrix is singular.");
+            }
+            loop int j3 = 0; j3 < nrhs; j3++ {
+                double rhs = workB.get(row * nrhs + j3);
+                loop int c3 = row + 1; c3 < n; c3++ {
+                    rhs = rhs - workA.get(row * n + c3) * x.get(c3 * nrhs + j3);
+                }
+                x.set(row * nrhs + j3, rhs / diag);
+            }
+        }
+
+        if bIs1d {
+            return NDArray.of1d(x);
+        }
+        return NDArray.of2d(n, nrhs, x);
+    }
+
+    static function inv using NDArray mat returns NDArray throws InvalidArgumentError, ArithmeticError {
+        if mat == null || mat.ndim != 2 || mat.rows != mat.cols || mat.rows == 0 {
+            throw new InvalidArgumentError("LinAlg.inv requires a non-empty square 2D NDArray.");
+        }
+        NDArray ident = NumPy.eye(mat.rows);
+        try {
+            return LinAlg.solve(mat, ident);
+        } catch ArithmeticError as err {
+            throw new ArithmeticError("LinAlg.inv: matrix is singular.");
+        }
+    }
+}
+
+type NumPy {
+    static function isAvailable returns bool {
+        return _space_available("num.numpy");
+    }
+
+    static function info returns String {
+        return _space_info("num.numpy");
+    }
+
+    static function openSession returns long {
+        return _space_open("num.numpy", "{}");
+    }
+
+    static function closeSession using long handle returns void {
+        _space_close(handle);
+    }
+
+    static function array using List of double values returns NDArray throws InvalidArgumentError {
+        return NDArray.of1d(values);
+    }
+
+    static function array2d using int r, int c and List of double values returns NDArray throws InvalidArgumentError {
+        return NDArray.of2d(r, c, values);
+    }
+
+    static function zeros using int n returns NDArray throws InvalidArgumentError {
+        if n < 0 {
+            throw new InvalidArgumentError("NumPy.zeros size must be non-negative.");
+        }
+        List of double out = new List of double;
+        loop int i = 0; i < n; i++ {
+            out.add(0.0);
+        }
+        return NDArray.of1d(out);
+    }
+
+    static function zeros2d using int r and int c returns NDArray throws InvalidArgumentError {
+        if r < 0 || c < 0 {
+            throw new InvalidArgumentError("NumPy.zeros2d dimensions must be non-negative.");
+        }
+        List of double out = new List of double;
+        int total = r * c;
+        loop int i = 0; i < total; i++ {
+            out.add(0.0);
+        }
+        return NDArray.of2d(r, c, out);
+    }
+
+    static function ones using int n returns NDArray throws InvalidArgumentError {
+        if n < 0 {
+            throw new InvalidArgumentError("NumPy.ones size must be non-negative.");
+        }
+        List of double out = new List of double;
+        loop int i = 0; i < n; i++ {
+            out.add(1.0);
+        }
+        return NDArray.of1d(out);
+    }
+
+    static function ones2d using int r and int c returns NDArray throws InvalidArgumentError {
+        if r < 0 || c < 0 {
+            throw new InvalidArgumentError("NumPy.ones2d dimensions must be non-negative.");
+        }
+        List of double out = new List of double;
+        int total = r * c;
+        loop int i = 0; i < total; i++ {
+            out.add(1.0);
+        }
+        return NDArray.of2d(r, c, out);
+    }
+
+    static function full using int n and double val returns NDArray throws InvalidArgumentError {
+        if n < 0 {
+            throw new InvalidArgumentError("NumPy.full size must be non-negative.");
+        }
+        List of double out = new List of double;
+        loop int i = 0; i < n; i++ {
+            out.add(val);
+        }
+        return NDArray.of1d(out);
+    }
+
+    static function arange using double start, double stop and double step returns NDArray throws InvalidArgumentError {
+        if step == 0.0 {
+            throw new InvalidArgumentError("NumPy.arange step must not be zero.");
+        }
+        List of double out = new List of double;
+        if step > 0.0 {
+            int k = 0;
+            loop true {
+                double v = start + k.toDouble() * step;
+                if v >= stop {
+                    break;
+                }
+                out.add(v);
+                k++;
+            }
+        } else {
+            int k2 = 0;
+            loop true {
+                double v2 = start + k2.toDouble() * step;
+                if v2 <= stop {
+                    break;
+                }
+                out.add(v2);
+                k2++;
+            }
+        }
+        return NDArray.of1d(out);
+    }
+
+    static function linspace using double start, double stop and int count returns NDArray throws InvalidArgumentError {
+        if count < 0 {
+            throw new InvalidArgumentError("NumPy.linspace count must be non-negative.");
+        }
+        List of double out = new List of double;
+        if count == 0 {
+            return NDArray.of1d(out);
+        }
+        if count == 1 {
+            out.add(start);
+            return NDArray.of1d(out);
+        }
+        double span = stop - start;
+        int denomInt = count - 1;
+        double denom = denomInt.toDouble();
+        loop int i = 0; i < count; i++ {
+            if i == count - 1 {
+                out.add(stop);
+            } else {
+                out.add(start + span * i.toDouble() / denom);
+            }
+        }
+        return NDArray.of1d(out);
+    }
+
+    static function eye using int n returns NDArray throws InvalidArgumentError {
+        if n < 0 {
+            throw new InvalidArgumentError("NumPy.eye size must be non-negative.");
+        }
+        List of double out = new List of double;
+        loop int r = 0; r < n; r++ {
+            loop int c = 0; c < n; c++ {
+                if r == c {
+                    out.add(1.0);
+                } else {
+                    out.add(0.0);
+                }
+            }
+        }
+        return NDArray.of2d(n, n, out);
+    }
+}

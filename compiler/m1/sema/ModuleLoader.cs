@@ -27,6 +27,7 @@ namespace Era.M1.Compiler.Sema
         private sealed class LoadContext
         {
             public readonly List<string> ExtraRoots;
+            public string EntryBaseDir;
             public readonly HashSet<string> VisitingPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public readonly HashSet<string> LoadedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public readonly List<ProgramNode> ImportedModules = new List<ProgramNode>();
@@ -75,6 +76,7 @@ namespace Era.M1.Compiler.Sema
             List<ImportRequest> entryImports = ExtractUseImports(entryTokens);
 
             string baseDir = TryGetDirectoryName(effectivePath);
+            ctx.EntryBaseDir = baseDir;
             if (ShouldAutoImportCollections(entryTokens, entryImports))
             {
                 List<string> colPaths = ResolveImportPaths("Collections", false, baseDir, ctx.ExtraRoots);
@@ -381,7 +383,7 @@ namespace Era.M1.Compiler.Sema
 
         private static void LoadImportRecursive(ImportRequest req, string importingDir, LoadContext ctx)
         {
-            List<string> resolvedPaths = ResolveImportPaths(req.ModuleSpec, req.IsPathLiteral, importingDir, ctx.ExtraRoots);
+            List<string> resolvedPaths = ResolveImportPaths(req.ModuleSpec, req.IsPathLiteral, importingDir, ctx.ExtraRoots, ctx.EntryBaseDir);
             if (resolvedPaths.Count == 0)
             {
                 if (!req.IsPathLiteral)
@@ -617,6 +619,11 @@ namespace Era.M1.Compiler.Sema
 
         private static List<string> ResolveImportPaths(string spec, bool isPathLiteral, string importingDir, List<string> extraRoots)
         {
+            return ResolveImportPaths(spec, isPathLiteral, importingDir, extraRoots, null);
+        }
+
+        private static List<string> ResolveImportPaths(string spec, bool isPathLiteral, string importingDir, List<string> extraRoots, string entryBaseDir)
+        {
             var results = new List<string>();
             if (string.IsNullOrEmpty(spec)) return results;
 
@@ -699,12 +706,12 @@ namespace Era.M1.Compiler.Sema
             }
 
             // 6. Probe loaded Spaces (.era/space/index.json and %ERA_SPACE_HOME%/active.json)
-            if (ProbeSpaceModules(spec, importingDir, extraRoots, results)) return results;
+            if (ProbeSpaceModules(spec, importingDir, extraRoots, entryBaseDir, results)) return results;
 
             return results;
         }
 
-        private static bool ProbeSpaceModules(string moduleSpec, string baseDir, List<string> extraRoots, List<string> results)
+        private static bool ProbeSpaceModules(string moduleSpec, string baseDir, List<string> extraRoots, string entryBaseDir, List<string> results)
         {
             if (string.IsNullOrEmpty(moduleSpec))
             {
@@ -716,6 +723,13 @@ namespace Era.M1.Compiler.Sema
 
             // 1. Project index from importing file's directory
             if (TryProbeSpaceRoot(baseDir, moduleSpec, wantsBundle, visitedRoots, results))
+            {
+                return true;
+            }
+
+            // 1b. Project index from entry file's directory (for transitive Space imports inside cached facades)
+            if (!string.IsNullOrEmpty(entryBaseDir) &&
+                TryProbeSpaceRoot(entryBaseDir, moduleSpec, wantsBundle, visitedRoots, results))
             {
                 return true;
             }

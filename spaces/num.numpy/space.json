@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "num.numpy",
+  "version": "1.0.0",
+  "abiVersion": "space-abi-1",
+  "name": "NumPy Numerical Space",
+  "description": "N-dimensional numerical arrays, vectorized math, statistics, and linear algebra for ERA.",
+  "license": "MIT",
+  "experimental": false,
+  "aliases": [
+    "numpy",
+    "np"
+  ],
+  "tags": [
+    "numeric",
+    "ndarray",
+    "linear-algebra",
+    "math",
+    "stats"
+  ],
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "space-abi-1",
+    "timeoutMs": 30000,
+    "experimental": false
+  },
+  "exports": {
+    "NumPy": "facades/numpy.era",
+    "era.space.num.numpy": "facades/numpy.era"
+  }
+}

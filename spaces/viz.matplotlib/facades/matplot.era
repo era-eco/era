@@ -1,0 +1,841 @@
+use Errors
+use Io
+use NumPy
+
+type PlotSeries {
+    String kind;
+    List of double x;
+    List of double y;
+    List of String labels;
+    String label;
+    String color;
+
+    PlotSeries using String seriesKind, List of double xVals, List of double yVals, List of String catLabels, String seriesLabel and String seriesColor throws InvalidArgumentError {
+        if seriesKind == null || seriesKind.trim() == "" {
+            throw new InvalidArgumentError("PlotSeries kind must not be empty.");
+        }
+        List of double xCopy = new List of double();
+        if xVals != null {
+            loop int i = 0; i < xVals.length; i++ {
+                xCopy.add(xVals.get(i));
+            }
+        }
+        List of double yCopy = new List of double();
+        if yVals != null {
+            loop int j = 0; j < yVals.length; j++ {
+                yCopy.add(yVals.get(j));
+            }
+        }
+        List of String lblCopy = new List of String();
+        if catLabels != null {
+            loop int k = 0; k < catLabels.length; k++ {
+                String c = catLabels.get(k);
+                if c == null {
+                    lblCopy.add("");
+                } else {
+                    lblCopy.add(c);
+                }
+            }
+        }
+        String lbl = seriesLabel;
+        if lbl == null {
+            lbl = "";
+        }
+        String clr = seriesColor;
+        if clr == null || clr == "" {
+            clr = "#2563eb";
+        }
+        set kind = seriesKind;
+        set x = xCopy;
+        set y = yCopy;
+        set labels = lblCopy;
+        set label = lbl;
+        set color = clr;
+    }
+
+    function pointCount returns int {
+        return y.length;
+    }
+}
+
+type Figure {
+    int width;
+    int height;
+    String title;
+    String xLabel;
+    String yLabel;
+    bool gridEnabled;
+    List of PlotSeries seriesList;
+    long spaceHandle;
+    bool sessionOpen;
+    bool closedFlag;
+
+    Figure using int w and int h throws InvalidArgumentError, SpaceError {
+        if w < 200 || h < 150 {
+            throw new InvalidArgumentError("Figure size must be at least 200x150 (got " + _str_from_int(w) + "x" + _str_from_int(h) + ").");
+        }
+        set width = w;
+        set height = h;
+        set title = "";
+        set xLabel = "";
+        set yLabel = "";
+        set gridEnabled = true;
+        set seriesList = new List of PlotSeries();
+        set closedFlag = false;
+
+        if _space_available("viz.matplotlib") {
+            set spaceHandle = _space_open("viz.matplotlib", "{}");
+            set sessionOpen = true;
+        } else {
+            set spaceHandle = -1L;
+            set sessionOpen = false;
+        }
+    }
+
+    static function paletteColor using int idx returns String {
+        int slot = idx % 8;
+        if slot == 0 {
+            return "#2563eb";
+        }
+        if slot == 1 {
+            return "#dc2626";
+        }
+        if slot == 2 {
+            return "#16a34a";
+        }
+        if slot == 3 {
+            return "#d97706";
+        }
+        if slot == 4 {
+            return "#7c3aed";
+        }
+        if slot == 5 {
+            return "#0891b2";
+        }
+        if slot == 6 {
+            return "#db2777";
+        }
+        return "#4b5563";
+    }
+
+    static function escapeXml using String raw returns String {
+        if raw == null {
+            return "";
+        }
+        String s = raw.replace("&", "&amp;");
+        s = s.replace("<", "&lt;");
+        s = s.replace(">", "&gt;");
+        s = s.replace("\"", "&quot;");
+        s = s.replace("'", "&apos;");
+        return s;
+    }
+
+    static function formatNum using double val returns String {
+        double rounded = _math_round(val * 100.0) / 100.0;
+        if rounded == 0.0 {
+            rounded = 0.0;
+        }
+        return _str_from_number(rounded);
+    }
+
+    function isOpen returns bool {
+        return sessionOpen && !closedFlag;
+    }
+
+    function close returns void {
+        set closedFlag = true;
+        if sessionOpen {
+            set sessionOpen = false;
+            _space_close(spaceHandle);
+        }
+    }
+
+    function ensureActive returns void throws SpaceError {
+        if closedFlag {
+            throw new SpaceError("Figure session is already closed.");
+        }
+    }
+
+    function seriesCount returns int {
+        return seriesList.length;
+    }
+
+    function setSize using int w and int h returns void throws InvalidArgumentError, SpaceError {
+        ensureActive();
+        if w < 200 || h < 150 {
+            throw new InvalidArgumentError("Figure.setSize requires width >= 200 and height >= 150.");
+        }
+        set width = w;
+        set height = h;
+    }
+
+    function setTitle using String text returns void throws SpaceError {
+        ensureActive();
+        if text == null {
+            set title = "";
+        } else {
+            set title = text;
+        }
+    }
+
+    function setXLabel using String text returns void throws SpaceError {
+        ensureActive();
+        if text == null {
+            set xLabel = "";
+        } else {
+            set xLabel = text;
+        }
+    }
+
+    function setYLabel using String text returns void throws SpaceError {
+        ensureActive();
+        if text == null {
+            set yLabel = "";
+        } else {
+            set yLabel = text;
+        }
+    }
+
+    function setGrid using bool enabled returns void throws SpaceError {
+        ensureActive();
+        set gridEnabled = enabled;
+    }
+
+    function line using List of double xVals, List of double yVals and String seriesLabel returns void throws InvalidArgumentError, SpaceError {
+        ensureActive();
+        if xVals == null || yVals == null {
+            throw new InvalidArgumentError("Figure.line requires non-null x and y lists.");
+        }
+        if xVals.length == 0 || xVals.length != yVals.length {
+            throw new InvalidArgumentError("Figure.line requires non-empty x and y lists of equal length.");
+        }
+        String clr = Figure.paletteColor(seriesList.length);
+        seriesList.add(new PlotSeries("line", xVals, yVals, new List of String(), seriesLabel, clr));
+    }
+
+    function scatter using List of double xVals, List of double yVals and String seriesLabel returns void throws InvalidArgumentError, SpaceError {
+        ensureActive();
+        if xVals == null || yVals == null {
+            throw new InvalidArgumentError("Figure.scatter requires non-null x and y lists.");
+        }
+        if xVals.length == 0 || xVals.length != yVals.length {
+            throw new InvalidArgumentError("Figure.scatter requires non-empty x and y lists of equal length.");
+        }
+        String clr = Figure.paletteColor(seriesList.length);
+        seriesList.add(new PlotSeries("scatter", xVals, yVals, new List of String(), seriesLabel, clr));
+    }
+
+    function bar using List of String catLabels, List of double values and String seriesLabel returns void throws InvalidArgumentError, SpaceError {
+        ensureActive();
+        if catLabels == null || values == null {
+            throw new InvalidArgumentError("Figure.bar requires non-null labels and values lists.");
+        }
+        if catLabels.length == 0 || catLabels.length != values.length {
+            throw new InvalidArgumentError("Figure.bar requires non-empty labels and values lists of equal length.");
+        }
+        List of double xCoords = new List of double();
+        loop int i = 0; i < values.length; i++ {
+            xCoords.add(i.toDouble());
+        }
+        String clr = Figure.paletteColor(seriesList.length);
+        seriesList.add(new PlotSeries("bar", xCoords, values, catLabels, seriesLabel, clr));
+    }
+
+    function hist using List of double values, int bins and String seriesLabel returns void throws InvalidArgumentError, SpaceError {
+        ensureActive();
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Figure.hist requires a non-empty list of values.");
+        }
+        if bins < 1 {
+            throw new InvalidArgumentError("Figure.hist requires bins >= 1.");
+        }
+        NDArray arr = NDArray.of1d(values);
+        double lo = arr.min();
+        double hi = arr.max();
+        if hi == lo {
+            hi = lo + 1.0;
+        }
+        double binWidth = (hi - lo) / bins.toDouble();
+
+        List of double counts = new List of double();
+        List of double centers = new List of double();
+        List of String binLabels = new List of String();
+        loop int b = 0; b < bins; b++ {
+            counts.add(0.0);
+            double edgeLo = lo + b.toDouble() * binWidth;
+            double edgeHi = edgeLo + binWidth;
+            centers.add((edgeLo + edgeHi) / 2.0);
+            binLabels.add(Figure.formatNum(edgeLo) + "-" + Figure.formatNum(edgeHi));
+        }
+
+        loop int i = 0; i < values.length; i++ {
+            double v = values.get(i);
+            int idx = _math_floor((v - lo) / binWidth).toInt();
+            if idx < 0 {
+                idx = 0;
+            }
+            if idx >= bins {
+                idx = bins - 1;
+            }
+            counts.set(idx, counts.get(idx) + 1.0);
+        }
+
+        String clr = Figure.paletteColor(seriesList.length);
+        seriesList.add(new PlotSeries("hist", centers, counts, binLabels, seriesLabel, clr));
+    }
+
+    function toSvg returns String throws SpaceError {
+        ensureActive();
+
+        int padLeft = 75;
+        int padRight = 30;
+        int padTop = 55;
+        int padBottom = 65;
+
+        bool hasLegend = false;
+        int barSeriesCount = 0;
+        bool hasBar = false;
+        bool hasHist = false;
+        List of String categoryTicks = new List of String();
+
+        loop int sIdx = 0; sIdx < seriesList.length; sIdx++ {
+            PlotSeries ps = seriesList.get(sIdx);
+            if ps.label != "" {
+                hasLegend = true;
+            }
+            if ps.kind == "bar" {
+                hasBar = true;
+                barSeriesCount = barSeriesCount + 1;
+                if categoryTicks.length == 0 {
+                    categoryTicks = ps.labels;
+                }
+            }
+            if ps.kind == "hist" {
+                hasHist = true;
+            }
+        }
+
+        if hasLegend {
+            padTop = 72;
+        }
+
+        double plotX = padLeft.toDouble();
+        double plotY = padTop.toDouble();
+        double plotW = (width - padLeft - padRight).toDouble();
+        double plotH = (height - padTop - padBottom).toDouble();
+        if plotW < 60.0 {
+            plotW = 60.0;
+        }
+        if plotH < 50.0 {
+            plotH = 50.0;
+        }
+
+        // Compute data domain
+        bool hasData = false;
+        double xMin = 0.0;
+        double xMax = 1.0;
+        double yMin = 0.0;
+        double yMax = 1.0;
+
+        loop int sIdx = 0; sIdx < seriesList.length; sIdx++ {
+            PlotSeries ps = seriesList.get(sIdx);
+            loop int i = 0; i < ps.y.length; i++ {
+                double xv = ps.x.get(i);
+                double yv = ps.y.get(i);
+                if !hasData {
+                    xMin = xv;
+                    xMax = xv;
+                    yMin = yv;
+                    yMax = yv;
+                    hasData = true;
+                } else {
+                    if xv < xMin {
+                        xMin = xv;
+                    }
+                    if xv > xMax {
+                        xMax = xv;
+                    }
+                    if yv < yMin {
+                        yMin = yv;
+                    }
+                    if yv > yMax {
+                        yMax = yv;
+                    }
+                }
+            }
+        }
+
+        if hasBar {
+            xMin = xMin - 0.5;
+            xMax = xMax + 0.5;
+        } else if hasHist && hasData {
+            double halfStep = 0.5;
+            loop int sIdx = 0; sIdx < seriesList.length; sIdx++ {
+                PlotSeries ps = seriesList.get(sIdx);
+                if ps.kind == "hist" && ps.x.length >= 2 {
+                    halfStep = (ps.x.get(1) - ps.x.get(0)) / 2.0;
+                }
+            }
+            xMin = xMin - halfStep;
+            xMax = xMax + halfStep;
+        }
+
+        if hasBar || hasHist {
+            if yMin > 0.0 {
+                yMin = 0.0;
+            }
+            if yMax < 0.0 {
+                yMax = 0.0;
+            }
+        }
+
+        if xMax == xMin {
+            xMin = xMin - 1.0;
+            xMax = xMax + 1.0;
+        }
+        if yMax == yMin {
+            yMin = yMin - 1.0;
+            yMax = yMax + 1.0;
+        } else {
+            double yPad = (yMax - yMin) * 0.08;
+            if yMin < 0.0 || (!hasBar && !hasHist) {
+                yMin = yMin - yPad;
+            }
+            yMax = yMax + yPad;
+        }
+
+        double xSpan = xMax - xMin;
+        double ySpan = yMax - yMin;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"");
+        sb.appendInt(width);
+        sb.append("\" height=\"");
+        sb.appendInt(height);
+        sb.append("\" viewBox=\"0 0 ");
+        sb.appendInt(width);
+        sb.append(" ");
+        sb.appendInt(height);
+        sb.append("\">\n");
+
+        // Canvas background
+        sb.append("  <rect x=\"0\" y=\"0\" width=\"");
+        sb.appendInt(width);
+        sb.append("\" height=\"");
+        sb.appendInt(height);
+        sb.append("\" fill=\"#ffffff\" stroke=\"#e2e8f0\" stroke-width=\"1\" rx=\"6\"/>\n");
+
+        // Title
+        if title != "" {
+            sb.append("  <text x=\"");
+            sb.append(Figure.formatNum(width.toDouble() / 2.0));
+            sb.append("\" y=\"28\" text-anchor=\"middle\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"17\" font-weight=\"600\" fill=\"#0f172a\">");
+            sb.append(Figure.escapeXml(title));
+            sb.append("</text>\n");
+        }
+
+        // Legend row
+        if hasLegend {
+            double legX = plotX;
+            double legY = 48.0;
+            loop int sIdx = 0; sIdx < seriesList.length; sIdx++ {
+                PlotSeries ps = seriesList.get(sIdx);
+                if ps.label != "" {
+                    sb.append("  <rect x=\"");
+                    sb.append(Figure.formatNum(legX));
+                    sb.append("\" y=\"");
+                    sb.append(Figure.formatNum(legY - 9.0));
+                    sb.append("\" width=\"12\" height=\"12\" rx=\"2\" fill=\"");
+                    sb.append(ps.color);
+                    sb.append("\"/>\n");
+                    sb.append("  <text x=\"");
+                    sb.append(Figure.formatNum(legX + 17.0));
+                    sb.append("\" y=\"");
+                    sb.append(Figure.formatNum(legY + 1.0));
+                    sb.append("\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"12\" fill=\"#334155\">");
+                    sb.append(Figure.escapeXml(ps.label));
+                    sb.append("</text>\n");
+                    legX = legX + 28.0 + (ps.label.length.toDouble() * 7.2);
+                }
+            }
+        }
+
+        // Plot frame background
+        sb.append("  <rect x=\"");
+        sb.append(Figure.formatNum(plotX));
+        sb.append("\" y=\"");
+        sb.append(Figure.formatNum(plotY));
+        sb.append("\" width=\"");
+        sb.append(Figure.formatNum(plotW));
+        sb.append("\" height=\"");
+        sb.append(Figure.formatNum(plotH));
+        sb.append("\" fill=\"#f8fafc\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>\n");
+
+        // Y-axis ticks & horizontal gridlines
+        int yTicks = 5;
+        loop int t = 0; t <= yTicks; t++ {
+            double frac = t.toDouble() / yTicks.toDouble();
+            double yVal = yMin + frac * ySpan;
+            double py = plotY + plotH - frac * plotH;
+            if gridEnabled && t > 0 && t < yTicks {
+                sb.append("  <line x1=\"");
+                sb.append(Figure.formatNum(plotX));
+                sb.append("\" y1=\"");
+                sb.append(Figure.formatNum(py));
+                sb.append("\" x2=\"");
+                sb.append(Figure.formatNum(plotX + plotW));
+                sb.append("\" y2=\"");
+                sb.append(Figure.formatNum(py));
+                sb.append("\" stroke=\"#e2e8f0\" stroke-width=\"1\" stroke-dasharray=\"4,4\"/>\n");
+            }
+            sb.append("  <line x1=\"");
+            sb.append(Figure.formatNum(plotX - 5.0));
+            sb.append("\" y1=\"");
+            sb.append(Figure.formatNum(py));
+            sb.append("\" x2=\"");
+            sb.append(Figure.formatNum(plotX));
+            sb.append("\" y2=\"");
+            sb.append(Figure.formatNum(py));
+            sb.append("\" stroke=\"#475569\" stroke-width=\"1\"/>\n");
+            sb.append("  <text x=\"");
+            sb.append(Figure.formatNum(plotX - 9.0));
+            sb.append("\" y=\"");
+            sb.append(Figure.formatNum(py + 4.0));
+            sb.append("\" text-anchor=\"end\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"11\" fill=\"#475569\">");
+            sb.append(Figure.escapeXml(Figure.formatNum(yVal)));
+            sb.append("</text>\n");
+        }
+
+        // X-axis ticks & vertical gridlines
+        if hasBar && categoryTicks.length > 0 {
+            loop int i = 0; i < categoryTicks.length; i++ {
+                double xv = i.toDouble();
+                double px = plotX + ((xv - xMin) / xSpan) * plotW;
+                sb.append("  <line x1=\"");
+                sb.append(Figure.formatNum(px));
+                sb.append("\" y1=\"");
+                sb.append(Figure.formatNum(plotY + plotH));
+                sb.append("\" x2=\"");
+                sb.append(Figure.formatNum(px));
+                sb.append("\" y2=\"");
+                sb.append(Figure.formatNum(plotY + plotH + 5.0));
+                sb.append("\" stroke=\"#475569\" stroke-width=\"1\"/>\n");
+                sb.append("  <text x=\"");
+                sb.append(Figure.formatNum(px));
+                sb.append("\" y=\"");
+                sb.append(Figure.formatNum(plotY + plotH + 20.0));
+                sb.append("\" text-anchor=\"middle\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"11\" fill=\"#475569\">");
+                sb.append(Figure.escapeXml(categoryTicks.get(i)));
+                sb.append("</text>\n");
+            }
+        } else {
+            int xTicks = 5;
+            loop int t = 0; t <= xTicks; t++ {
+                double frac = t.toDouble() / xTicks.toDouble();
+                double xVal = xMin + frac * xSpan;
+                double px = plotX + frac * plotW;
+                if gridEnabled && t > 0 && t < xTicks {
+                    sb.append("  <line x1=\"");
+                    sb.append(Figure.formatNum(px));
+                    sb.append("\" y1=\"");
+                    sb.append(Figure.formatNum(plotY));
+                    sb.append("\" x2=\"");
+                    sb.append(Figure.formatNum(px));
+                    sb.append("\" y2=\"");
+                    sb.append(Figure.formatNum(plotY + plotH));
+                    sb.append("\" stroke=\"#e2e8f0\" stroke-width=\"1\" stroke-dasharray=\"4,4\"/>\n");
+                }
+                sb.append("  <line x1=\"");
+                sb.append(Figure.formatNum(px));
+                sb.append("\" y1=\"");
+                sb.append(Figure.formatNum(plotY + plotH));
+                sb.append("\" x2=\"");
+                sb.append(Figure.formatNum(px));
+                sb.append("\" y2=\"");
+                sb.append(Figure.formatNum(plotY + plotH + 5.0));
+                sb.append("\" stroke=\"#475569\" stroke-width=\"1\"/>\n");
+                sb.append("  <text x=\"");
+                sb.append(Figure.formatNum(px));
+                sb.append("\" y=\"");
+                sb.append(Figure.formatNum(plotY + plotH + 20.0));
+                sb.append("\" text-anchor=\"middle\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"11\" fill=\"#475569\">");
+                sb.append(Figure.escapeXml(Figure.formatNum(xVal)));
+                sb.append("</text>\n");
+            }
+        }
+
+        // Render bar & histogram series first so lines/scatters appear on top
+        double baselineVal = 0.0;
+        if baselineVal < yMin {
+            baselineVal = yMin;
+        }
+        if baselineVal > yMax {
+            baselineVal = yMax;
+        }
+        double basePy = plotY + plotH - ((baselineVal - yMin) / ySpan) * plotH;
+
+        int barOrdinal = 0;
+        loop int sIdx = 0; sIdx < seriesList.length; sIdx++ {
+            PlotSeries ps = seriesList.get(sIdx);
+            if ps.kind == "bar" {
+                double groupWidthPx = (0.72 / xSpan) * plotW;
+                double singleBarW = groupWidthPx / barSeriesCount.toDouble();
+                if singleBarW < 4.0 {
+                    singleBarW = 4.0;
+                }
+                loop int i = 0; i < ps.y.length; i++ {
+                    double xv = ps.x.get(i);
+                    double yv = ps.y.get(i);
+                    double centerPx = plotX + ((xv - xMin) / xSpan) * plotW;
+                    double barX = centerPx - groupWidthPx / 2.0 + barOrdinal.toDouble() * singleBarW;
+                    double valPy = plotY + plotH - ((yv - yMin) / ySpan) * plotH;
+                    double rectY = valPy;
+                    double rectH = basePy - valPy;
+                    if rectH < 0.0 {
+                        rectY = basePy;
+                        rectH = 0.0 - rectH;
+                    }
+                    sb.append("  <rect x=\"");
+                    sb.append(Figure.formatNum(barX));
+                    sb.append("\" y=\"");
+                    sb.append(Figure.formatNum(rectY));
+                    sb.append("\" width=\"");
+                    sb.append(Figure.formatNum(singleBarW - 1.0));
+                    sb.append("\" height=\"");
+                    sb.append(Figure.formatNum(rectH));
+                    sb.append("\" fill=\"");
+                    sb.append(ps.color);
+                    sb.append("\" fill-opacity=\"0.82\" rx=\"2\"/>\n");
+                }
+                barOrdinal = barOrdinal + 1;
+            } else if ps.kind == "hist" {
+                double binSpan = 1.0;
+                if ps.x.length >= 2 {
+                    binSpan = ps.x.get(1) - ps.x.get(0);
+                }
+                double barW = (binSpan / xSpan) * plotW;
+                if barW < 3.0 {
+                    barW = 3.0;
+                }
+                loop int i = 0; i < ps.y.length; i++ {
+                    double xv = ps.x.get(i);
+                    double yv = ps.y.get(i);
+                    double centerPx = plotX + ((xv - xMin) / xSpan) * plotW;
+                    double barX = centerPx - barW / 2.0;
+                    double valPy = plotY + plotH - ((yv - yMin) / ySpan) * plotH;
+                    double rectH = basePy - valPy;
+                    if rectH < 0.0 {
+                        rectH = 0.0;
+                    }
+                    sb.append("  <rect x=\"");
+                    sb.append(Figure.formatNum(barX));
+                    sb.append("\" y=\"");
+                    sb.append(Figure.formatNum(valPy));
+                    sb.append("\" width=\"");
+                    sb.append(Figure.formatNum(barW - 1.0));
+                    sb.append("\" height=\"");
+                    sb.append(Figure.formatNum(rectH));
+                    sb.append("\" fill=\"");
+                    sb.append(ps.color);
+                    sb.append("\" fill-opacity=\"0.78\" stroke=\"#ffffff\" stroke-width=\"1\"/>\n");
+                }
+            }
+        }
+
+        // Render line & scatter series
+        loop int sIdx = 0; sIdx < seriesList.length; sIdx++ {
+            PlotSeries ps = seriesList.get(sIdx);
+            if ps.kind == "line" {
+                StringBuilder pts = new StringBuilder();
+                loop int i = 0; i < ps.y.length; i++ {
+                    double px = plotX + ((ps.x.get(i) - xMin) / xSpan) * plotW;
+                    double py = plotY + plotH - ((ps.y.get(i) - yMin) / ySpan) * plotH;
+                    if i > 0 {
+                        pts.append(" ");
+                    }
+                    pts.append(Figure.formatNum(px));
+                    pts.append(",");
+                    pts.append(Figure.formatNum(py));
+                }
+                sb.append("  <polyline fill=\"none\" stroke=\"");
+                sb.append(ps.color);
+                sb.append("\" stroke-width=\"2.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\" points=\"");
+                sb.append(pts.toString());
+                sb.append("\"/>\n");
+                loop int i = 0; i < ps.y.length; i++ {
+                    double px = plotX + ((ps.x.get(i) - xMin) / xSpan) * plotW;
+                    double py = plotY + plotH - ((ps.y.get(i) - yMin) / ySpan) * plotH;
+                    sb.append("  <circle cx=\"");
+                    sb.append(Figure.formatNum(px));
+                    sb.append("\" cy=\"");
+                    sb.append(Figure.formatNum(py));
+                    sb.append("\" r=\"3\" fill=\"");
+                    sb.append(ps.color);
+                    sb.append("\"/>\n");
+                }
+            } else if ps.kind == "scatter" {
+                loop int i = 0; i < ps.y.length; i++ {
+                    double px = plotX + ((ps.x.get(i) - xMin) / xSpan) * plotW;
+                    double py = plotY + plotH - ((ps.y.get(i) - yMin) / ySpan) * plotH;
+                    sb.append("  <circle cx=\"");
+                    sb.append(Figure.formatNum(px));
+                    sb.append("\" cy=\"");
+                    sb.append(Figure.formatNum(py));
+                    sb.append("\" r=\"4.5\" fill=\"");
+                    sb.append(ps.color);
+                    sb.append("\" fill-opacity=\"0.85\" stroke=\"#ffffff\" stroke-width=\"1\"/>\n");
+                }
+            }
+        }
+
+        // Axis lines
+        sb.append("  <line x1=\"");
+        sb.append(Figure.formatNum(plotX));
+        sb.append("\" y1=\"");
+        sb.append(Figure.formatNum(plotY));
+        sb.append("\" x2=\"");
+        sb.append(Figure.formatNum(plotX));
+        sb.append("\" y2=\"");
+        sb.append(Figure.formatNum(plotY + plotH));
+        sb.append("\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n");
+        sb.append("  <line x1=\"");
+        sb.append(Figure.formatNum(plotX));
+        sb.append("\" y1=\"");
+        sb.append(Figure.formatNum(plotY + plotH));
+        sb.append("\" x2=\"");
+        sb.append(Figure.formatNum(plotX + plotW));
+        sb.append("\" y2=\"");
+        sb.append(Figure.formatNum(plotY + plotH));
+        sb.append("\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n");
+
+        // Axis labels
+        if xLabel != "" {
+            sb.append("  <text x=\"");
+            sb.append(Figure.formatNum(plotX + plotW / 2.0));
+            sb.append("\" y=\"");
+            sb.append(Figure.formatNum(height.toDouble() - 14.0));
+            sb.append("\" text-anchor=\"middle\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"13\" font-weight=\"500\" fill=\"#1e293b\">");
+            sb.append(Figure.escapeXml(xLabel));
+            sb.append("</text>\n");
+        }
+        if yLabel != "" {
+            double yMid = plotY + plotH / 2.0;
+            sb.append("  <text x=\"20\" y=\"");
+            sb.append(Figure.formatNum(yMid));
+            sb.append("\" text-anchor=\"middle\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"13\" font-weight=\"500\" fill=\"#1e293b\" transform=\"rotate(-90 20 ");
+            sb.append(Figure.formatNum(yMid));
+            sb.append(")\">");
+            sb.append(Figure.escapeXml(yLabel));
+            sb.append("</text>\n");
+        }
+
+        sb.append("</svg>");
+        return sb.toString();
+    }
+
+    function saveSvg using String path returns void throws InvalidArgumentError, SpaceError {
+        ensureActive();
+        if path == null || path.trim() == "" {
+            throw new InvalidArgumentError("Figure.saveSvg requires a non-empty path.");
+        }
+        File.writeText(path, toSvg());
+    }
+
+    function toHtml returns String throws SpaceError {
+        ensureActive();
+        String svgMarkup = toSvg();
+        String pageTitle = title;
+        if pageTitle == "" {
+            pageTitle = "ERA MatPlot Figure";
+        }
+        String safeTitle = Figure.escapeXml(pageTitle);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("<!DOCTYPE html>\n");
+        sb.append("<html lang=\"en\">\n");
+        sb.append("<head>\n");
+        sb.append("  <meta charset=\"UTF-8\"/>\n");
+        sb.append("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/>\n");
+        sb.append("  <title>");
+        sb.append(safeTitle);
+        sb.append("</title>\n");
+        sb.append("  <style>\n");
+        sb.append("    :root { --bg: #f1f5f9; --card: #ffffff; --fg: #0f172a; --muted: #64748b; --border: #cbd5e1; }\n");
+        sb.append("    body.dark { --bg: #0f172a; --card: #1e293b; --fg: #f8fafc; --muted: #94a3b8; --border: #334155; }\n");
+        sb.append("    body { margin: 0; padding: 24px; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); display: flex; justify-content: center; }\n");
+        sb.append("    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; max-width: 100%; box-shadow: 0 8px 24px rgba(15,23,42,0.08); }\n");
+        sb.append("    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }\n");
+        sb.append("    .toolbar h1 { margin: 0; font-size: 16px; font-weight: 600; }\n");
+        sb.append("    .actions { display: flex; gap: 8px; }\n");
+        sb.append("    button { border: 1px solid var(--border); background: transparent; color: var(--fg); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; }\n");
+        sb.append("    button:hover { opacity: 0.85; }\n");
+        sb.append("    .chart-wrap { overflow-x: auto; }\n");
+        sb.append("  </style>\n");
+        sb.append("</head>\n");
+        sb.append("<body>\n");
+        sb.append("  <div class=\"card\">\n");
+        sb.append("    <div class=\"toolbar\">\n");
+        sb.append("      <h1>");
+        sb.append(safeTitle);
+        sb.append("</h1>\n");
+        sb.append("      <div class=\"actions\">\n");
+        sb.append("        <button type=\"button\" onclick=\"document.body.classList.toggle('dark')\">Toggle Theme</button>\n");
+        sb.append("        <button type=\"button\" onclick=\"downloadSvg()\">Download SVG</button>\n");
+        sb.append("      </div>\n");
+        sb.append("    </div>\n");
+        sb.append("    <div class=\"chart-wrap\" id=\"era-chart\">\n");
+        sb.append(svgMarkup);
+        sb.append("\n    </div>\n");
+        sb.append("  </div>\n");
+        sb.append("  <script>\n");
+        sb.append("    function downloadSvg() {\n");
+        sb.append("      var svg = document.querySelector('#era-chart svg');\n");
+        sb.append("      if (!svg) return;\n");
+        sb.append("      var blob = new Blob([svg.outerHTML], { type: 'image/svg+xml;charset=utf-8' });\n");
+        sb.append("      var url = URL.createObjectURL(blob);\n");
+        sb.append("      var a = document.createElement('a');\n");
+        sb.append("      a.href = url;\n");
+        sb.append("      a.download = 'figure.svg';\n");
+        sb.append("      a.click();\n");
+        sb.append("      URL.revokeObjectURL(url);\n");
+        sb.append("    }\n");
+        sb.append("  </script>\n");
+        sb.append("</body>\n");
+        sb.append("</html>");
+        return sb.toString();
+    }
+
+    function saveHtml using String path returns void throws InvalidArgumentError, SpaceError {
+        ensureActive();
+        if path == null || path.trim() == "" {
+            throw new InvalidArgumentError("Figure.saveHtml requires a non-empty path.");
+        }
+        File.writeText(path, toHtml());
+    }
+}
+
+type MatPlot {
+    static function isAvailable returns bool {
+        return _space_available("viz.matplotlib");
+    }
+
+    static function info returns String {
+        return _space_info("viz.matplotlib");
+    }
+
+    static function openSession returns long throws SpaceError {
+        return _space_open("viz.matplotlib", "{}");
+    }
+
+    static function closeSession using long handle returns void {
+        _space_close(handle);
+    }
+
+    static function figure returns Figure throws InvalidArgumentError, SpaceError {
+        return new Figure(800, 500);
+    }
+
+    static function figureWithSize using int w and int h returns Figure throws InvalidArgumentError, SpaceError {
+        return new Figure(w, h);
+    }
+}
