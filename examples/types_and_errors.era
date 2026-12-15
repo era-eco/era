@@ -1,0 +1,86 @@
+// ERA Primitives, Capitalized Types, and Structured Error Handling Example
+use Errors
+use Collections
+
+type ValidationError {
+    String message;
+    String kind;
+    String stackTrace;
+
+    ValidationError using String message {
+        set message = message;
+        set kind = "ValidationError";
+        set stackTrace = "";
+    }
+
+    function getMessage returns String {
+        return message;
+    }
+
+    function toString returns String {
+        return kind + ": " + message;
+    }
+}
+
+function parsePositiveScore using String raw returns int throws ParseError, ValidationError {
+    int score = Integer.parse(raw.trim());
+    if score < 0 || score > 100 {
+        throw new ValidationError("Score must be between 0 and 100");
+    }
+    return score;
+}
+
+function findGrade using int score returns Optional of char {
+    if score >= 90 {
+        return Optional.of('A');
+    }
+    if score >= 75 {
+        return Optional.of('B');
+    }
+    if score >= 50 {
+        return Optional.of('C');
+    }
+    return Optional.empty<char>();
+}
+
+type Main {
+    function main {
+        // Lowercase primitives (value types)
+        byte minGrade = 0;
+        short maxBonus = 250;
+        int basePoints = 80;
+        long totalRequests = 5000000000L;
+        float ratio = 0.75f;
+        double average = 88.5;
+        bool passed = true;
+        char badge = 'E';
+
+        print "Primitives:", minGrade, maxBonus, basePoints, totalRequests, ratio, average, passed, badge;
+
+        // Capitalized non-primitives & collections
+        List of String inputs = ["92", "abc", "150", "40"];
+        List of Integer validScores = new List of Integer;
+
+        loop int i = 0; i < inputs.size; i++ {
+            String raw = inputs[i];
+            try {
+                int parsed = parsePositiveScore(raw);
+                validScores.add(parsed);
+                Optional of char grade = findGrade(parsed);
+                if grade.isPresent() {
+                    print "Accepted:", parsed, "-> grade", grade.get();
+                } else {
+                    print "Accepted:", parsed, "-> needs review";
+                }
+            } catch ParseError as pe {
+                print "Parse failed for", raw + ":", pe.getMessage();
+            } catch ValidationError as ve {
+                print "Validation failed for", raw + ":", ve.toString();
+            } finally {
+                print "Processed entry", i + 1;
+            }
+        }
+
+        print "Valid scores stored:", validScores.size;
+    }
+}

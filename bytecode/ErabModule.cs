@@ -146,6 +146,36 @@ namespace Era.M1.Bytecode
         }
     }
 
+    public sealed class ErabExceptionHandler
+    {
+        public uint FuncIndex;
+        public uint TryStartOffset;
+        public uint TryEndOffset;
+        public uint HandlerOffset;
+        public int CatchTypeId;
+        public ushort CatchReg;
+
+        public ErabExceptionHandler()
+        {
+        }
+
+        public ErabExceptionHandler(
+            uint funcIndex,
+            uint tryStartOffset,
+            uint tryEndOffset,
+            uint handlerOffset,
+            int catchTypeId,
+            ushort catchReg)
+        {
+            FuncIndex = funcIndex;
+            TryStartOffset = tryStartOffset;
+            TryEndOffset = tryEndOffset;
+            HandlerOffset = handlerOffset;
+            CatchTypeId = catchTypeId;
+            CatchReg = catchReg;
+        }
+    }
+
     public sealed class ErabModule
     {
         public const ushort CurrentMajorVersion = 1;
@@ -153,6 +183,8 @@ namespace Era.M1.Bytecode
         public const ushort V11MinorVersion = 1;
         public const ushort V12MinorVersion = 2;
         public const ushort V13MinorVersion = 3;
+        public const ushort V14MinorVersion = 4;
+        public const ushort V15MinorVersion = 5;
         public const int MaxFileBytes = 16 * 1024 * 1024;
 
         public byte[] Magic;
@@ -167,6 +199,7 @@ namespace Era.M1.Bytecode
         public readonly List<Instruction> Instructions;
         public readonly List<ErabTypeDesc> Types;
         public readonly List<ErabFuncSig> Signatures;
+        public readonly List<ErabExceptionHandler> ExceptionHandlers;
 
         private readonly Dictionary<string, uint> _symbolLookup;
         private readonly Dictionary<long, ushort> _numberConstLookup;
@@ -189,6 +222,7 @@ namespace Era.M1.Bytecode
             Instructions = new List<Instruction>();
             Types = new List<ErabTypeDesc>();
             Signatures = new List<ErabFuncSig>();
+            ExceptionHandlers = new List<ErabExceptionHandler>();
 
             _symbolLookup = new Dictionary<string, uint>(StringComparer.Ordinal);
             _numberConstLookup = new Dictionary<long, ushort>();

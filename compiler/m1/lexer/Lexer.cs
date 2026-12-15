@@ -26,6 +26,9 @@ namespace Era.M1.Compiler.Lexer
             { "float", TokenKind.KwFloat },
             { "double", TokenKind.KwDouble },
             { "bool", TokenKind.KwBool },
+            { "byte", TokenKind.KwByte },
+            { "short", TokenKind.KwShort },
+            { "char", TokenKind.KwChar },
             { "void", TokenKind.KwVoid },
             { "end", TokenKind.KwEnd },
             { "true", TokenKind.KwTrue },
@@ -42,17 +45,19 @@ namespace Era.M1.Compiler.Lexer
             { "null", TokenKind.KwNull },
             { "use", TokenKind.KwUse },
             { "static", TokenKind.KwStatic },
-            { "const", TokenKind.KwConst }
+            { "const", TokenKind.KwConst },
+            { "try", TokenKind.KwTry },
+            { "catch", TokenKind.KwCatch },
+            { "finally", TokenKind.KwFinally },
+            { "throw", TokenKind.KwThrow },
+            { "throws", TokenKind.KwThrows },
+            { "fail", TokenKind.KwFail }
         };
 
         private static readonly HashSet<string> ReservedFutureKeywords = new HashSet<string>(StringComparer.Ordinal)
         {
             "class",
             "Class",
-            "try",
-            "catch",
-            "finally",
-            "throw",
             "extends",
             "implements",
             "interface",
@@ -69,9 +74,6 @@ namespace Era.M1.Compiler.Lexer
             "package",
             "import",
             "final",
-            "byte",
-            "short",
-            "char",
             "own",
             "move",
             "borrow",
@@ -161,6 +163,12 @@ namespace Era.M1.Compiler.Lexer
                 if (ch == '"')
                 {
                     tokens.Add(ReadStringLiteral());
+                    continue;
+                }
+
+                if (ch == '\'')
+                {
+                    tokens.Add(ReadCharLiteral());
                     continue;
                 }
 
@@ -620,6 +628,7 @@ namespace Era.M1.Compiler.Lexer
                         case 't': sb.Append('\t'); break;
                         case '\\': sb.Append('\\'); break;
                         case '"': sb.Append('"'); break;
+                        case '\'': sb.Append('\''); break;
                         case '0': sb.Append('\0'); break;
                         default:
                             throw new LexerException(
@@ -635,6 +644,95 @@ namespace Era.M1.Compiler.Lexer
             }
 
             throw new LexerException("Unterminated string literal", startSpan);
+        }
+
+        private Token ReadCharLiteral()
+        {
+            var startSpan = CurrentSpan();
+            Advance(); // opening '\''
+
+            if (IsAtEnd() || Peek() == '\r' || Peek() == '\n')
+            {
+                throw new LexerException("Unterminated character literal", startSpan);
+            }
+
+            if (Peek() == '\'')
+            {
+                throw new LexerException("Empty character literal", startSpan);
+            }
+
+            char value;
+            if (Peek() == '\\')
+            {
+                SourceSpan escSpan = CurrentSpan();
+                Advance(); // '\\'
+                if (IsAtEnd())
+                {
+                    throw new LexerException("Unterminated character literal", startSpan);
+                }
+                char esc = Peek();
+                Advance();
+                switch (esc)
+                {
+                    case 'n': value = '\n'; break;
+                    case 'r': value = '\r'; break;
+                    case 't': value = '\t'; break;
+                    case '\\': value = '\\'; break;
+                    case '\'': value = '\''; break;
+                    case '"': value = '"'; break;
+                    case '0': value = '\0'; break;
+                    case 'u':
+                        {
+                            int code = 0;
+                            for (int i = 0; i < 4; i++)
+                            {
+                                if (IsAtEnd())
+                                {
+                                    throw new LexerException("Invalid unicode escape sequence in character literal", escSpan);
+                                }
+                                int digit = ParseHexDigit(Peek());
+                                if (digit < 0)
+                                {
+                                    throw new LexerException("Invalid unicode escape sequence in character literal", escSpan);
+                                }
+                                code = (code << 4) | digit;
+                                Advance();
+                            }
+                            value = (char)code;
+                            break;
+                        }
+                    default:
+                        throw new LexerException(
+                            string.Format("Invalid escape sequence '\\{0}' in character literal", esc),
+                            escSpan);
+                }
+            }
+            else
+            {
+                value = Peek();
+                Advance();
+            }
+
+            if (IsAtEnd() || Peek() == '\r' || Peek() == '\n')
+            {
+                throw new LexerException("Unterminated character literal", startSpan);
+            }
+
+            if (Peek() != '\'')
+            {
+                throw new LexerException("Character literal must contain a single character", startSpan);
+            }
+
+            Advance(); // closing '\''
+            return new Token(TokenKind.CharLiteral, value.ToString(), (long)(int)value, false, startSpan);
+        }
+
+        private static int ParseHexDigit(char c)
+        {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+            if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+            return -1;
         }
 
         private bool IsAtEnd()

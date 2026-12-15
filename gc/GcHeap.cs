@@ -130,6 +130,13 @@ namespace Era.M1.Gc
         private readonly Stack<int> _freeSlots;
         private readonly int _minThreshold;
         private int _threshold;
+        private Dictionary<int, ExternalHandleEntry> _externalHandles;
+
+        private sealed class ExternalHandleEntry
+        {
+            public long Handle;
+            public Action<long> Releaser;
+        }
 
         public GcHeap()
             : this(DefaultCollectionThreshold)
@@ -160,6 +167,72 @@ namespace Era.M1.Gc
         public long TotalCollections { get; private set; }
         public long TotalFreed { get; private set; }
 
+        /// <summary>
+        /// Associates an external (non-GC) resource handle with a heap object. When the object slot is
+        /// reclaimed by Sweep(), the releaser is invoked once (errors swallowed). Objects without a
+        /// registration pay no cost: the table is created lazily.
+        /// </summary>
+        public void RegisterExternalHandle(int objectId, long handle, Action<long> releaser)
+        {
+            if (releaser == null)
+            {
+                throw new ArgumentNullException("releaser");
+            }
+            if (objectId < 0 || objectId >= _slots.Count || _slots[objectId] == null)
+            {
+                throw new ArgumentOutOfRangeException("objectId");
+            }
+            if (_externalHandles == null)
+            {
+                _externalHandles = new Dictionary<int, ExternalHandleEntry>();
+            }
+            ExternalHandleEntry entry = new ExternalHandleEntry();
+            entry.Handle = handle;
+            entry.Releaser = releaser;
+            _externalHandles[objectId] = entry;
+        }
+
+        public bool UnregisterExternalHandle(int objectId)
+        {
+            if (_externalHandles == null)
+            {
+                return false;
+            }
+            return _externalHandles.Remove(objectId);
+        }
+
+        public int ExternalHandleCount
+        {
+            get { return _externalHandles == null ? 0 : _externalHandles.Count; }
+        }
+
+        /// <summary>Releases every still-registered external handle (VM teardown). Errors are swallowed.</summary>
+        public void ReleaseAllExternalHandles()
+        {
+            if (_externalHandles == null || _externalHandles.Count == 0)
+            {
+                return;
+            }
+            List<ExternalHandleEntry> pending = new List<ExternalHandleEntry>(_externalHandles.Values);
+            _externalHandles.Clear();
+            for (int i = 0; i < pending.Count; i++)
+            {
+                InvokeReleaserSafely(pending[i]);
+            }
+        }
+
+        private static void InvokeReleaserSafely(ExternalHandleEntry entry)
+        {
+            try
+            {
+                entry.Releaser(entry.Handle);
+            }
+            catch (Exception)
+            {
+                // Cleanup errors must never break collection or teardown.
+            }
+        }
+
         public int Allocate(object obj)
         {
             HeapObject managed = obj as HeapObject ?? new LegacyOpaqueObj(obj);
@@ -173,9 +246,11 @@ namespace Era.M1.Gc
                 throw new ArgumentNullException("obj");
             }
 
+            obj.Marked = false;
+
             if (scanner != null && LiveObjectCount >= _threshold)
             {
-                Collect(scanner);
+                CollectCore(scanner, obj);
             }
 
             int slotId;
@@ -251,6 +326,11 @@ namespace Era.M1.Gc
 
         public void Collect(RootScanner scanner)
         {
+            CollectCore(scanner, null);
+        }
+
+        private void CollectCore(RootScanner scanner, HeapObject pendingObject)
+        {
             TotalCollections++;
 
             var markQueue = new Queue<int>();
@@ -267,28 +347,53 @@ namespace Era.M1.Gc
                 }
             };
 
-            if (scanner != null)
+            try
             {
-                scanner(delegate(EraValue root)
+                if (scanner != null)
                 {
-                    if (root.Kind == ValueKind.ObjectRef && root.ObjectId >= 0)
+                    scanner(delegate(EraValue root)
                     {
-                        markObjectId(root.ObjectId);
-                    }
-                });
-            }
-
-            while (markQueue.Count > 0)
-            {
-                int currentId = markQueue.Dequeue();
-                HeapObject currentObj = _slots[currentId];
-                if (currentObj != null)
-                {
-                    currentObj.TraceChildren(markObjectId);
+                        if (root.Kind == ValueKind.ObjectRef && root.ObjectId >= 0)
+                        {
+                            markObjectId(root.ObjectId);
+                        }
+                    });
                 }
+
+                if (pendingObject != null)
+                {
+                    pendingObject.TraceChildren(markObjectId);
+                }
+
+                while (markQueue.Count > 0)
+                {
+                    int currentId = markQueue.Dequeue();
+                    HeapObject currentObj = _slots[currentId];
+                    if (currentObj != null)
+                    {
+                        currentObj.TraceChildren(markObjectId);
+                    }
+                }
+            }
+            catch
+            {
+                ResetAllMarks();
+                throw;
             }
 
             Sweep();
+        }
+
+        private void ResetAllMarks()
+        {
+            for (int id = 0; id < _slots.Count; id++)
+            {
+                HeapObject entry = _slots[id];
+                if (entry != null)
+                {
+                    entry.Marked = false;
+                }
+            }
         }
 
         private void Sweep()
@@ -311,15 +416,26 @@ namespace Era.M1.Gc
                     _freeSlots.Push(id);
                     LiveObjectCount--;
                     TotalFreed++;
+                    if (_externalHandles != null && _externalHandles.Count > 0)
+                    {
+                        ExternalHandleEntry external;
+                        if (_externalHandles.TryGetValue(id, out external))
+                        {
+                            _externalHandles.Remove(id);
+                            InvokeReleaserSafely(external);
+                        }
+                    }
                 }
             }
 
-            int nextThreshold = LiveObjectCount * 2;
-            if (nextThreshold < LiveObjectCount + 32)
+            long doubled = (long)LiveObjectCount * 2L;
+            long plusMin = (long)LiveObjectCount + 32L;
+            long next = doubled > plusMin ? doubled : plusMin;
+            if (next > (long)int.MaxValue)
             {
-                nextThreshold = LiveObjectCount + 32;
+                next = (long)int.MaxValue;
             }
-            _threshold = Math.Max(_minThreshold, nextThreshold);
+            _threshold = Math.Max(_minThreshold, (int)next);
         }
     }
 }

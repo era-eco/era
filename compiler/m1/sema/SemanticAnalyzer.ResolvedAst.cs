@@ -70,6 +70,8 @@ namespace Era.M1.Compiler.Sema
         public List<string> LocalNames { get; private set; }
         public List<ResolvedStmt> Body { get; private set; }
         public bool IsSynthesizedEntry { get; private set; }
+        public List<EraType> ThrowsTypes { get; private set; }
+        public int ReturnTmpSlot { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public ResolvedFunction(
@@ -82,7 +84,7 @@ namespace Era.M1.Compiler.Sema
             List<ResolvedStmt> body,
             bool isSynthesizedEntry,
             SourceSpan span)
-            : this(index, name, arity, CreateDefaultParamTypes(arity), returnType, localCount, localNames, body, isSynthesizedEntry, span)
+            : this(index, name, arity, CreateDefaultParamTypes(arity), returnType, localCount, localNames, body, isSynthesizedEntry, null, -1, span)
         {
         }
 
@@ -97,6 +99,23 @@ namespace Era.M1.Compiler.Sema
             List<ResolvedStmt> body,
             bool isSynthesizedEntry,
             SourceSpan span)
+            : this(index, name, arity, paramTypes, returnType, localCount, localNames, body, isSynthesizedEntry, null, -1, span)
+        {
+        }
+
+        public ResolvedFunction(
+            int index,
+            string name,
+            int arity,
+            List<EraType> paramTypes,
+            EraType returnType,
+            int localCount,
+            List<string> localNames,
+            List<ResolvedStmt> body,
+            bool isSynthesizedEntry,
+            List<EraType> throwsTypes,
+            int returnTmpSlot,
+            SourceSpan span)
         {
             Index = index;
             Name = name;
@@ -107,6 +126,8 @@ namespace Era.M1.Compiler.Sema
             LocalNames = localNames ?? new List<string>();
             Body = body ?? new List<ResolvedStmt>();
             IsSynthesizedEntry = isSynthesizedEntry;
+            ThrowsTypes = throwsTypes ?? new List<EraType>();
+            ReturnTmpSlot = returnTmpSlot;
             Span = span;
         }
 
@@ -267,6 +288,77 @@ namespace Era.M1.Compiler.Sema
         }
     }
 
+    public sealed class ResolvedThrowStmt : ResolvedStmt
+    {
+        public ResolvedExpr Value { get; private set; }
+
+        public ResolvedThrowStmt(ResolvedExpr value, SourceSpan span)
+            : base(span)
+        {
+            Value = value;
+        }
+    }
+
+    public sealed class ResolvedCatchClause
+    {
+        public EraType CatchType { get; private set; }
+        public List<int> CatchTypeIds { get; private set; }
+        public int CatchSlot { get; private set; }
+        public string CatchVarName { get; private set; }
+        public List<ResolvedStmt> Body { get; private set; }
+        public bool Terminates { get; private set; }
+        public SourceSpan Span { get; private set; }
+
+        public ResolvedCatchClause(
+            EraType catchType,
+            List<int> catchTypeIds,
+            int catchSlot,
+            string catchVarName,
+            List<ResolvedStmt> body,
+            bool terminates,
+            SourceSpan span)
+        {
+            CatchType = catchType;
+            CatchTypeIds = catchTypeIds ?? new List<int>();
+            CatchSlot = catchSlot;
+            CatchVarName = catchVarName ?? string.Empty;
+            Body = body ?? new List<ResolvedStmt>();
+            Terminates = terminates;
+            Span = span;
+        }
+    }
+
+    public sealed class ResolvedTryStmt : ResolvedStmt
+    {
+        public List<ResolvedStmt> TryBody { get; private set; }
+        public bool TryTerminates { get; private set; }
+        public List<ResolvedCatchClause> Catches { get; private set; }
+        public List<ResolvedStmt> FinallyBody { get; private set; }
+        public bool FinallyTerminates { get; private set; }
+        public int FinallyExSlot { get; private set; }
+        public bool Terminates { get; private set; }
+
+        public ResolvedTryStmt(
+            List<ResolvedStmt> tryBody,
+            bool tryTerminates,
+            List<ResolvedCatchClause> catches,
+            List<ResolvedStmt> finallyBody,
+            bool finallyTerminates,
+            int finallyExSlot,
+            bool terminates,
+            SourceSpan span)
+            : base(span)
+        {
+            TryBody = tryBody ?? new List<ResolvedStmt>();
+            TryTerminates = tryTerminates;
+            Catches = catches ?? new List<ResolvedCatchClause>();
+            FinallyBody = finallyBody;
+            FinallyTerminates = finallyTerminates;
+            FinallyExSlot = finallyExSlot;
+            Terminates = terminates;
+        }
+    }
+
     public abstract class ResolvedExpr
     {
         public EraType Type { get; private set; }
@@ -276,6 +368,50 @@ namespace Era.M1.Compiler.Sema
         {
             Type = type;
             Span = span;
+        }
+    }
+
+    public sealed class ResolvedByteExpr : ResolvedExpr
+    {
+        public sbyte Value { get; private set; }
+
+        public ResolvedByteExpr(sbyte value, SourceSpan span)
+            : base(EraType.Byte, span)
+        {
+            Value = value;
+        }
+    }
+
+    public sealed class ResolvedShortExpr : ResolvedExpr
+    {
+        public short Value { get; private set; }
+
+        public ResolvedShortExpr(short value, SourceSpan span)
+            : base(EraType.Short, span)
+        {
+            Value = value;
+        }
+    }
+
+    public sealed class ResolvedCharExpr : ResolvedExpr
+    {
+        public char Value { get; private set; }
+
+        public ResolvedCharExpr(char value, SourceSpan span)
+            : base(EraType.Char, span)
+        {
+            Value = value;
+        }
+    }
+
+    public sealed class ResolvedRetagExpr : ResolvedExpr
+    {
+        public ResolvedExpr Operand { get; private set; }
+
+        public ResolvedRetagExpr(ResolvedExpr operand, EraType targetType, SourceSpan span)
+            : base(targetType, span)
+        {
+            Operand = operand;
         }
     }
 
@@ -534,6 +670,20 @@ namespace Era.M1.Compiler.Sema
         public ResolvedNewListExpr(EraType listType, SourceSpan span)
             : base(listType, span)
         {
+        }
+    }
+
+    public sealed class ResolvedListLiteralExpr : ResolvedExpr
+    {
+        public List<ResolvedExpr> Elements { get; private set; }
+        public EraType ElementType { get; private set; }
+        public EraType ListType { get { return Type; } }
+
+        public ResolvedListLiteralExpr(List<ResolvedExpr> elements, EraType elementType, SourceSpan span)
+            : base(EraType.ListOf(elementType), span)
+        {
+            Elements = elements ?? new List<ResolvedExpr>();
+            ElementType = elementType;
         }
     }
 

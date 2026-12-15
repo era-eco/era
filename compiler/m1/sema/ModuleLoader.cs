@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using Era.M1.Compiler.Lexer;
 using Era.M1.Compiler.Parser;
+using Era.M1.Loader;
 
 namespace Era.M1.Compiler.Sema
 {
@@ -83,6 +84,33 @@ namespace Era.M1.Compiler.Sema
                     entryImports.Add(new ImportRequest("Collections", false, autoSpan));
                 }
             }
+            if (ShouldAutoImportStream(entryTokens, entryImports, canonicalEntry))
+            {
+                List<string> streamPaths = ResolveImportPaths("Stream", false, baseDir, ctx.ExtraRoots);
+                if (streamPaths.Count > 0)
+                {
+                    SourceSpan autoSpan = entryTokens.Count > 0 ? entryTokens[0].Span : new SourceSpan(effectivePath, 1, 1);
+                    entryImports.Add(new ImportRequest("Stream", false, autoSpan));
+                }
+            }
+            if (ShouldAutoImportErrors(entryTokens, entryImports, canonicalEntry))
+            {
+                List<string> errPaths = ResolveImportPaths("Errors", false, baseDir, ctx.ExtraRoots);
+                if (errPaths.Count > 0)
+                {
+                    SourceSpan autoSpan = entryTokens.Count > 0 ? entryTokens[0].Span : new SourceSpan(effectivePath, 1, 1);
+                    entryImports.Add(new ImportRequest("Errors", false, autoSpan));
+                }
+            }
+            if (ShouldAutoImportTypes(entryTokens, entryImports, canonicalEntry))
+            {
+                List<string> typePaths = ResolveImportPaths("Types", false, baseDir, ctx.ExtraRoots);
+                if (typePaths.Count > 0)
+                {
+                    SourceSpan autoSpan = entryTokens.Count > 0 ? entryTokens[0].Span : new SourceSpan(effectivePath, 1, 1);
+                    entryImports.Add(new ImportRequest("Types", false, autoSpan));
+                }
+            }
 
             if (entryImports.Count == 0)
             {
@@ -96,6 +124,24 @@ namespace Era.M1.Compiler.Sema
 
             ProgramNode entryAst = new Parser.Parser(entryTokens, ctx.KnownImportedTypeNames, ctx.KnownImportedGenericArities).ParseProgram();
             return MergeModules(ctx.ImportedModules, entryAst);
+        }
+
+        private static HashSet<string> CollectLocallyDeclaredTypes(List<Token> tokens)
+        {
+            var locallyDeclaredTypes = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                if (tokens[i].Kind == TokenKind.KwType)
+                {
+                    int j = i + 1;
+                    while (j < tokens.Count && tokens[j].Kind == TokenKind.Newline) j++;
+                    if (j < tokens.Count && tokens[j].Kind == TokenKind.Ident)
+                    {
+                        locallyDeclaredTypes.Add(tokens[j].Lexeme);
+                    }
+                }
+            }
+            return locallyDeclaredTypes;
         }
 
         private static bool ShouldAutoImportCollections(List<Token> tokens, List<ImportRequest> explicitImports)
@@ -112,19 +158,7 @@ namespace Era.M1.Compiler.Sema
                 }
             }
 
-            var locallyDeclaredTypes = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < tokens.Count; i++)
-            {
-                if (tokens[i].Kind == TokenKind.KwType)
-                {
-                    int j = i + 1;
-                    while (j < tokens.Count && tokens[j].Kind == TokenKind.Newline) j++;
-                    if (j < tokens.Count && tokens[j].Kind == TokenKind.Ident)
-                    {
-                        locallyDeclaredTypes.Add(tokens[j].Lexeme);
-                    }
-                }
-            }
+            HashSet<string> locallyDeclaredTypes = CollectLocallyDeclaredTypes(tokens);
 
             for (int i = 0; i < tokens.Count; i++)
             {
@@ -143,6 +177,175 @@ namespace Era.M1.Compiler.Sema
                     !locallyDeclaredTypes.Contains("Collections") &&
                     i + 1 < tokens.Count &&
                     tokens[i + 1].Kind == TokenKind.Dot)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ShouldAutoImportStream(List<Token> tokens, List<ImportRequest> explicitImports, string canonicalEntry)
+        {
+            if (!string.IsNullOrEmpty(canonicalEntry))
+            {
+                string fileName = Path.GetFileName(canonicalEntry);
+                if (string.Equals(fileName, "stream.era", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(fileName, "collections.era", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < explicitImports.Count; i++)
+            {
+                string spec = explicitImports[i].ModuleSpec;
+                if (string.Equals(spec, "Stream", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(spec, "era.base", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(spec, "era.base.*", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("stream.era", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("/stream", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("\\stream", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            HashSet<string> locallyDeclaredTypes = CollectLocallyDeclaredTypes(tokens);
+            if (locallyDeclaredTypes.Contains("Stream"))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                Token tok = tokens[i];
+                if (tok.Kind != TokenKind.Ident) continue;
+
+                if (string.Equals(tok.Lexeme, "Stream", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (string.Equals(tok.Lexeme, "stream", StringComparison.Ordinal))
+                {
+                    int prev = i - 1;
+                    while (prev >= 0 && tokens[prev].Kind == TokenKind.Newline) prev--;
+                    if (prev >= 0 && tokens[prev].Kind == TokenKind.Dot)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static readonly HashSet<string> StandardErrorTypeNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Error",
+            "Exception",
+            "RuntimeError",
+            "InvalidArgumentError",
+            "NullReferenceError",
+            "IndexOutOfBoundsError",
+            "ArithmeticError",
+            "StateError",
+            "IOError",
+            "NotFoundError",
+            "TimeoutError",
+            "ParseError",
+            "SpaceError"
+        };
+
+        private static bool ShouldAutoImportErrors(List<Token> tokens, List<ImportRequest> explicitImports, string canonicalEntry)
+        {
+            if (!string.IsNullOrEmpty(canonicalEntry))
+            {
+                string fileName = Path.GetFileName(canonicalEntry);
+                if (string.Equals(fileName, "errors.era", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < explicitImports.Count; i++)
+            {
+                string spec = explicitImports[i].ModuleSpec;
+                if (string.Equals(spec, "Errors", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(spec, "era.base.errors", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("errors.era", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("/errors", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("\\errors", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            HashSet<string> locallyDeclaredTypes = CollectLocallyDeclaredTypes(tokens);
+            if (locallyDeclaredTypes.Contains("Error"))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                Token tok = tokens[i];
+                if (tok.Kind == TokenKind.KwTry ||
+                    tok.Kind == TokenKind.KwCatch ||
+                    tok.Kind == TokenKind.KwFinally ||
+                    tok.Kind == TokenKind.KwThrow ||
+                    tok.Kind == TokenKind.KwThrows ||
+                    tok.Kind == TokenKind.KwFail)
+                {
+                    return true;
+                }
+                if (tok.Kind == TokenKind.Ident &&
+                    StandardErrorTypeNames.Contains(tok.Lexeme) &&
+                    !locallyDeclaredTypes.Contains(tok.Lexeme))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ShouldAutoImportTypes(List<Token> tokens, List<ImportRequest> explicitImports, string canonicalEntry)
+        {
+            if (!string.IsNullOrEmpty(canonicalEntry))
+            {
+                string fileName = Path.GetFileName(canonicalEntry);
+                if (string.Equals(fileName, "types.era", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(fileName, "errors.era", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < explicitImports.Count; i++)
+            {
+                string spec = explicitImports[i].ModuleSpec;
+                if (string.Equals(spec, "Types", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(spec, "era.base.types", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("types.era", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("/types", StringComparison.OrdinalIgnoreCase) ||
+                    spec.EndsWith("\\types", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            HashSet<string> locallyDeclaredTypes = CollectLocallyDeclaredTypes(tokens);
+
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                Token tok = tokens[i];
+                if (tok.Kind != TokenKind.Ident) continue;
+                if ((string.Equals(tok.Lexeme, "BigInt", StringComparison.Ordinal) ||
+                     string.Equals(tok.Lexeme, "BigDecimal", StringComparison.Ordinal) ||
+                     string.Equals(tok.Lexeme, "Number", StringComparison.Ordinal)) &&
+                    !locallyDeclaredTypes.Contains(tok.Lexeme))
                 {
                     return true;
                 }
@@ -181,6 +384,14 @@ namespace Era.M1.Compiler.Sema
             List<string> resolvedPaths = ResolveImportPaths(req.ModuleSpec, req.IsPathLiteral, importingDir, ctx.ExtraRoots);
             if (resolvedPaths.Count == 0)
             {
+                if (!req.IsPathLiteral)
+                {
+                    string spaceHint = FormatMissingSpaceDiagnostic(req.ModuleSpec);
+                    if (spaceHint != null)
+                    {
+                        throw new SemanticException(spaceHint, req.Span);
+                    }
+                }
                 throw new SemanticException(
                     string.Format("Cannot find imported module '{0}'", req.ModuleSpec),
                     req.Span);
@@ -190,6 +401,28 @@ namespace Era.M1.Compiler.Sema
             {
                 LoadSingleResolvedFile(resolvedPaths[r], req, ctx);
             }
+        }
+
+        private static string FormatMissingSpaceDiagnostic(string moduleSpec)
+        {
+            if (string.IsNullOrEmpty(moduleSpec))
+            {
+                return null;
+            }
+            string lookup = moduleSpec.EndsWith(".*", StringComparison.Ordinal)
+                ? moduleSpec.Substring(0, moduleSpec.Length - 2)
+                : moduleSpec;
+            SpaceCatalogEntry entry;
+            if (!SpaceCatalog.TryResolve(lookup, out entry) || entry == null)
+            {
+                return null;
+            }
+            string alias = SpaceCatalog.GetPreferredAlias(entry.Id);
+            return string.Format(
+                "Cannot find Space '{0}' (canonical: '{1}'). Load it first with: era load {2} to Space",
+                moduleSpec,
+                entry.Id,
+                alias);
         }
 
         private static void LoadSingleResolvedFile(string resolvedPath, ImportRequest req, LoadContext ctx)
@@ -213,6 +446,16 @@ namespace Era.M1.Compiler.Sema
                 List<Token> tokens = new Lexer.Lexer(canonical, source).Tokenize();
                 List<ImportRequest> subImports = ExtractUseImports(tokens);
                 string nextDir = TryGetDirectoryName(canonical);
+
+                if (ShouldAutoImportErrors(tokens, subImports, canonical))
+                {
+                    List<string> errPaths = ResolveImportPaths("Errors", false, nextDir, ctx.ExtraRoots);
+                    if (errPaths.Count > 0)
+                    {
+                        SourceSpan autoSpan = tokens.Count > 0 ? tokens[0].Span : req.Span;
+                        subImports.Add(new ImportRequest("Errors", false, autoSpan));
+                    }
+                }
 
                 for (int i = 0; i < subImports.Count; i++)
                 {
@@ -455,7 +698,159 @@ namespace Era.M1.Compiler.Sema
                 if (stdlibRoot != null && ProbeModuleNameOrBundleInDir(stdlibRoot, spec, results)) return results;
             }
 
+            // 6. Probe loaded Spaces (.era/space/index.json and %ERA_SPACE_HOME%/active.json)
+            if (ProbeSpaceModules(spec, importingDir, extraRoots, results)) return results;
+
             return results;
+        }
+
+        private static bool ProbeSpaceModules(string moduleSpec, string baseDir, List<string> extraRoots, List<string> results)
+        {
+            if (string.IsNullOrEmpty(moduleSpec))
+            {
+                return false;
+            }
+
+            bool wantsBundle = moduleSpec.EndsWith(".*", StringComparison.Ordinal);
+            var visitedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // 1. Project index from importing file's directory
+            if (TryProbeSpaceRoot(baseDir, moduleSpec, wantsBundle, visitedRoots, results))
+            {
+                return true;
+            }
+
+            // 2. Project index from explicit extra search roots
+            if (extraRoots != null)
+            {
+                for (int i = 0; i < extraRoots.Count; i++)
+                {
+                    if (TryProbeSpaceRoot(extraRoots[i], moduleSpec, wantsBundle, visitedRoots, results))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            // 3. Project index from current working directory
+            if (TryProbeSpaceRoot(Environment.CurrentDirectory, moduleSpec, wantsBundle, visitedRoots, results))
+            {
+                return true;
+            }
+
+            // 4. Global active.json fallback under %ERA_SPACE_HOME% (or default Space home)
+            string activePath = null;
+            try
+            {
+                activePath = SpacePathResolver.GetActiveIndexPath(SpacePathResolver.GetSpaceHome());
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+
+            SpaceProjectIndex activeIndex = TryLoadSpaceIndexQuietly(activePath);
+            if (activeIndex != null && TryResolveSpaceInIndex(activeIndex, moduleSpec, wantsBundle, results))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool TryProbeSpaceRoot(
+            string startDir,
+            string moduleSpec,
+            bool wantsBundle,
+            HashSet<string> visitedRoots,
+            List<string> results)
+        {
+            if (string.IsNullOrEmpty(startDir))
+            {
+                return false;
+            }
+
+            string projectRoot = SpacePathResolver.FindProjectRoot(startDir);
+            if (string.IsNullOrEmpty(projectRoot) || !visitedRoots.Add(projectRoot))
+            {
+                return false;
+            }
+
+            string indexPath = SpacePathResolver.GetProjectIndexPath(projectRoot);
+            SpaceProjectIndex index = TryLoadSpaceIndexQuietly(indexPath);
+            return index != null && TryResolveSpaceInIndex(index, moduleSpec, wantsBundle, results);
+        }
+
+        private static SpaceProjectIndex TryLoadSpaceIndexQuietly(string indexPath)
+        {
+            if (string.IsNullOrEmpty(indexPath) || !File.Exists(indexPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                return SpaceProjectIndex.Load(indexPath);
+            }
+            catch (SpaceManifestException)
+            {
+                return null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        private static bool TryResolveSpaceInIndex(
+            SpaceProjectIndex index,
+            string moduleSpec,
+            bool wantsBundle,
+            List<string> results)
+        {
+            if (wantsBundle)
+            {
+                string trimmed = moduleSpec.Substring(0, moduleSpec.Length - 2);
+                SpaceIndexEntry bundleEntry;
+                if (index.TryFindSpace(trimmed, out bundleEntry) &&
+                    bundleEntry != null &&
+                    !string.IsNullOrEmpty(bundleEntry.Path))
+                {
+                    string facadesDir = Path.Combine(bundleEntry.Path, "facades");
+                    if (Directory.Exists(facadesDir) && CollectDirectoryEraFiles(facadesDir, results))
+                    {
+                        return true;
+                    }
+                    string defaultFacade = bundleEntry.DefaultFacadePath();
+                    if (!string.IsNullOrEmpty(defaultFacade) && File.Exists(defaultFacade))
+                    {
+                        results.Add(defaultFacade);
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            string facadePath;
+            SpaceIndexEntry entry;
+            if (index.TryResolveModule(moduleSpec, out facadePath, out entry) &&
+                entry != null &&
+                !string.IsNullOrEmpty(facadePath) &&
+                File.Exists(facadePath))
+            {
+                results.Add(facadePath);
+                return true;
+            }
+
+            return false;
         }
 
         private static bool ProbePackagedEdk(string dir, string moduleName, List<string> results)
@@ -714,6 +1109,25 @@ namespace Era.M1.Compiler.Sema
                 if (File.Exists(candidates[i]))
                 {
                     results.Add(candidates[i]);
+                    return true;
+                }
+            }
+
+            if (lower == "error" || lower == "exception")
+            {
+                string errCandidate = Path.Combine(Path.Combine(dir, "errors"), "errors.era");
+                if (File.Exists(errCandidate))
+                {
+                    results.Add(errCandidate);
+                    return true;
+                }
+            }
+            if (lower == "bigint" || lower == "bigdecimal" || lower == "number")
+            {
+                string typeCandidate = Path.Combine(Path.Combine(dir, "types"), "types.era");
+                if (File.Exists(typeCandidate))
+                {
+                    results.Add(typeCandidate);
                     return true;
                 }
             }

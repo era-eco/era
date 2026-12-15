@@ -46,6 +46,34 @@ namespace Era.M1.Vm
         }
     }
 
+    public sealed class VmUncaughtException : VmRuntimeException
+    {
+        public string ErrorTypeName { get; private set; }
+        public string ErrorMessage { get; private set; }
+        public string EraStackTrace { get; private set; }
+
+        public VmUncaughtException(string errorTypeName, string errorMessage, string eraStackTrace)
+            : base(FormatUncaughtMessage(errorTypeName, errorMessage, eraStackTrace))
+        {
+            ErrorTypeName = errorTypeName ?? "Error";
+            ErrorMessage = errorMessage ?? string.Empty;
+            EraStackTrace = eraStackTrace ?? string.Empty;
+        }
+
+        private static string FormatUncaughtMessage(string typeName, string msg, string stackTrace)
+        {
+            string resolvedType = string.IsNullOrEmpty(typeName) ? "Error" : typeName;
+            string header = string.IsNullOrEmpty(msg)
+                ? ("Uncaught " + resolvedType)
+                : ("Uncaught " + resolvedType + ": " + msg);
+            if (!string.IsNullOrEmpty(stackTrace))
+            {
+                return header + "\n" + stackTrace;
+            }
+            return header;
+        }
+    }
+
     public sealed class VmProfiler
     {
         public readonly long[] FunctionCalls;
@@ -199,6 +227,9 @@ namespace Era.M1.Vm
         private readonly long _maxExecutionSteps;
         private readonly GcHeap _heap;
         private readonly VmProfiler _profiler;
+        private SpaceRuntimePolicy _spacePolicy;
+        private SpaceBridgeRegistry _spaceBridge;
+        private Dictionary<long, int> _spaceHandleOwners;
 
         public VirtualMachine(ErabModule module)
             : this(module, Console.Out, DefaultMaxCallDepth, DefaultMaxExecutionSteps)
@@ -231,6 +262,11 @@ namespace Era.M1.Vm
         }
 
         public VirtualMachine(ErabModule module, TextWriter stdout, int maxCallDepth, long maxExecutionSteps, int gcThreshold, IVmHost host)
+            : this(module, stdout, maxCallDepth, maxExecutionSteps, gcThreshold, host, null)
+        {
+        }
+
+        public VirtualMachine(ErabModule module, TextWriter stdout, int maxCallDepth, long maxExecutionSteps, int gcThreshold, IVmHost host, SpaceRuntimePolicy spacePolicy)
         {
             if (module == null) throw new ArgumentNullException("module");
             if (stdout == null) throw new ArgumentNullException("stdout");
@@ -245,6 +281,43 @@ namespace Era.M1.Vm
             _heap = new GcHeap(gcThreshold);
             int fnCount = module.Functions != null ? module.Functions.Count : 0;
             _profiler = new VmProfiler(fnCount);
+            _spacePolicy = spacePolicy;
+        }
+
+        public SpaceRuntimePolicy SpacePolicy
+        {
+            get { return _spacePolicy; }
+            set { _spacePolicy = value; }
+        }
+
+        public SpaceBridgeRegistry SpaceBridge
+        {
+            get { return _spaceBridge; }
+            set { _spaceBridge = value; }
+        }
+
+        private SpaceBridgeRegistry EnsureSpaceBridge()
+        {
+            if (_spaceBridge == null)
+            {
+                _spaceBridge = new SpaceBridgeRegistry(_spacePolicy ?? new SpaceRuntimePolicy());
+            }
+            return _spaceBridge;
+        }
+
+        private void CleanupSpaceResources()
+        {
+            _heap.ReleaseAllExternalHandles();
+            if (_spaceHandleOwners != null)
+            {
+                _spaceHandleOwners.Clear();
+            }
+            if (_spaceBridge != null)
+            {
+                SpaceBridgeRegistry bridge = _spaceBridge;
+                _spaceBridge = null;
+                bridge.Dispose();
+            }
         }
 
         public GcHeap Heap
@@ -303,6 +376,9 @@ namespace Era.M1.Vm
             bool isV11 = _module.MinorVersion >= ErabModule.V11MinorVersion;
             bool isV12 = _module.MinorVersion >= ErabModule.V12MinorVersion;
             bool isV13 = _module.MinorVersion >= ErabModule.V13MinorVersion;
+            bool isV14 = _module.MinorVersion >= ErabModule.V14MinorVersion;
+            bool isV15 = _module.MinorVersion >= ErabModule.V15MinorVersion;
+            bool hasCatchableHandlers = isV14 && _module.ExceptionHandlers != null && _module.ExceptionHandlers.Count > 0;
             List<CallFrame> frames = new List<CallFrame>(64);
             frames.Add(new CallFrame(_module.EntryFuncIndex, entryFunc, 0, false));
             if (_module.EntryFuncIndex >= 0 && _module.EntryFuncIndex < _profiler.FunctionCalls.Length)
@@ -315,6 +391,8 @@ namespace Era.M1.Vm
             };
             long steps = 0;
 
+            try
+            {
             while (frames.Count > 0)
             {
                 CallFrame frame = frames[frames.Count - 1];
@@ -333,6 +411,8 @@ namespace Era.M1.Vm
                 Instruction ins = instructions[frame.Ip++];
                 EraValue[] regs = frame.Registers;
 
+                try
+                {
                 switch (ins.Op)
                 {
                     case Opcode.NOP:
@@ -590,7 +670,9 @@ namespace Era.M1.Vm
                                 }
                             }
 
+                            EraValue retVal = (ins.Aux == 1) ? regs[ins.A] : EraValue.Void();
                             CallFrame popped = frames[frames.Count - 1];
+                            popped.ClearRegisters();
                             frames.RemoveAt(frames.Count - 1);
 
                             if (frames.Count == 0) return;
@@ -599,7 +681,7 @@ namespace Era.M1.Vm
                             {
                                 EraValue[] callerRegs = frames[frames.Count - 1].Registers;
                                 if (popped.ReturnRegister >= callerRegs.Length) throw new VmRuntimeException("CALL return register out of bounds.");
-                                callerRegs[popped.ReturnRegister] = regs[ins.A];
+                                callerRegs[popped.ReturnRegister] = retVal;
                             }
                         }
                         break;
@@ -808,6 +890,14 @@ namespace Era.M1.Vm
                                 }
                             }
                             inst.Fields[ins.B] = regs[ins.C];
+                            if (_spaceBridge != null && fieldKind == ValueKind.Int64)
+                            {
+                                long rawHandle = regs[ins.C].Int64Value;
+                                if (SpaceBridgeRegistry.IsHandleValue(rawHandle) && _spaceBridge.IsOpen(rawHandle))
+                                {
+                                    BindSpaceHandleToObject(regs[ins.A].ObjectId, rawHandle);
+                                }
+                            }
                         }
                         break;
 
@@ -815,7 +905,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV12) throw new VmRuntimeException("Unknown opcode.");
                             _profiler.SyscallCount++;
-                            ExecuteSyscall(ins, regs, isV13, rootScanner);
+                            ExecuteSyscall(ins, regs, isV13, isV14, isV15, rootScanner);
                         }
                         break;
 
@@ -1162,6 +1252,21 @@ namespace Era.M1.Vm
                                     if (src.Kind != ValueKind.Number) throw new VmRuntimeException("CONV D2F source does not hold Number.");
                                     regs[ins.A] = EraValue.FromFloat32((float)src.NumberValue);
                                     break;
+                                case ConvKind.I2B:
+                                    if (!isV14) throw new VmRuntimeException("Invalid CONV conversion kind.");
+                                    if (src.Kind != ValueKind.Int32) throw new VmRuntimeException("CONV I2B source does not hold Int32.");
+                                    regs[ins.A] = EraValue.FromInt32((int)unchecked((sbyte)src.Int32Value));
+                                    break;
+                                case ConvKind.I2S:
+                                    if (!isV14) throw new VmRuntimeException("Invalid CONV conversion kind.");
+                                    if (src.Kind != ValueKind.Int32) throw new VmRuntimeException("CONV I2S source does not hold Int32.");
+                                    regs[ins.A] = EraValue.FromInt32((int)unchecked((short)src.Int32Value));
+                                    break;
+                                case ConvKind.I2C:
+                                    if (!isV14) throw new VmRuntimeException("Invalid CONV conversion kind.");
+                                    if (src.Kind != ValueKind.Int32) throw new VmRuntimeException("CONV I2C source does not hold Int32.");
+                                    regs[ins.A] = EraValue.FromInt32(src.Int32Value & 0xFFFF);
+                                    break;
                                 default:
                                     throw new VmRuntimeException("Invalid CONV conversion kind.");
                             }
@@ -1189,12 +1294,75 @@ namespace Era.M1.Vm
                         BuiltinPrint.PrintFloat(regs[ins.A].Float32Value, _stdout);
                         break;
 
+                    case Opcode.PRINT_CHAR:
+                        if (!isV14) throw new VmRuntimeException("Unknown opcode.");
+                        if (ins.A >= regs.Length) throw new VmRuntimeException("PRINT_CHAR register index out of bounds.");
+                        if (regs[ins.A].Kind != ValueKind.Int32) throw new VmRuntimeException("PRINT_CHAR register does not hold an Int32.");
+                        BuiltinPrint.PrintChar(regs[ins.A].Int32Value, _stdout);
+                        break;
+
+                    case Opcode.THROW:
+                        {
+                            if (!isV14) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length) throw new VmRuntimeException("THROW register index out of bounds.");
+                            EraValue thrownVal = regs[ins.A];
+                            if (thrownVal.Kind != ValueKind.ObjectRef)
+                            {
+                                throw new VmRuntimeException("THROW register does not hold an ObjectRef.");
+                            }
+                            if (thrownVal.IsNull)
+                            {
+                                if (hasCatchableHandlers &&
+                                    TryHandleInternalTrap(frames, new VmRuntimeException("Cannot throw null error."), rootScanner))
+                                {
+                                    break;
+                                }
+                                throw CreateUncaughtException(thrownVal, frames);
+                            }
+                            PopulateStackTraceIfEmpty(thrownVal, frames, rootScanner);
+                            if (!TryUnwindException(frames, thrownVal))
+                            {
+                                throw CreateUncaughtException(thrownVal, frames);
+                            }
+                        }
+                        break;
+
                     case Opcode.HALT:
                         return;
 
                     default:
                         throw new VmRuntimeException("Unknown opcode.");
                 }
+                }
+                catch (VmExitException)
+                {
+                    throw;
+                }
+                catch (VmUncaughtException)
+                {
+                    throw;
+                }
+                catch (SpaceBridgeException spaceEx)
+                {
+                    if (!hasCatchableHandlers ||
+                        !TryHandleSpaceTrap(frames, spaceEx, rootScanner))
+                    {
+                        throw new VmRuntimeException("Space error (" + spaceEx.ErrorKind + "): " + spaceEx.Message, spaceEx);
+                    }
+                }
+                catch (VmRuntimeException runtimeEx)
+                {
+                    if (!hasCatchableHandlers ||
+                        !TryHandleInternalTrap(frames, runtimeEx, rootScanner))
+                    {
+                        throw;
+                    }
+                }
+            }
+            }
+            finally
+            {
+                CleanupSpaceResources();
             }
         }
 
@@ -1469,7 +1637,7 @@ namespace Era.M1.Vm
             }
         }
 
-        private void ExecuteSyscall(Instruction ins, EraValue[] regs, bool isV13, RootScanner rootScanner)
+        private void ExecuteSyscall(Instruction ins, EraValue[] regs, bool isV13, bool isV14, bool isV15, RootScanner rootScanner)
         {
             NativeSyscallDesc desc;
             if (!NativeSyscalls.TryGet(ins.B, out desc))
@@ -1479,6 +1647,14 @@ namespace Era.M1.Vm
             if (!isV13 && ins.B >= 32)
             {
                 throw new VmRuntimeException("Native syscall ID requires .erab v1.3.");
+            }
+            if (!isV14 && ins.B >= NativeSyscalls.StrFromChar)
+            {
+                throw new VmRuntimeException("Native syscall ID requires .erab v1.4.");
+            }
+            if (!isV15 && ins.B >= NativeSyscalls.SpaceOpen)
+            {
+                throw new VmRuntimeException("Native syscall ID requires .erab v1.5.");
             }
             if (ins.Aux != desc.ParamKinds.Length)
             {
@@ -2227,9 +2403,657 @@ namespace Era.M1.Vm
                     }
                     break;
 
+                case NativeSyscalls.StrFromChar:
+                    {
+                        string s = BuiltinPrint.FormatChar(regs[ins.C].Int32Value);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(s, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SpaceOpen:
+                    {
+                        string spaceId = RequireNonNullString(regs[ins.C], "_space_open requires non-null spaceId.").Value;
+                        string configJson = regs[ins.C + 1].IsNull
+                            ? string.Empty
+                            : RequireNonNullString(regs[ins.C + 1], "_space_open requires string configJson.").Value;
+                        long handle = EnsureSpaceBridge().Open(spaceId, configJson);
+                        regs[ins.A] = EraValue.FromInt64(handle);
+                    }
+                    break;
+
+                case NativeSyscalls.SpaceCall:
+                    {
+                        long handle = regs[ins.C].Int64Value;
+                        string op = RequireNonNullString(regs[ins.C + 1], "_space_call requires non-null op.").Value;
+                        string argsJson = regs[ins.C + 2].IsNull
+                            ? string.Empty
+                            : RequireNonNullString(regs[ins.C + 2], "_space_call requires string argsJson.").Value;
+                        string resultJson = EnsureSpaceBridge().Call(handle, op, argsJson);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(resultJson ?? string.Empty, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SpaceCallBin:
+                    {
+                        long handle = regs[ins.C].Int64Value;
+                        string op = RequireNonNullString(regs[ins.C + 1], "_space_call_bin requires non-null op.").Value;
+                        double[] input = ReadDoubleListArg(regs[ins.C + 2], "_space_call_bin requires List<double> data.");
+                        string metaJson = regs[ins.C + 3].IsNull
+                            ? string.Empty
+                            : RequireNonNullString(regs[ins.C + 3], "_space_call_bin requires string metaJson.").Value;
+                        double[] output = EnsureSpaceBridge().CallBin(handle, op, input, metaJson);
+                        EraListObj outList = new EraListObj(ValueKind.Number, output != null ? output.Length : 0);
+                        if (output != null)
+                        {
+                            for (int i = 0; i < output.Length; i++)
+                            {
+                                outList.Items.Add(EraValue.FromNumber(output[i]));
+                            }
+                        }
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateManaged(outList, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SpaceClose:
+                    {
+                        long handle = regs[ins.C].Int64Value;
+                        CloseSpaceHandle(handle);
+                    }
+                    break;
+
+                case NativeSyscalls.SpaceInfo:
+                    {
+                        string spaceId = RequireNonNullString(regs[ins.C], "_space_info requires non-null spaceId.").Value;
+                        string infoJson = EnsureSpaceBridge().Info(spaceId);
+                        regs[ins.A] = EraValue.FromObject(_heap.AllocateString(infoJson ?? string.Empty, rootScanner));
+                    }
+                    break;
+
+                case NativeSyscalls.SpaceAvailable:
+                    {
+                        string spaceId = RequireNonNullString(regs[ins.C], "_space_available requires non-null spaceId.").Value;
+                        bool avail = EnsureSpaceBridge().IsAvailable(spaceId);
+                        regs[ins.A] = EraValue.FromBool(avail);
+                    }
+                    break;
+
                 default:
                     throw new VmRuntimeException("Unsupported native syscall ID.");
             }
+        }
+
+        private bool TryUnwindException(List<CallFrame> frames, EraValue thrownVal)
+        {
+            List<ErabExceptionHandler> handlers = _module.ExceptionHandlers;
+            if (handlers == null || handlers.Count == 0)
+            {
+                return false;
+            }
+
+            for (int f = frames.Count - 1; f >= 0; f--)
+            {
+                CallFrame cf = frames[f];
+                int activeIp = cf.Ip - 1;
+                if (activeIp < (int)cf.Function.CodeOffset || activeIp >= cf.EndIp)
+                {
+                    continue;
+                }
+                uint relOffset = (uint)(activeIp - (int)cf.Function.CodeOffset);
+
+                for (int h = 0; h < handlers.Count; h++)
+                {
+                    ErabExceptionHandler eh = handlers[h];
+                    if (eh == null || eh.FuncIndex != (uint)cf.FunctionIndex)
+                    {
+                        continue;
+                    }
+                    if (relOffset < eh.TryStartOffset || relOffset >= eh.TryEndOffset)
+                    {
+                        continue;
+                    }
+                    if (!MatchesCatchType(thrownVal, eh.CatchTypeId))
+                    {
+                        continue;
+                    }
+                    if (eh.CatchReg >= cf.Registers.Length || eh.HandlerOffset >= cf.Function.CodeLength)
+                    {
+                        throw new VmRuntimeException("Invalid exception handler target or catch register.");
+                    }
+
+                    for (int p = frames.Count - 1; p > f; p--)
+                    {
+                        frames[p].ClearRegisters();
+                        frames.RemoveAt(p);
+                    }
+
+                    cf.Registers[eh.CatchReg] = thrownVal;
+                    cf.Ip = (int)(cf.Function.CodeOffset + eh.HandlerOffset);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool MatchesCatchType(EraValue thrownVal, int catchTypeId)
+        {
+            if (catchTypeId == -1)
+            {
+                return true;
+            }
+            if (catchTypeId < 0 || thrownVal.Kind != ValueKind.ObjectRef || thrownVal.IsNull)
+            {
+                return false;
+            }
+
+            EraInstanceObj inst;
+            if (_heap.TryGetManaged<EraInstanceObj>(thrownVal.ObjectId, out inst))
+            {
+                return inst.TypeId == catchTypeId;
+            }
+            return false;
+        }
+
+        private bool HasMatchingHandler(List<CallFrame> frames, int errorTypeId)
+        {
+            List<ErabExceptionHandler> handlers = _module.ExceptionHandlers;
+            if (handlers == null || handlers.Count == 0)
+            {
+                return false;
+            }
+
+            for (int f = frames.Count - 1; f >= 0; f--)
+            {
+                CallFrame cf = frames[f];
+                int activeIp = cf.Ip - 1;
+                if (activeIp < (int)cf.Function.CodeOffset || activeIp >= cf.EndIp)
+                {
+                    continue;
+                }
+                uint relOffset = (uint)(activeIp - (int)cf.Function.CodeOffset);
+
+                for (int h = 0; h < handlers.Count; h++)
+                {
+                    ErabExceptionHandler eh = handlers[h];
+                    if (eh == null || eh.FuncIndex != (uint)cf.FunctionIndex)
+                    {
+                        continue;
+                    }
+                    if (relOffset < eh.TryStartOffset || relOffset >= eh.TryEndOffset)
+                    {
+                        continue;
+                    }
+                    if (eh.CatchTypeId == -1 || (errorTypeId >= 0 && eh.CatchTypeId == errorTypeId))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private double[] ReadDoubleListArg(EraValue value, string message)
+        {
+            if (value.IsNull)
+            {
+                return new double[0];
+            }
+            EraListObj list = RequireManaged<EraListObj>(value, message);
+            double[] result = new double[list.Items.Count];
+            for (int i = 0; i < list.Items.Count; i++)
+            {
+                EraValue item = list.Items[i];
+                switch (item.Kind)
+                {
+                    case ValueKind.Number:
+                        result[i] = item.NumberValue;
+                        break;
+                    case ValueKind.Int32:
+                        result[i] = (double)item.Int32Value;
+                        break;
+                    case ValueKind.Int64:
+                        result[i] = (double)item.Int64Value;
+                        break;
+                    case ValueKind.Float32:
+                        result[i] = (double)item.Float32Value;
+                        break;
+                    default:
+                        throw new VmRuntimeException(message);
+                }
+            }
+            return result;
+        }
+
+        private void BindSpaceHandleToObject(int objectId, long handle)
+        {
+            SpaceBridgeRegistry bridge = _spaceBridge;
+            if (bridge == null || objectId < 0)
+            {
+                return;
+            }
+            if (_spaceHandleOwners == null)
+            {
+                _spaceHandleOwners = new Dictionary<long, int>();
+            }
+            int prevOwner;
+            if (_spaceHandleOwners.TryGetValue(handle, out prevOwner) && prevOwner != objectId)
+            {
+                _heap.UnregisterExternalHandle(prevOwner);
+            }
+            _spaceHandleOwners[handle] = objectId;
+            _heap.RegisterExternalHandle(objectId, handle, delegate(long h)
+            {
+                if (_spaceHandleOwners != null)
+                {
+                    _spaceHandleOwners.Remove(h);
+                }
+                bridge.Close(h);
+            });
+        }
+
+        private void CloseSpaceHandle(long handle)
+        {
+            if (_spaceHandleOwners != null)
+            {
+                int ownerId;
+                if (_spaceHandleOwners.TryGetValue(handle, out ownerId))
+                {
+                    _spaceHandleOwners.Remove(handle);
+                    _heap.UnregisterExternalHandle(ownerId);
+                }
+            }
+            if (_spaceBridge != null)
+            {
+                _spaceBridge.Close(handle);
+            }
+        }
+
+        private bool TryHandleSpaceTrap(List<CallFrame> frames, SpaceBridgeException spaceEx, RootScanner rootScanner)
+        {
+            if (spaceEx == null)
+            {
+                return false;
+            }
+
+            string preferredKind = string.IsNullOrEmpty(spaceEx.ErrorKind)
+                ? SpaceBridgeException.KindSpaceError
+                : spaceEx.ErrorKind;
+
+            if (TryHandleRuntimeTrap(frames, preferredKind, spaceEx.Message, rootScanner))
+            {
+                return true;
+            }
+            if (!string.Equals(preferredKind, SpaceBridgeException.KindSpaceError, StringComparison.Ordinal) &&
+                TryHandleRuntimeTrap(frames, SpaceBridgeException.KindSpaceError, spaceEx.Message, rootScanner))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private bool TryHandleRuntimeTrap(List<CallFrame> frames, string preferredTypeName, string message, RootScanner rootScanner)
+        {
+            int errorTypeId = FindTypeIdByName(preferredTypeName);
+            if (errorTypeId < 0)
+            {
+                errorTypeId = FindTypeIdByName("RuntimeError");
+            }
+            if (errorTypeId < 0)
+            {
+                errorTypeId = FindTypeIdByName("Error");
+            }
+
+            if (!HasMatchingHandler(frames, errorTypeId))
+            {
+                return false;
+            }
+
+            string stackTrace = FormatStackTrace(frames);
+            EraValue errVal = SynthesizeErrorObject(errorTypeId, preferredTypeName, message, stackTrace, rootScanner);
+            return TryUnwindException(frames, errVal);
+        }
+
+        private bool TryHandleInternalTrap(List<CallFrame> frames, VmRuntimeException runtimeEx, RootScanner rootScanner)
+        {
+            if (runtimeEx == null)
+            {
+                return false;
+            }
+
+            string preferredTypeName;
+            if (!TryClassifyRuntimeTrap(runtimeEx.Message, out preferredTypeName))
+            {
+                return false;
+            }
+
+            return TryHandleRuntimeTrap(frames, preferredTypeName, runtimeEx.Message, rootScanner);
+        }
+
+        private static bool TryClassifyRuntimeTrap(string message, out string errorTypeName)
+        {
+            errorTypeName = null;
+            if (string.IsNullOrEmpty(message))
+            {
+                return false;
+            }
+
+            if (message.IndexOf("Call stack overflow", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Execution step limit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Unknown opcode", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("fell off end of function", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("register index out of bounds", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("register out of bounds", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("register range out of bounds", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("kind mismatch", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return false;
+            }
+
+            if (message.IndexOf("Division by zero", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Modulo by zero", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                errorTypeName = "ArithmeticError";
+                return true;
+            }
+
+            if (message.IndexOf("null", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                errorTypeName = "NullReferenceError";
+                return true;
+            }
+
+            if (message.IndexOf("List index out of bounds", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("String index out of bounds", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("String slice", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Program argument index out of bounds", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                errorTypeName = "IndexOutOfBoundsError";
+                return true;
+            }
+
+            if (message.IndexOf("File I/O", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                errorTypeName = "IOError";
+                return true;
+            }
+
+            if (message.IndexOf("Invalid integer string", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Invalid floating-point string", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Invalid Base64", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Invalid regex", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                errorTypeName = "ParseError";
+                return true;
+            }
+
+            if (message.IndexOf("Sleep duration", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Byte value out of range", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("str_from_byte value out of range", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Timestamp out of supported range", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("Invalid UTC time part", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("sec_random_hex byte count", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                errorTypeName = "InvalidArgumentError";
+                return true;
+            }
+
+            return false;
+        }
+
+        private int FindTypeIdByName(string typeName)
+        {
+            if (string.IsNullOrEmpty(typeName) || _module.Types == null || _module.Symbols == null)
+            {
+                return -1;
+            }
+
+            for (int t = 0; t < _module.Types.Count; t++)
+            {
+                ErabTypeDesc td = _module.Types[t];
+                if (td != null && td.NameSymIdx < (uint)_module.Symbols.Count)
+                {
+                    if (string.Equals(_module.Symbols[(int)td.NameSymIdx], typeName, StringComparison.Ordinal))
+                    {
+                        return t;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        private EraValue SynthesizeErrorObject(
+            int errorTypeId,
+            string kindName,
+            string message,
+            string stackTrace,
+            RootScanner baseScanner)
+        {
+            string safeMessage = message ?? string.Empty;
+            if (errorTypeId < 0 || _module.Types == null || errorTypeId >= _module.Types.Count)
+            {
+                int strId = _heap.AllocateString(safeMessage, baseScanner);
+                return EraValue.FromObject(strId);
+            }
+
+            ErabTypeDesc td = _module.Types[errorTypeId];
+            if (td == null || td.Fields == null)
+            {
+                int strId = _heap.AllocateString(safeMessage, baseScanner);
+                return EraValue.FromObject(strId);
+            }
+
+            EraValue msgVal = EraValue.Null();
+            EraValue kindVal = EraValue.Null();
+            EraValue traceVal = EraValue.Null();
+
+            RootScanner tempRootScanner = delegate(RootVisitor visit)
+            {
+                if (baseScanner != null) baseScanner(visit);
+                if (msgVal.Kind == ValueKind.ObjectRef && msgVal.ObjectId >= 0) visit(msgVal);
+                if (kindVal.Kind == ValueKind.ObjectRef && kindVal.ObjectId >= 0) visit(kindVal);
+                if (traceVal.Kind == ValueKind.ObjectRef && traceVal.ObjectId >= 0) visit(traceVal);
+            };
+
+            if (td.Fields.Count >= 1 && td.Fields[0].Kind == ErabValueKind.ObjectRef)
+            {
+                msgVal = EraValue.FromObject(_heap.AllocateString(safeMessage, tempRootScanner));
+            }
+            if (td.Fields.Count >= 2 && td.Fields[1].Kind == ErabValueKind.ObjectRef)
+            {
+                kindVal = EraValue.FromObject(_heap.AllocateString(kindName ?? "Error", tempRootScanner));
+            }
+            if (td.Fields.Count >= 3 && td.Fields[2].Kind == ErabValueKind.ObjectRef)
+            {
+                traceVal = EraValue.FromObject(_heap.AllocateString(stackTrace ?? string.Empty, tempRootScanner));
+            }
+
+            EraInstanceObj inst = new EraInstanceObj(errorTypeId, td.Fields.Count);
+            for (int f = 0; f < td.Fields.Count; f++)
+            {
+                inst.Fields[f] = DefaultFieldValue(td.Fields[f].Kind);
+            }
+            if (td.Fields.Count >= 1 && td.Fields[0].Kind == ErabValueKind.ObjectRef)
+            {
+                inst.Fields[0] = msgVal;
+            }
+            if (td.Fields.Count >= 2 && td.Fields[1].Kind == ErabValueKind.ObjectRef)
+            {
+                inst.Fields[1] = kindVal;
+            }
+            if (td.Fields.Count >= 3 && td.Fields[2].Kind == ErabValueKind.ObjectRef)
+            {
+                inst.Fields[2] = traceVal;
+            }
+
+            int instId = _heap.AllocateManaged(inst, tempRootScanner);
+            return EraValue.FromObject(instId);
+        }
+
+        private void PopulateStackTraceIfEmpty(EraValue thrownVal, List<CallFrame> frames, RootScanner rootScanner)
+        {
+            if (thrownVal.Kind != ValueKind.ObjectRef || thrownVal.IsNull)
+            {
+                return;
+            }
+
+            EraInstanceObj inst;
+            if (!_heap.TryGetManaged<EraInstanceObj>(thrownVal.ObjectId, out inst))
+            {
+                return;
+            }
+
+            if (inst.Fields.Length < 3 || _module.Types == null || inst.TypeId < 0 || inst.TypeId >= _module.Types.Count)
+            {
+                return;
+            }
+
+            ErabTypeDesc td = _module.Types[inst.TypeId];
+            if (td == null || td.Fields == null || td.Fields.Count < 3 || td.Fields[2].Kind != ErabValueKind.ObjectRef)
+            {
+                return;
+            }
+
+            if (_module.Symbols != null && td.Fields[2].NameSymIdx < (uint)_module.Symbols.Count)
+            {
+                string field2Name = _module.Symbols[(int)td.Fields[2].NameSymIdx];
+                if (!string.Equals(field2Name, "stackTrace", StringComparison.Ordinal))
+                {
+                    return;
+                }
+            }
+
+            EraValue existingTrace = inst.Fields[2];
+            if (!existingTrace.IsNull && existingTrace.Kind == ValueKind.ObjectRef)
+            {
+                EraStringObj existingStr;
+                if (_heap.TryGetManaged<EraStringObj>(existingTrace.ObjectId, out existingStr) &&
+                    !string.IsNullOrEmpty(existingStr.Value))
+                {
+                    return;
+                }
+            }
+
+            string trace = FormatStackTrace(frames);
+            RootScanner traceRootScanner = delegate(RootVisitor visit)
+            {
+                if (rootScanner != null) rootScanner(visit);
+                visit(thrownVal);
+            };
+            int traceId = _heap.AllocateString(trace, traceRootScanner);
+            inst.Fields[2] = EraValue.FromObject(traceId);
+        }
+
+        private string FormatStackTrace(List<CallFrame> frames)
+        {
+            if (frames == null || frames.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var sb = new StringBuilder();
+            for (int f = frames.Count - 1; f >= 0; f--)
+            {
+                CallFrame cf = frames[f];
+                if (sb.Length > 0)
+                {
+                    sb.Append('\n');
+                }
+                string fnName = GetFunctionDisplayName(cf.FunctionIndex, cf.Function);
+                int relOffset = (cf.Ip - 1) - (int)cf.Function.CodeOffset;
+                if (relOffset < 0) relOffset = 0;
+                sb.Append("  at ");
+                sb.Append(fnName);
+                sb.Append(" (ip ");
+                sb.Append(relOffset.ToString(CultureInfo.InvariantCulture));
+                sb.Append(')');
+            }
+            return sb.ToString();
+        }
+
+        private string GetFunctionDisplayName(int funcIndex, FunctionEntry fn)
+        {
+            if (fn != null && _module.Symbols != null && fn.NameSymIdx < (uint)_module.Symbols.Count)
+            {
+                string name = _module.Symbols[(int)fn.NameSymIdx];
+                if (!string.IsNullOrEmpty(name))
+                {
+                    return name;
+                }
+            }
+            if (funcIndex == _module.EntryFuncIndex)
+            {
+                return "<entry>";
+            }
+            return "fn#" + funcIndex.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private VmUncaughtException CreateUncaughtException(EraValue thrownVal, List<CallFrame> frames)
+        {
+            string stackTrace = FormatStackTrace(frames);
+            if (thrownVal.IsNull)
+            {
+                return new VmUncaughtException("NullReferenceError", "Cannot throw null error.", stackTrace);
+            }
+
+            EraStringObj strObj;
+            if (_heap.TryGetManaged<EraStringObj>(thrownVal.ObjectId, out strObj))
+            {
+                return new VmUncaughtException("Error", strObj.Value, stackTrace);
+            }
+
+            EraInstanceObj instObj;
+            if (_heap.TryGetManaged<EraInstanceObj>(thrownVal.ObjectId, out instObj))
+            {
+                string typeName = "Error";
+                if (_module.Types != null && instObj.TypeId >= 0 && instObj.TypeId < _module.Types.Count)
+                {
+                    ErabTypeDesc td = _module.Types[instObj.TypeId];
+                    if (td != null && _module.Symbols != null && td.NameSymIdx < (uint)_module.Symbols.Count)
+                    {
+                        string resolved = _module.Symbols[(int)td.NameSymIdx];
+                        if (!string.IsNullOrEmpty(resolved))
+                        {
+                            typeName = resolved;
+                        }
+                    }
+                }
+
+                string msg = string.Empty;
+                if (instObj.Fields.Length >= 1 && instObj.Fields[0].Kind == ValueKind.ObjectRef && !instObj.Fields[0].IsNull)
+                {
+                    EraStringObj msgStr;
+                    if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[0].ObjectId, out msgStr))
+                    {
+                        msg = msgStr.Value;
+                    }
+                }
+
+                if (instObj.Fields.Length >= 2 && instObj.Fields[1].Kind == ValueKind.ObjectRef && !instObj.Fields[1].IsNull)
+                {
+                    EraStringObj kindStr;
+                    if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[1].ObjectId, out kindStr) &&
+                        !string.IsNullOrEmpty(kindStr.Value) &&
+                        string.Equals(typeName, "Error", StringComparison.Ordinal))
+                    {
+                        typeName = kindStr.Value;
+                    }
+                }
+
+                if (instObj.Fields.Length >= 3 && instObj.Fields[2].Kind == ValueKind.ObjectRef && !instObj.Fields[2].IsNull)
+                {
+                    EraStringObj traceStr;
+                    if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[2].ObjectId, out traceStr) &&
+                        !string.IsNullOrEmpty(traceStr.Value))
+                    {
+                        stackTrace = traceStr.Value;
+                    }
+                }
+
+                return new VmUncaughtException(typeName, msg, stackTrace);
+            }
+
+            return new VmUncaughtException("Error", FormatObjectSummary(thrownVal), stackTrace);
         }
 
         private static string BytesToLowerHex(byte[] bytes)

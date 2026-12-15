@@ -170,18 +170,25 @@ namespace Era.M1.Compiler.Parser
         public string Name { get; private set; }
         public string TypeName { get; private set; }
         public TypeRefNode TypeRef { get; private set; }
+        public ExprNode Initializer { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public FieldDeclNode(string name, string typeName, SourceSpan span)
-            : this(name, TypeRefNode.FromStringName(typeName, span), span)
+            : this(name, TypeRefNode.FromStringName(typeName, span), null, span)
         {
         }
 
         public FieldDeclNode(string name, TypeRefNode typeRef, SourceSpan span)
+            : this(name, typeRef, null, span)
+        {
+        }
+
+        public FieldDeclNode(string name, TypeRefNode typeRef, ExprNode initializer, SourceSpan span)
         {
             Name = name;
             TypeRef = typeRef;
             TypeName = typeRef != null ? typeRef.ToFormattedName() : string.Empty;
+            Initializer = initializer;
             Span = span;
         }
     }
@@ -206,13 +213,25 @@ namespace Era.M1.Compiler.Parser
     {
         public string TypeName { get; private set; }
         public List<ParamDecl> Params { get; private set; }
+        public List<TypeRefNode> ThrowsTypes { get; private set; }
         public List<StmtNode> Body { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public ConstructorDeclNode(string typeName, List<ParamDecl> parameters, List<StmtNode> body, SourceSpan span)
+            : this(typeName, parameters, new List<TypeRefNode>(), body, span)
+        {
+        }
+
+        public ConstructorDeclNode(
+            string typeName,
+            List<ParamDecl> parameters,
+            List<TypeRefNode> throwsTypes,
+            List<StmtNode> body,
+            SourceSpan span)
         {
             TypeName = typeName;
             Params = parameters ?? new List<ParamDecl>();
+            ThrowsTypes = throwsTypes ?? new List<TypeRefNode>();
             Body = body ?? new List<StmtNode>();
             Span = span;
         }
@@ -288,6 +307,7 @@ namespace Era.M1.Compiler.Parser
         public string ReturnTypeName { get; private set; }
         public TypeRefNode ReturnTypeRef { get; private set; }
         public bool HasExplicitReturnType { get; private set; }
+        public List<TypeRefNode> ThrowsTypes { get; private set; }
         public List<StmtNode> Body { get; private set; }
         public bool IsBraced { get; private set; }
         public bool IsStatic { get; private set; }
@@ -301,7 +321,7 @@ namespace Era.M1.Compiler.Parser
             List<StmtNode> body,
             bool isBraced,
             SourceSpan span)
-            : this(name, new List<string>(), parameters, TypeRefNode.FromStringName(returnTypeName, span), hasExplicitReturnType, body, isBraced, false, span)
+            : this(name, new List<string>(), parameters, TypeRefNode.FromStringName(returnTypeName, span), hasExplicitReturnType, new List<TypeRefNode>(), body, isBraced, false, span)
         {
         }
 
@@ -315,6 +335,21 @@ namespace Era.M1.Compiler.Parser
             bool isBraced,
             bool isStatic,
             SourceSpan span)
+            : this(name, typeParams, parameters, returnTypeRef, hasExplicitReturnType, new List<TypeRefNode>(), body, isBraced, isStatic, span)
+        {
+        }
+
+        public FunctionDeclNode(
+            string name,
+            List<string> typeParams,
+            List<ParamDecl> parameters,
+            TypeRefNode returnTypeRef,
+            bool hasExplicitReturnType,
+            List<TypeRefNode> throwsTypes,
+            List<StmtNode> body,
+            bool isBraced,
+            bool isStatic,
+            SourceSpan span)
         {
             Name = name;
             TypeParams = typeParams ?? new List<string>();
@@ -322,6 +357,7 @@ namespace Era.M1.Compiler.Parser
             ReturnTypeRef = returnTypeRef ?? new TypeRefNode("void", span);
             ReturnTypeName = ReturnTypeRef.ToFormattedName();
             HasExplicitReturnType = hasExplicitReturnType;
+            ThrowsTypes = throwsTypes ?? new List<TypeRefNode>();
             Body = body ?? new List<StmtNode>();
             IsBraced = isBraced;
             IsStatic = isStatic;
@@ -508,6 +544,54 @@ namespace Era.M1.Compiler.Parser
         }
     }
 
+    public sealed class CatchClauseNode
+    {
+        public TypeRefNode ErrorType { get; private set; }
+        public string VarName { get; private set; }
+        public List<StmtNode> Body { get; private set; }
+        public SourceSpan Span { get; private set; }
+
+        public CatchClauseNode(TypeRefNode errorType, string varName, List<StmtNode> body, SourceSpan span)
+        {
+            ErrorType = errorType;
+            VarName = varName;
+            Body = body ?? new List<StmtNode>();
+            Span = span;
+        }
+    }
+
+    public sealed class TryStmt : StmtNode
+    {
+        public List<StmtNode> TryBody { get; private set; }
+        public List<CatchClauseNode> Catches { get; private set; }
+        public List<StmtNode> FinallyBody { get; private set; }
+
+        public TryStmt(
+            List<StmtNode> tryBody,
+            List<CatchClauseNode> catches,
+            List<StmtNode> finallyBody,
+            SourceSpan span)
+            : base(span)
+        {
+            TryBody = tryBody ?? new List<StmtNode>();
+            Catches = catches ?? new List<CatchClauseNode>();
+            FinallyBody = finallyBody;
+        }
+    }
+
+    public sealed class ThrowStmt : StmtNode
+    {
+        public ExprNode Value { get; private set; }
+        public bool IsFail { get; private set; }
+
+        public ThrowStmt(ExprNode value, bool isFail, SourceSpan span)
+            : base(span)
+        {
+            Value = value;
+            IsFail = isFail;
+        }
+    }
+
     public abstract class ExprNode
     {
         public SourceSpan Span { get; private set; }
@@ -578,6 +662,19 @@ namespace Era.M1.Compiler.Parser
             : base(span)
         {
             Value = value;
+        }
+    }
+
+    public sealed class CharLiteralExpr : ExprNode
+    {
+        public char Value { get; private set; }
+        public string RawLexeme { get; private set; }
+
+        public CharLiteralExpr(char value, string rawLexeme, SourceSpan span)
+            : base(span)
+        {
+            Value = value;
+            RawLexeme = rawLexeme ?? string.Empty;
         }
     }
 
@@ -714,6 +811,17 @@ namespace Era.M1.Compiler.Parser
         public NullLiteralExpr(SourceSpan span)
             : base(span)
         {
+        }
+    }
+
+    public sealed class ListLiteralExpr : ExprNode
+    {
+        public List<ExprNode> Elements { get; private set; }
+
+        public ListLiteralExpr(List<ExprNode> elements, SourceSpan span)
+            : base(span)
+        {
+            Elements = elements ?? new List<ExprNode>();
         }
     }
 

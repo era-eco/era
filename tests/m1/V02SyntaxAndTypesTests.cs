@@ -40,6 +40,21 @@ namespace Era.M1.Tests
             return sw.ToString().Replace("\r\n", "\n");
         }
 
+        private static string CompileViaLoaderAndExecute(string source, string fileName)
+        {
+            ProgramNode ast = ModuleLoader.LoadSource(source, fileName);
+            ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
+            ErabModule compiled = BytecodeEmitter.Emit(resolved);
+            byte[] raw = ErabWriter.Serialize(compiled);
+            ErabModule loaded = ErabReader.Deserialize(raw);
+            ErabValidator.Validate(loaded);
+
+            StringWriter sw = new StringWriter();
+            VirtualMachine vm = new VirtualMachine(loaded, sw);
+            vm.Execute();
+            return sw.ToString().Replace("\r\n", "\n");
+        }
+
         private static void AssertVmTraps(string source, string expectedSubstring)
         {
             VmRuntimeException ex = Assert.Throws<VmRuntimeException>(
@@ -236,13 +251,13 @@ namespace Era.M1.Tests
 
             string[] reservedKeywords = new string[]
             {
-                "class", "Class", "try", "catch", "finally", "throw",
+                "class", "Class",
                 "extends", "implements", "interface", "abstract", "override",
                 "public", "private", "protected", "super", "enum", "match",
-                "async", "await", "package", "import", "final", "byte",
-                "short", "char", "own", "move", "borrow", "with", "this"
+                "async", "await", "package", "import", "final",
+                "own", "move", "borrow", "with", "this"
             };
-            Assert.Equal(30, reservedKeywords.Length, "Expected 30 reserved keywords");
+            Assert.Equal(23, reservedKeywords.Length, "Expected 23 unassigned reserved keywords");
 
             for (int i = 0; i < reservedKeywords.Length; i++)
             {
@@ -252,6 +267,21 @@ namespace Era.M1.Tests
                     delegate() { CompileSource(src, "kw_" + kw + ".era"); },
                     "Reserved keyword '" + kw + "' must be rejected as identifier");
                 Assert.Contains("reserved", ex.Message.ToLowerInvariant(), "Reserved keyword message for " + kw);
+            }
+
+            string[] promotedKeywords = new string[]
+            {
+                "try", "catch", "finally", "throw", "throws", "fail",
+                "byte", "short", "char"
+            };
+            for (int i = 0; i < promotedKeywords.Length; i++)
+            {
+                string kw = promotedKeywords[i];
+                string src = "int " + kw + " = 1;\n";
+                ParseException ex = Assert.Throws<ParseException>(
+                    delegate() { CompileSource(src, "promoted_kw_" + kw + ".era"); },
+                    "Promoted keyword '" + kw + "' must not be used as ordinary variable identifier");
+                Assert.True(ex.Message.Length > 0, "Promoted keyword error message for " + kw);
             }
         }
 
@@ -610,6 +640,129 @@ namespace Era.M1.Tests
                 "5\n";
 
             Assert.Equal(expected, CompileRoundTripAndExecute(src), "Single-argument method calls without using or parens");
+        }
+
+        [Test]
+        public void TypeCar_FieldInitializers_ExplicitAndSynthesizedZeroArgConstructors_And_AddCar()
+        {
+            string src =
+                "type Car {\n" +
+                "    int id;\n" +
+                "    String name.\n" +
+                "    List of Car cars = new List;\n" +
+                "    Car using name and id {\n" +
+                "        set name = name;\n" +
+                "        set id = id;\n" +
+                "    }\n" +
+                "    function addCar using Car car {\n" +
+                "        cars.add car;\n" +
+                "    }\n" +
+                "}\n" +
+                "\n" +
+                "type Garage {\n" +
+                "    String label = \"Main\";\n" +
+                "    int capacity = 12;\n" +
+                "    List of Car cars = new List;\n" +
+                "    function addCar using Car car {\n" +
+                "        cars.add car;\n" +
+                "    }\n" +
+                "}\n" +
+                "\n" +
+                "function main {\n" +
+                "    Car c1 = new Car using \"Alpha\" and 1;\n" +
+                "    Car c2 = new Car using \"Beta\" and 2;\n" +
+                "    Car c3 = new Car(\"Gamma\", 3);\n" +
+                "    print c1.id, c1.name, c1.cars.size;\n" +
+                "\n" +
+                "    c1.addCar c2;\n" +
+                "    c1.addCar(c3);\n" +
+                "    print c1.cars.size, c1.cars[0].name, c1.cars[1].id, c1.cars[1].name;\n" +
+                "\n" +
+                "    Garage g1 = new Garage;\n" +
+                "    Garage g2 = new Garage();\n" +
+                "    print g1.label, g1.capacity, g1.cars.size;\n" +
+                "    g1.addCar c1;\n" +
+                "    g2.addCar(c2);\n" +
+                "    print g1.cars.size, g1.cars[0].name, g2.cars.size, g2.cars[0].name;\n" +
+                "}\n";
+
+            string expected =
+                "1 Alpha 0\n" +
+                "2 Beta 3 Gamma\n" +
+                "Main 12 0\n" +
+                "1 Alpha 1 Beta\n";
+
+            Assert.Equal(expected, CompileRoundTripAndExecute(src), "type Car explicit + synthesized zero-arg ctors with field initializers");
+        }
+
+        [Test]
+        public void BracketListLiterals_StreamPipelines_RangeTo_StaticMethodRef_And_OptionAB()
+        {
+            string src =
+                "use Math\n" +
+                "\n" +
+                "type Car {\n" +
+                "    int id;\n" +
+                "    String name.\n" +
+                "    List of Car cars = new List;\n" +
+                "    Car using name and id {\n" +
+                "        set name = name;\n" +
+                "        set id = id;\n" +
+                "    }\n" +
+                "    function addCar using Car car {\n" +
+                "        cars.add car;\n" +
+                "    }\n" +
+                "}\n" +
+                "\n" +
+                "function main {\n" +
+                "    List of int nums = [1, 2, 3, 4, 5, 6, 7, 8, 9];\n" +
+                "    List of String labels = [\"ERA\", \"EVM\"];\n" +
+                "    List of Car empty = [];\n" +
+                "    List of double mixed = [1, 2.5, 3];\n" +
+                "    print nums.size, nums[0], nums[8];\n" +
+                "    print labels.size, labels[0], labels[1];\n" +
+                "    print empty.size, mixed[0], mixed[1], mixed[2];\n" +
+                "\n" +
+                "    empty.add(new Car using \"Roadster\" and 1);\n" +
+                "    empty.add(new Car using \"Coupe\" and 2);\n" +
+                "    List of String lowerLabels = labels.stream.filter(it == \"ERA\").map(it.toLowerCase).toList;\n" +
+                "    print empty.size, empty[1].name, lowerLabels.size, lowerLabels[0];\n" +
+                "\n" +
+                "    List of int sqB = nums.stream.filter(Math.isEven).map(it * it).toList;\n" +
+                "    print sqB.size, sqB[0], sqB[1], sqB[2], sqB[3];\n" +
+                "\n" +
+                "    Stream<int> evenBare = nums.stream.filter Math.isEven;\n" +
+                "    List of int sqBare = evenBare.map(it * it).toList;\n" +
+                "    print sqBare.size, sqBare[0], sqBare[3];\n" +
+                "\n" +
+                "    List of int sqA = Stream.range(1 to 10).filter(x => x % 2 == 0).map(x => x * x).toList;\n" +
+                "    print sqA.size, sqA[0], sqA[1], sqA[2], sqA[3];\n" +
+                "\n" +
+                "    List of int sqIdx = Stream.range(0 to nums.size).map of int (it * it).toList;\n" +
+                "    print sqIdx.size, sqIdx[0], sqIdx[1], sqIdx[8];\n" +
+                "\n" +
+                "    int it = 100;\n" +
+                "    List of int shifted = Stream.range(1 to 4).map(x => x + it).toList;\n" +
+                "    print shifted.size, shifted[0], shifted[1], shifted[2];\n" +
+                "}\n";
+
+            string expected =
+                "9 1 9\n" +
+                "2 ERA EVM\n" +
+                "0 1 2.5 3\n" +
+                "2 Coupe 1 era\n" +
+                "4 4 16 36 64\n" +
+                "4 4 64\n" +
+                "4 4 16 36 64\n" +
+                "9 0 1 64\n" +
+                "3 101 102 103\n";
+
+            Assert.Equal(expected, CompileViaLoaderAndExecute(src, "streams_and_lists_e2e.era"), "Bracket list literals and stream Option A/B pipelines");
+
+            SemanticException emptyEx = Assert.Throws<SemanticException>(
+                delegate() { CompileSource("print [];\n", "untyped_empty_list.era"); },
+                "Untyped empty list literal must fail semantic analysis");
+            Assert.Contains("empty list", emptyEx.Message.ToLowerInvariant(), "Untyped empty list error message");
         }
     }
 }

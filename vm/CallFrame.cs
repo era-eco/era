@@ -35,5 +35,13 @@ namespace Era.M1.Vm
             ReturnRegister = returnRegister;
             HasReturnRegister = hasReturnRegister;
         }
+
+        public void ClearRegisters()
+        {
+            if (Registers != null && Registers.Length > 0)
+            {
+                Array.Clear(Registers, 0, Registers.Length);
+            }
+        }
     }
 }

@@ -8,8 +8,12 @@ namespace Era.M1.Compiler.Parser
     {
         private static readonly string[] BuiltinTypeNames = new string[]
         {
-            "int", "long", "float", "double", "bool", "void",
-            "String", "Integer", "Long", "Float", "Double", "Boolean",
+            "int", "long", "float", "double", "bool", "byte", "short", "char", "void",
+            "String", "Integer", "Long", "Float", "Double", "Boolean", "Byte", "Short", "Character",
+            "Number", "BigInt", "BigDecimal",
+            "Error", "Exception", "RuntimeError", "InvalidArgumentError", "NullReferenceError",
+            "IndexOutOfBoundsError", "ArithmeticError", "StateError", "IOError", "NotFoundError",
+            "TimeoutError", "ParseError",
             "List", "Map", "Set", "Collections"
         };
 
@@ -51,6 +55,9 @@ namespace Era.M1.Compiler.Parser
             _declaredTypeNames.Add("Float");
             _declaredTypeNames.Add("Double");
             _declaredTypeNames.Add("Boolean");
+            _declaredTypeNames.Add("Byte");
+            _declaredTypeNames.Add("Short");
+            _declaredTypeNames.Add("Character");
             _declaredTypeNames.Add("Map");
             _declaredTypeNames.Add("Set");
             _declaredTypeNames.Add("Collections");
@@ -209,6 +216,10 @@ namespace Era.M1.Compiler.Parser
                 if (string.Equals(tok.Lexeme, "Bool", StringComparison.Ordinal))
                 {
                     throw new ParseException("Unknown type 'Bool' — did you mean 'bool' or 'Boolean'?", tok.Span);
+                }
+                if (string.Equals(tok.Lexeme, "Char", StringComparison.Ordinal))
+                {
+                    throw new ParseException("Unknown type 'Char' — did you mean 'char' or 'Character'?", tok.Span);
                 }
                 string suggestion = SuggestTypeName(tok.Lexeme);
                 if (suggestion != null)
@@ -506,8 +517,15 @@ namespace Era.M1.Compiler.Parser
                         TypeRefNode fieldTypeRef = ParseTypeRef(false);
                         SkipNewlines();
                         Token fieldNameTok = ExpectIdentDecl("Expected field name in type '" + nameTok.Lexeme + "'");
+                        ExprNode initializer = null;
+                        if (Peek().Kind == TokenKind.Equals)
+                        {
+                            Advance(); // '='
+                            SkipNewlines();
+                            initializer = ParseExpr();
+                        }
                         ConsumeStatementTerminator();
-                        fields.Add(new FieldDeclNode(fieldNameTok.Lexeme, fieldTypeRef, fieldSpan));
+                        fields.Add(new FieldDeclNode(fieldNameTok.Lexeme, fieldTypeRef, initializer, fieldSpan));
                     }
 
                     SkipNewlines();
@@ -570,8 +588,40 @@ namespace Era.M1.Compiler.Parser
             }
 
             SkipNewlines();
+            List<TypeRefNode> ctorThrows = ParseOptionalThrowsClause();
+            SkipNewlines();
             List<StmtNode> body = ParseBracedBody();
-            return new ConstructorDeclNode(typeName, parameters, body, ctorTok.Span);
+            return new ConstructorDeclNode(typeName, parameters, ctorThrows, body, ctorTok.Span);
+        }
+
+        private List<TypeRefNode> ParseOptionalThrowsClause()
+        {
+            var throwsTypes = new List<TypeRefNode>();
+            if (Peek().Kind != TokenKind.KwThrows)
+            {
+                return throwsTypes;
+            }
+
+            Advance(); // 'throws'
+            SkipNewlines();
+            throwsTypes.Add(ParseTypeRef(false));
+
+            while (true)
+            {
+                SkipNewlines();
+                if (Peek().Kind == TokenKind.Comma || Peek().Kind == TokenKind.KwAnd)
+                {
+                    Advance();
+                    SkipNewlines();
+                    throwsTypes.Add(ParseTypeRef(false));
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            return throwsTypes;
         }
 
         private List<ParamDecl> ParseParamList()
@@ -642,6 +692,9 @@ namespace Era.M1.Compiler.Parser
                     SkipNewlines();
                 }
 
+                List<TypeRefNode> throwsTypes = ParseOptionalThrowsClause();
+                SkipNewlines();
+
                 List<StmtNode> body;
                 bool isBraced;
 
@@ -672,6 +725,7 @@ namespace Era.M1.Compiler.Parser
                     parameters,
                     returnTypeRef,
                     hasExplicitReturnType,
+                    throwsTypes,
                     body,
                     isBraced,
                     isStatic,
@@ -714,6 +768,9 @@ namespace Era.M1.Compiler.Parser
                 tok.Kind == TokenKind.KwFloat ||
                 tok.Kind == TokenKind.KwDouble ||
                 tok.Kind == TokenKind.KwBool ||
+                tok.Kind == TokenKind.KwByte ||
+                tok.Kind == TokenKind.KwShort ||
+                tok.Kind == TokenKind.KwChar ||
                 tok.Kind == TokenKind.KwList)
             {
                 return true;
@@ -742,6 +799,9 @@ namespace Era.M1.Compiler.Parser
                 tok.Kind == TokenKind.KwFloat ||
                 tok.Kind == TokenKind.KwDouble ||
                 tok.Kind == TokenKind.KwBool ||
+                tok.Kind == TokenKind.KwByte ||
+                tok.Kind == TokenKind.KwShort ||
+                tok.Kind == TokenKind.KwChar ||
                 tok.Kind == TokenKind.KwVoid)
             {
                 offset++;
@@ -856,6 +916,9 @@ namespace Era.M1.Compiler.Parser
                          t.Kind != TokenKind.KwFloat &&
                          t.Kind != TokenKind.KwDouble &&
                          t.Kind != TokenKind.KwBool &&
+                         t.Kind != TokenKind.KwByte &&
+                         t.Kind != TokenKind.KwShort &&
+                         t.Kind != TokenKind.KwChar &&
                          t.Kind != TokenKind.KwList &&
                          t.Kind != TokenKind.KwVoid &&
                          t.Kind != TokenKind.KwAnd &&
@@ -923,6 +986,21 @@ namespace Era.M1.Compiler.Parser
             {
                 Advance();
                 return new TypeRefNode("bool", tok.Span);
+            }
+            if (tok.Kind == TokenKind.KwByte)
+            {
+                Advance();
+                return new TypeRefNode("byte", tok.Span);
+            }
+            if (tok.Kind == TokenKind.KwShort)
+            {
+                Advance();
+                return new TypeRefNode("short", tok.Span);
+            }
+            if (tok.Kind == TokenKind.KwChar)
+            {
+                Advance();
+                return new TypeRefNode("char", tok.Span);
             }
             if (tok.Kind == TokenKind.KwList)
             {
@@ -1145,8 +1223,8 @@ namespace Era.M1.Compiler.Parser
                 body.Add(stmt);
                 lastStmtEndLine = PreviousToken().Span.Line;
 
-                // Rule 2: 'return' terminates brace-less function body cleanly.
-                if (stmt is ReturnStmt)
+                // Rule 2: 'return' or 'throw'/'fail' terminates brace-less function body cleanly.
+                if (stmt is ReturnStmt || stmt is ThrowStmt)
                 {
                     SkipNewlines();
                     if (Peek().Kind == TokenKind.KwEnd)
@@ -1218,6 +1296,16 @@ namespace Era.M1.Compiler.Parser
             if (tok.Kind == TokenKind.KwLoop)
             {
                 return ParseLoopStatement();
+            }
+
+            if (tok.Kind == TokenKind.KwTry)
+            {
+                return ParseTryStatement();
+            }
+
+            if (tok.Kind == TokenKind.KwThrow || tok.Kind == TokenKind.KwFail)
+            {
+                return ParseThrowStatement();
             }
 
             if (tok.Kind == TokenKind.KwSet)
@@ -1425,6 +1513,137 @@ namespace Era.M1.Compiler.Parser
             SkipNewlines();
             List<StmtNode> body = ParseBracedBody();
             return new LoopStmt(init, condition, update, body, loopTok.Span);
+        }
+
+        private TryStmt ParseTryStatement()
+        {
+            Token tryTok = Expect(TokenKind.KwTry, "Expected 'try'");
+            SkipNewlines();
+            List<StmtNode> tryBody = ParseBracedBody();
+
+            var catches = new List<CatchClauseNode>();
+            while (PeekNonNewlineKind() == TokenKind.KwCatch)
+            {
+                SkipNewlines();
+                Token catchTok = Advance(); // 'catch'
+                SkipNewlines();
+
+                bool hasParen = false;
+                if (Peek().Kind == TokenKind.LParen)
+                {
+                    Advance(); // '('
+                    _parenDepth++;
+                    hasParen = true;
+                    SkipNewlines();
+                }
+
+                TypeRefNode errType = null;
+                string varName = null;
+
+                if (!hasParen && Peek().Kind == TokenKind.LBrace)
+                {
+                    // bare catch { ... }
+                }
+                else
+                {
+                    Token first = Peek();
+                    CheckNotReserved(first);
+                    if (first.Kind == TokenKind.Ident && string.Equals(first.Lexeme, "as", StringComparison.Ordinal))
+                    {
+                        Advance(); // 'as'
+                        SkipNewlines();
+                        Token varTok = ExpectIdentDecl("Expected exception variable name after 'as'");
+                        varName = varTok.Lexeme;
+                    }
+                    else
+                    {
+                        Token second = PeekNonNewlineTokenAtOffset(1);
+                        bool secondIsAs = second.Kind == TokenKind.Ident && string.Equals(second.Lexeme, "as", StringComparison.Ordinal);
+                        bool secondIsVar = second.Kind == TokenKind.Ident && !secondIsAs;
+                        bool firstIsPrimitiveOrGeneric =
+                            first.Kind == TokenKind.KwInt ||
+                            first.Kind == TokenKind.KwLong ||
+                            first.Kind == TokenKind.KwFloat ||
+                            first.Kind == TokenKind.KwDouble ||
+                            first.Kind == TokenKind.KwBool ||
+                            first.Kind == TokenKind.KwByte ||
+                            first.Kind == TokenKind.KwShort ||
+                            first.Kind == TokenKind.KwChar ||
+                            first.Kind == TokenKind.KwList;
+
+                        if (firstIsPrimitiveOrGeneric || secondIsAs || secondIsVar ||
+                            (first.Kind == TokenKind.Ident && IsKnownTypeName(first.Lexeme) &&
+                             (second.Kind == TokenKind.Lt || IsContextualOf(second) || second.Kind == TokenKind.LBrace || second.Kind == TokenKind.RParen)))
+                        {
+                            errType = ParseTypeRef(false);
+                            SkipNewlines();
+                            if (Peek().Kind == TokenKind.Ident && string.Equals(Peek().Lexeme, "as", StringComparison.Ordinal))
+                            {
+                                Advance(); // 'as'
+                                SkipNewlines();
+                                Token varTok = ExpectIdentDecl("Expected exception variable name after 'as'");
+                                varName = varTok.Lexeme;
+                            }
+                            else if (Peek().Kind == TokenKind.Ident)
+                            {
+                                Token varTok = ExpectIdentDecl("Expected exception variable name");
+                                varName = varTok.Lexeme;
+                            }
+                        }
+                        else
+                        {
+                            Token varTok = ExpectIdentDecl("Expected exception type or variable name in 'catch'");
+                            varName = varTok.Lexeme;
+                        }
+                    }
+                }
+
+                if (hasParen)
+                {
+                    SkipNewlines();
+                    Expect(TokenKind.RParen, "Expected ')' after catch clause");
+                    _parenDepth--;
+                }
+
+                SkipNewlines();
+                List<StmtNode> catchBody = ParseBracedBody();
+                catches.Add(new CatchClauseNode(errType, varName, catchBody, catchTok.Span));
+            }
+
+            List<StmtNode> finallyBody = null;
+            if (PeekNonNewlineKind() == TokenKind.KwFinally)
+            {
+                SkipNewlines();
+                Advance(); // 'finally'
+                SkipNewlines();
+                finallyBody = ParseBracedBody();
+            }
+
+            if (catches.Count == 0 && finallyBody == null)
+            {
+                throw new ParseException("Expected 'catch' or 'finally' after 'try' block", Peek().Span);
+            }
+
+            return new TryStmt(tryBody, catches, finallyBody, tryTok.Span);
+        }
+
+        private ThrowStmt ParseThrowStatement()
+        {
+            Token tok = Advance(); // 'throw' or 'fail'
+            bool isFail = tok.Kind == TokenKind.KwFail;
+            ExprNode value = null;
+
+            if (!IsStatementTerminator(Peek().Kind))
+            {
+                value = ParseExpr();
+            }
+            else if (isFail)
+            {
+                throw new ParseException("Expected error message or object after 'fail'", tok.Span);
+            }
+
+            ConsumeStatementTerminator();
+            return new ThrowStmt(value, isFail, tok.Span);
         }
 
         private TokenKind PeekNonNewlineKind()
@@ -1720,6 +1939,7 @@ namespace Era.M1.Compiler.Parser
                 case TokenKind.LongLiteral:
                 case TokenKind.FloatLiteral:
                 case TokenKind.DoubleLiteral:
+                case TokenKind.CharLiteral:
                 case TokenKind.KwTrue:
                 case TokenKind.KwFalse:
                 case TokenKind.KwNull:
@@ -1757,9 +1977,24 @@ namespace Era.M1.Compiler.Parser
                     Advance(); // member ident
 
                     List<TypeRefNode> methodTypeArgs = new List<TypeRefNode>();
+                    int ofTypeArgCount;
                     if (Peek().Kind == TokenKind.Lt && LooksLikeCallTypeArgsAtOffset(0))
                     {
                         methodTypeArgs = ParseTypeArgList();
+                    }
+                    else if (TryScanOfMethodTypeArg(out ofTypeArgCount))
+                    {
+                        Advance(); // 'of'
+                        SkipNewlines();
+                        methodTypeArgs.Add(ParseTypeRef(false));
+                        for (int ta = 1; ta < ofTypeArgCount; ta++)
+                        {
+                            SkipNewlines();
+                            Advance(); // ',' or 'and'
+                            SkipNewlines();
+                            methodTypeArgs.Add(ParseTypeRef(false));
+                        }
+                        SkipNewlines();
                     }
 
                     Token after = Peek();
@@ -1824,6 +2059,77 @@ namespace Era.M1.Compiler.Parser
             return expr;
         }
 
+        private bool TryScanOfMethodTypeArg(out int typeArgCount)
+        {
+            typeArgCount = 0;
+            if (!IsContextualOf(Peek())) return false;
+            int offset = 1;
+            if (!TryScanTypeRef(ref offset)) return false;
+            typeArgCount = 1;
+            while (true)
+            {
+                int look = offset;
+                while (PeekRawAt(look).Kind == TokenKind.Newline) look++;
+                TokenKind k = PeekRawAt(look).Kind;
+                if (k == TokenKind.LParen || k == TokenKind.KwUsing)
+                {
+                    return true;
+                }
+                if (k == TokenKind.Comma || k == TokenKind.KwAnd)
+                {
+                    offset = look + 1;
+                    if (!TryScanTypeRef(ref offset)) return false;
+                    typeArgCount++;
+                    continue;
+                }
+                return false;
+            }
+        }
+
+        private static bool CanStartExpr(TokenKind kind)
+        {
+            switch (kind)
+            {
+                case TokenKind.Ident:
+                case TokenKind.IntLiteral:
+                case TokenKind.LongLiteral:
+                case TokenKind.FloatLiteral:
+                case TokenKind.DoubleLiteral:
+                case TokenKind.CharLiteral:
+                case TokenKind.StringLiteral:
+                case TokenKind.KwTrue:
+                case TokenKind.KwFalse:
+                case TokenKind.KwNull:
+                case TokenKind.KwNew:
+                case TokenKind.LParen:
+                case TokenKind.LBracket:
+                case TokenKind.Minus:
+                case TokenKind.MinusMinus:
+                case TokenKind.Plus:
+                case TokenKind.PlusPlus:
+                case TokenKind.Bang:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private void ParseArgWithOptionalRange(List<ExprNode> args)
+        {
+            args.Add(ParseExpr());
+            Token prev = PreviousToken();
+            Token next = Peek();
+            if (next.Kind == TokenKind.Ident &&
+                string.Equals(next.Lexeme, "to", StringComparison.Ordinal) &&
+                next.Span.Line == prev.Span.Line &&
+                CanStartExpr(PeekNonNewlineAtOffset(1)))
+            {
+                Advance(); // 'to'
+                SkipNewlines();
+                args.Add(ParseExpr());
+            }
+        }
+
         private bool LooksLikeCallTypeArgsAtOffset(int startOffset)
         {
             if (PeekRawAt(startOffset).Kind != TokenKind.Lt) return false;
@@ -1851,6 +2157,9 @@ namespace Era.M1.Compiler.Parser
                          t.Kind != TokenKind.KwFloat &&
                          t.Kind != TokenKind.KwDouble &&
                          t.Kind != TokenKind.KwBool &&
+                         t.Kind != TokenKind.KwByte &&
+                         t.Kind != TokenKind.KwShort &&
+                         t.Kind != TokenKind.KwChar &&
                          t.Kind != TokenKind.KwList &&
                          t.Kind != TokenKind.KwVoid &&
                          t.Kind != TokenKind.KwAnd &&
@@ -1879,12 +2188,12 @@ namespace Era.M1.Compiler.Parser
                 var args = new List<ExprNode>();
                 if (Peek().Kind != TokenKind.RParen)
                 {
-                    args.Add(ParseExpr());
+                    ParseArgWithOptionalRange(args);
                     while (Peek().Kind == TokenKind.Comma || Peek().Kind == TokenKind.KwAnd)
                     {
                         Advance();
                         SkipNewlines();
-                        args.Add(ParseExpr());
+                        ParseArgWithOptionalRange(args);
                     }
                 }
 
@@ -1920,12 +2229,12 @@ namespace Era.M1.Compiler.Parser
             try
             {
                 var args = new List<ExprNode>();
-                args.Add(ParseExpr());
+                ParseArgWithOptionalRange(args);
                 while (Peek().Kind == TokenKind.Comma || Peek().Kind == TokenKind.KwAnd)
                 {
                     Advance();
                     SkipNewlines();
-                    args.Add(ParseExpr());
+                    ParseArgWithOptionalRange(args);
                 }
 
                 return args;
@@ -1990,6 +2299,11 @@ namespace Era.M1.Compiler.Parser
                 Advance();
                 return new NumberLiteralExpr(tok.NumberValue, tok.Lexeme, tok.Span);
             }
+            if (tok.Kind == TokenKind.CharLiteral)
+            {
+                Advance();
+                return new CharLiteralExpr(tok.CharValue, tok.Lexeme, tok.Span);
+            }
             if (tok.Kind == TokenKind.KwTrue)
             {
                 Advance();
@@ -2017,6 +2331,15 @@ namespace Era.M1.Compiler.Parser
 
             if (tok.Kind == TokenKind.Ident)
             {
+                if (PeekNonNewlineAtOffset(1) == TokenKind.FatArrow)
+                {
+                    CheckValidDeclaredIdentifier(tok);
+                    Token paramTok = Advance(); // param ident
+                    var singleParam = new List<ParamDecl>(1);
+                    singleParam.Add(new ParamDecl(paramTok.Lexeme, (TypeRefNode)null, false, paramTok.Span));
+                    return ParseLambdaBody(singleParam, paramTok.Span);
+                }
+
                 Advance();
                 List<TypeRefNode> callTypeArgs = new List<TypeRefNode>();
                 if (Peek().Kind == TokenKind.Lt && LooksLikeCallTypeArgsAtOffset(0))
@@ -2070,6 +2393,38 @@ namespace Era.M1.Compiler.Parser
                     _parenDepth--;
                     _usingArgDepth = savedUsing;
                 }
+            }
+
+            if (tok.Kind == TokenKind.LBracket)
+            {
+                Token openTok = Advance(); // '['
+                int savedUsing = _usingArgDepth;
+                _usingArgDepth = 0;
+                _parenDepth++;
+                var elements = new List<ExprNode>();
+                try
+                {
+                    SkipNewlines();
+                    if (Peek().Kind != TokenKind.RBracket)
+                    {
+                        elements.Add(ParseExpr());
+                        while (Peek().Kind == TokenKind.Comma)
+                        {
+                            Advance(); // ','
+                            SkipNewlines();
+                            elements.Add(ParseExpr());
+                        }
+                    }
+
+                    SkipNewlines();
+                    Expect(TokenKind.RBracket, "Expected ']' after list literal");
+                }
+                finally
+                {
+                    _parenDepth--;
+                    _usingArgDepth = savedUsing;
+                }
+                return new ListLiteralExpr(elements, openTok.Span);
             }
 
             throw new ParseException(
@@ -2202,6 +2557,11 @@ namespace Era.M1.Compiler.Parser
                 _usingArgDepth = savedUsing;
             }
 
+            return ParseLambdaBody(parameters, openTok.Span);
+        }
+
+        private LambdaExpr ParseLambdaBody(List<ParamDecl> parameters, SourceSpan span)
+        {
             SkipNewlines();
             Expect(TokenKind.FatArrow, "Expected '=>' after lambda parameters");
             SkipNewlines();
@@ -2209,11 +2569,11 @@ namespace Era.M1.Compiler.Parser
             if (Peek().Kind == TokenKind.LBrace)
             {
                 List<StmtNode> bodyBlock = ParseBracedBody();
-                return new LambdaExpr(parameters, null, bodyBlock, openTok.Span);
+                return new LambdaExpr(parameters, null, bodyBlock, span);
             }
 
             ExprNode bodyExpr = ParseExpr();
-            return new LambdaExpr(parameters, bodyExpr, null, openTok.Span);
+            return new LambdaExpr(parameters, bodyExpr, null, span);
         }
 
         private void SkipNewlines()

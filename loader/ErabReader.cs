@@ -98,7 +98,7 @@ namespace Era.M1.Loader
             ushort majorVersion = ReadUInt16LE(data, ref offset);
             ushort minorVersion = ReadUInt16LE(data, ref offset);
             if (majorVersion != ErabModule.CurrentMajorVersion ||
-                minorVersion > ErabModule.V13MinorVersion)
+                minorVersion > ErabModule.V15MinorVersion)
             {
                 throw new ErabLoadException(
                     string.Format(
@@ -108,6 +108,7 @@ namespace Era.M1.Loader
                         minorVersion));
             }
             bool isV13 = minorVersion >= ErabModule.V13MinorVersion;
+            bool isV14 = minorVersion >= ErabModule.V14MinorVersion;
 
             uint flags = ReadUInt32LE(data, ref offset);
             if (flags != 0u)
@@ -462,11 +463,51 @@ namespace Era.M1.Loader
                         }
                         module.Signatures.Add(new ErabFuncSig(retKind, pKinds));
                     }
+
+                    if (isV14)
+                    {
+                        if ((ulong)(data.Length - offset) < 4UL)
+                        {
+                            throw new ErabLoadException("Truncated v1.4 exception handler table count.");
+                        }
+                        uint handlerCount = ReadUInt32LE(data, ref offset);
+                        if (handlerCount > (uint)limits.MaxInstructions)
+                        {
+                            throw new ErabLoadException(
+                                string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "Exception handler count ({0}) exceeds limit ({1}).",
+                                    handlerCount,
+                                    limits.MaxInstructions));
+                        }
+                        if ((ulong)(data.Length - offset) < (ulong)handlerCount * 22UL)
+                        {
+                            throw new ErabLoadException("Truncated v1.4 exception handler table.");
+                        }
+
+                        module.ExceptionHandlers.Capacity = (int)handlerCount;
+                        for (uint h = 0; h < handlerCount; h++)
+                        {
+                            uint hFuncIndex = ReadUInt32LE(data, ref offset);
+                            uint tryStartOffset = ReadUInt32LE(data, ref offset);
+                            uint tryEndOffset = ReadUInt32LE(data, ref offset);
+                            uint handlerOffset = ReadUInt32LE(data, ref offset);
+                            int catchTypeId = ReadInt32LE(data, ref offset);
+                            ushort catchReg = ReadUInt16LE(data, ref offset);
+                            module.ExceptionHandlers.Add(new ErabExceptionHandler(
+                                hFuncIndex,
+                                tryStartOffset,
+                                tryEndOffset,
+                                handlerOffset,
+                                catchTypeId,
+                                catchReg));
+                        }
+                    }
                 }
 
                 if (offset != data.Length)
                 {
-                    throw new ErabLoadException("Trailing bytes found after v1.1/v1.2 metadata section.");
+                    throw new ErabLoadException("Trailing bytes found after metadata section.");
                 }
             }
             else if (offset != data.Length)

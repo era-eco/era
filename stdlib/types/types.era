@@ -1,0 +1,1013 @@
+use Errors
+
+type Number {
+    double doubleVal;
+    long longVal;
+    bool hasExactLong;
+
+    Number using double value {
+        set doubleVal = value;
+        set longVal = value.toLong();
+        set hasExactLong = false;
+    }
+
+    static function ofInt using int value returns Number {
+        Number n = new Number(value.toDouble());
+        n.longVal = value.toLong();
+        n.hasExactLong = true;
+        return n;
+    }
+
+    static function ofLong using long value returns Number {
+        Number n = new Number(value.toDouble());
+        n.longVal = value;
+        n.hasExactLong = true;
+        return n;
+    }
+
+    static function ofFloat using float value returns Number {
+        return new Number(value.toDouble());
+    }
+
+    static function ofDouble using double value returns Number {
+        return new Number(value);
+    }
+
+    static function ofByte using byte value returns Number {
+        return Number.ofInt(value);
+    }
+
+    static function ofShort using short value returns Number {
+        return Number.ofInt(value);
+    }
+
+    function intValue returns int {
+        if hasExactLong {
+            return longVal.toInt();
+        }
+        return doubleVal.toInt();
+    }
+
+    function longValue returns long {
+        if hasExactLong {
+            return longVal;
+        }
+        return doubleVal.toLong();
+    }
+
+    function floatValue returns float {
+        return doubleVal.toFloat();
+    }
+
+    function doubleValue returns double {
+        return doubleVal;
+    }
+
+    function byteValue returns byte {
+        return intValue().toByte();
+    }
+
+    function shortValue returns short {
+        return intValue().toShort();
+    }
+
+    function toString returns String {
+        if hasExactLong {
+            return _str_from_long(longVal);
+        }
+        return _str_from_number(doubleVal);
+    }
+}
+
+type BigInt {
+    List of int limbs;
+    bool negative;
+
+    BigInt using String text {
+        if text == null {
+            throw new InvalidArgumentError("BigInt text cannot be null");
+        }
+        String s = text.trim();
+        if s.length == 0 {
+            throw new ParseError("BigInt text cannot be empty");
+        }
+
+        int pos = 0;
+        bool isNeg = false;
+        int firstByte = s.byteAt(0);
+        if firstByte == 45 {
+            isNeg = true;
+            pos = 1;
+        } else if firstByte == 43 {
+            pos = 1;
+        }
+
+        if pos >= s.length {
+            throw new ParseError("Invalid BigInt literal: " + text);
+        }
+
+        loop int k = pos; k < s.length; k++ {
+            int b = s.byteAt(k);
+            if b < 48 || b > 57 {
+                throw new ParseError("Invalid BigInt literal: " + text);
+            }
+        }
+
+        loop pos < s.length && s.byteAt(pos) == 48 {
+            pos = pos + 1;
+        }
+
+        List of int parsed = new List of int();
+        if pos >= s.length {
+            parsed.add(0);
+            set limbs = parsed;
+            set negative = false;
+        } else {
+            int endPos = s.length;
+            loop endPos > pos {
+                int startPos = endPos - 4;
+                if startPos < pos {
+                    startPos = pos;
+                }
+                int chunk = 0;
+                loop int i = startPos; i < endPos; i++ {
+                    chunk = chunk * 10 + (s.byteAt(i) - 48);
+                }
+                parsed.add(chunk);
+                endPos = startPos;
+            }
+
+            set limbs = parsed;
+            set negative = isNeg;
+        }
+    }
+
+    static function of using String text returns BigInt throws InvalidArgumentError, ParseError {
+        return new BigInt(text);
+    }
+
+    static function ofInt using int value returns BigInt {
+        return new BigInt(_str_from_int(value));
+    }
+
+    static function ofLong using long value returns BigInt {
+        return new BigInt(_str_from_long(value));
+    }
+
+    static function valueOf using long value returns BigInt {
+        return new BigInt(_str_from_long(value));
+    }
+
+    static function zero returns BigInt {
+        return new BigInt("0");
+    }
+
+    static function one returns BigInt {
+        return new BigInt("1");
+    }
+
+    static function ten returns BigInt {
+        return new BigInt("10");
+    }
+
+    static function fromLimbs using List of int rawLimbs and bool isNeg returns BigInt {
+        BigInt result = new BigInt("0");
+        List of int cleaned = BigInt.trimMag(rawLimbs);
+        result.limbs = cleaned;
+        if cleaned.length == 1 && cleaned.get(0) == 0 {
+            result.negative = false;
+        } else {
+            result.negative = isNeg;
+        }
+        return result;
+    }
+
+    static function copyMag using List of int src returns List of int {
+        List of int out = new List of int();
+        loop int i = 0; i < src.length; i++ {
+            out.add(src.get(i));
+        }
+        return out;
+    }
+
+    static function trimMag using List of int src returns List of int {
+        List of int out = BigInt.copyMag(src);
+        if out.length == 0 {
+            out.add(0);
+            return out;
+        }
+        loop out.length > 1 && out.get(out.length - 1) == 0 {
+            out.removeAt(out.length - 1);
+        }
+        return out;
+    }
+
+    static function cmpMag using List of int a and List of int b returns int {
+        if a.length != b.length {
+            if a.length < b.length {
+                return -1;
+            }
+            return 1;
+        }
+        int i = a.length - 1;
+        loop i >= 0 {
+            int va = a.get(i);
+            int vb = b.get(i);
+            if va != vb {
+                if va < vb {
+                    return -1;
+                }
+                return 1;
+            }
+            i = i - 1;
+        }
+        return 0;
+    }
+
+    static function addMag using List of int a and List of int b returns List of int {
+        List of int out = new List of int();
+        int carry = 0;
+        int i = 0;
+        loop i < a.length || i < b.length || carry > 0 {
+            int sum = carry;
+            if i < a.length {
+                sum = sum + a.get(i);
+            }
+            if i < b.length {
+                sum = sum + b.get(i);
+            }
+            out.add(sum % 10000);
+            carry = sum / 10000;
+            i = i + 1;
+        }
+        return BigInt.trimMag(out);
+    }
+
+    static function subMag using List of int a and List of int b returns List of int {
+        List of int out = new List of int();
+        int borrowVal = 0;
+        loop int i = 0; i < a.length; i++ {
+            int diff = a.get(i) - borrowVal;
+            if i < b.length {
+                diff = diff - b.get(i);
+            }
+            if diff < 0 {
+                diff = diff + 10000;
+                borrowVal = 1;
+            } else {
+                borrowVal = 0;
+            }
+            out.add(diff);
+        }
+        return BigInt.trimMag(out);
+    }
+
+    static function mulIntMag using List of int a and int factor returns List of int {
+        if factor == 0 {
+            List of int z = new List of int();
+            z.add(0);
+            return z;
+        }
+        List of int out = new List of int();
+        int carry = 0;
+        loop int i = 0; i < a.length; i++ {
+            int prod = a.get(i) * factor + carry;
+            out.add(prod % 10000);
+            carry = prod / 10000;
+        }
+        if carry > 0 {
+            out.add(carry);
+        }
+        return BigInt.trimMag(out);
+    }
+
+    static function mulMag using List of int a and List of int b returns List of int {
+        List of int out = new List of int();
+        int totalLen = a.length + b.length;
+        loop int k = 0; k < totalLen; k++ {
+            out.add(0);
+        }
+        loop int i = 0; i < a.length; i++ {
+            int av = a.get(i);
+            int carry = 0;
+            loop int j = 0; j < b.length; j++ {
+                int cur = out.get(i + j) + av * b.get(j) + carry;
+                out.set(i + j, cur % 10000);
+                carry = cur / 10000;
+            }
+            out.set(i + b.length, out.get(i + b.length) + carry);
+        }
+        return BigInt.trimMag(out);
+    }
+
+    static function divModMag using List of int a and List of int b returns List of List of int {
+        List of List of int pair = new List of List of int();
+        if BigInt.cmpMag(a, b) < 0 {
+            List of int zeroQ = new List of int();
+            zeroQ.add(0);
+            pair.add(zeroQ);
+            pair.add(BigInt.copyMag(a));
+            return pair;
+        }
+
+        if b.length == 1 {
+            int divisor = b.get(0);
+            List of int qSingle = new List of int();
+            loop int k = 0; k < a.length; k++ {
+                qSingle.add(0);
+            }
+            int rem = 0;
+            int idx = a.length - 1;
+            loop idx >= 0 {
+                int cur = rem * 10000 + a.get(idx);
+                qSingle.set(idx, cur / divisor);
+                rem = cur % divisor;
+                idx = idx - 1;
+            }
+            List of int rSingle = new List of int();
+            rSingle.add(rem);
+            pair.add(BigInt.trimMag(qSingle));
+            pair.add(rSingle);
+            return pair;
+        }
+
+        List of int q = new List of int();
+        loop int k = 0; k < a.length; k++ {
+            q.add(0);
+        }
+        List of int remLimbs = new List of int();
+        remLimbs.add(0);
+
+        int idx = a.length - 1;
+        loop idx >= 0 {
+            int nextLimb = a.get(idx);
+            if remLimbs.length == 1 && remLimbs.get(0) == 0 {
+                remLimbs.set(0, nextLimb);
+            } else {
+                remLimbs.insert(0, nextLimb);
+            }
+
+            if BigInt.cmpMag(remLimbs, b) >= 0 {
+                int lo = 1;
+                int hi = 9999;
+                int best = 0;
+                loop lo <= hi {
+                    int mid = lo + (hi - lo) / 2;
+                    List of int cand = BigInt.mulIntMag(b, mid);
+                    int cmp = BigInt.cmpMag(cand, remLimbs);
+                    if cmp <= 0 {
+                        best = mid;
+                        lo = mid + 1;
+                    } else {
+                        hi = mid - 1;
+                    }
+                }
+                q.set(idx, best);
+                remLimbs = BigInt.subMag(remLimbs, BigInt.mulIntMag(b, best));
+            }
+            idx = idx - 1;
+        }
+
+        pair.add(BigInt.trimMag(q));
+        pair.add(BigInt.trimMag(remLimbs));
+        return pair;
+    }
+
+    static function pow10 using int exponent returns BigInt throws InvalidArgumentError {
+        if exponent < 0 {
+            throw new InvalidArgumentError("pow10 exponent must be non-negative");
+        }
+        if exponent == 0 {
+            return BigInt.one();
+        }
+        int fullLimbs = exponent / 4;
+        int remDigits = exponent % 4;
+        List of int out = new List of int();
+        loop int i = 0; i < fullLimbs; i++ {
+            out.add(0);
+        }
+        int topVal = 1;
+        loop int j = 0; j < remDigits; j++ {
+            topVal = topVal * 10;
+        }
+        out.add(topVal);
+        return BigInt.fromLimbs(out, false);
+    }
+
+    function isZero returns bool {
+        return limbs.length == 1 && limbs.get(0) == 0;
+    }
+
+    function isNegative returns bool {
+        return negative && !isZero();
+    }
+
+    function signum returns int {
+        if isZero() {
+            return 0;
+        }
+        if negative {
+            return -1;
+        }
+        return 1;
+    }
+
+    function abs returns BigInt {
+        return BigInt.fromLimbs(limbs, false);
+    }
+
+    function negate returns BigInt {
+        if isZero() {
+            return BigInt.zero();
+        }
+        return BigInt.fromLimbs(limbs, !negative);
+    }
+
+    function add using BigInt other returns BigInt throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigInt operand cannot be null");
+        }
+        if negative == other.negative {
+            return BigInt.fromLimbs(BigInt.addMag(limbs, other.limbs), negative);
+        }
+        int cmp = BigInt.cmpMag(limbs, other.limbs);
+        if cmp == 0 {
+            return BigInt.zero();
+        }
+        if cmp > 0 {
+            return BigInt.fromLimbs(BigInt.subMag(limbs, other.limbs), negative);
+        }
+        return BigInt.fromLimbs(BigInt.subMag(other.limbs, limbs), other.negative);
+    }
+
+    function subtract using BigInt other returns BigInt throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigInt operand cannot be null");
+        }
+        return add(other.negate());
+    }
+
+    function multiply using BigInt other returns BigInt throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigInt operand cannot be null");
+        }
+        if isZero() || other.isZero() {
+            return BigInt.zero();
+        }
+        return BigInt.fromLimbs(BigInt.mulMag(limbs, other.limbs), negative != other.negative);
+    }
+
+    function divide using BigInt other returns BigInt throws NullReferenceError, ArithmeticError {
+        if other == null {
+            throw new NullReferenceError("Divisor BigInt cannot be null");
+        }
+        if other.isZero() {
+            throw new ArithmeticError("Division by zero");
+        }
+        if BigInt.cmpMag(limbs, other.limbs) < 0 {
+            return BigInt.zero();
+        }
+        List of List of int qr = BigInt.divModMag(limbs, other.limbs);
+        return BigInt.fromLimbs(qr.get(0), negative != other.negative);
+    }
+
+    function remainder using BigInt other returns BigInt throws NullReferenceError, ArithmeticError {
+        if other == null {
+            throw new NullReferenceError("Divisor BigInt cannot be null");
+        }
+        if other.isZero() {
+            throw new ArithmeticError("Division by zero");
+        }
+        if BigInt.cmpMag(limbs, other.limbs) < 0 {
+            return BigInt.fromLimbs(limbs, negative);
+        }
+        List of List of int qr = BigInt.divModMag(limbs, other.limbs);
+        return BigInt.fromLimbs(qr.get(1), negative);
+    }
+
+    function mod using BigInt other returns BigInt throws NullReferenceError, ArithmeticError {
+        if other == null {
+            throw new NullReferenceError("Modulus BigInt cannot be null");
+        }
+        if other.signum() <= 0 {
+            throw new ArithmeticError("Modulus must be positive");
+        }
+        BigInt rem = remainder(other);
+        if rem.isNegative() {
+            return rem.add(other);
+        }
+        return rem;
+    }
+
+    function pow using int exponent returns BigInt throws InvalidArgumentError {
+        if exponent < 0 {
+            throw new InvalidArgumentError("BigInt.pow exponent must be non-negative");
+        }
+        BigInt result = BigInt.one();
+        BigInt baseVal = BigInt.fromLimbs(limbs, negative);
+        int e = exponent;
+        loop e > 0 {
+            if e % 2 == 1 {
+                result = result.multiply(baseVal);
+            }
+            e = e / 2;
+            if e > 0 {
+                baseVal = baseVal.multiply(baseVal);
+            }
+        }
+        return result;
+    }
+
+    function gcd using BigInt other returns BigInt throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigInt operand cannot be null");
+        }
+        BigInt a = abs();
+        BigInt b = other.abs();
+        loop !b.isZero() {
+            BigInt r = a.remainder(b);
+            a = b;
+            b = r;
+        }
+        return a;
+    }
+
+    function compareTo using BigInt other returns int throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigInt operand cannot be null");
+        }
+        if negative != other.negative {
+            if negative {
+                return -1;
+            }
+            return 1;
+        }
+        int cmp = BigInt.cmpMag(limbs, other.limbs);
+        if negative {
+            return 0 - cmp;
+        }
+        return cmp;
+    }
+
+    function equals using BigInt other returns bool {
+        if other == null {
+            return false;
+        }
+        return compareTo(other) == 0;
+    }
+
+    function min using BigInt other returns BigInt throws NullReferenceError {
+        if compareTo(other) <= 0 {
+            return this;
+        }
+        return other;
+    }
+
+    function max using BigInt other returns BigInt throws NullReferenceError {
+        if compareTo(other) >= 0 {
+            return this;
+        }
+        return other;
+    }
+
+    function toLong returns long {
+        long acc = 0L;
+        int i = limbs.length - 1;
+        loop i >= 0 {
+            acc = acc * 10000L + limbs.get(i).toLong();
+            i = i - 1;
+        }
+        if negative {
+            return 0L - acc;
+        }
+        return acc;
+    }
+
+    function toInt returns int {
+        return toLong().toInt();
+    }
+
+    function toDouble returns double {
+        double acc = 0.0;
+        int i = limbs.length - 1;
+        loop i >= 0 {
+            acc = acc * 10000.0 + limbs.get(i).toDouble();
+            i = i - 1;
+        }
+        if negative {
+            return 0.0 - acc;
+        }
+        return acc;
+    }
+
+    function toString returns String {
+        if isZero() {
+            return "0";
+        }
+        List of String parts = new List of String();
+        if negative {
+            parts.add("-");
+        }
+        int topIdx = limbs.length - 1;
+        parts.add(_str_from_int(limbs.get(topIdx)));
+        int i = topIdx - 1;
+        loop i >= 0 {
+            int v = limbs.get(i);
+            if v < 10 {
+                parts.add("000");
+            } else if v < 100 {
+                parts.add("00");
+            } else if v < 1000 {
+                parts.add("0");
+            }
+            parts.add(_str_from_int(v));
+            i = i - 1;
+        }
+        return _str_join(parts, "");
+    }
+}
+
+type BigDecimal {
+    BigInt unscaledVal;
+    int scaleVal;
+
+    BigDecimal using String text {
+        if text == null {
+            throw new InvalidArgumentError("BigDecimal text cannot be null");
+        }
+        String s = text.trim();
+        if s.length == 0 {
+            throw new ParseError("BigDecimal text cannot be empty");
+        }
+
+        int pos = 0;
+        bool isNeg = false;
+        int firstByte = s.byteAt(0);
+        if firstByte == 45 {
+            isNeg = true;
+            pos = 1;
+        } else if firstByte == 43 {
+            pos = 1;
+        }
+
+        List of String digitParts = new List of String();
+        int intDigits = 0;
+        int fracDigits = 0;
+        bool seenDot = false;
+        bool seenExp = false;
+
+        loop pos < s.length && !seenExp {
+            int b = s.byteAt(pos);
+            if b >= 48 && b <= 57 {
+                digitParts.add(s.slice(pos, 1));
+                if seenDot {
+                    fracDigits = fracDigits + 1;
+                } else {
+                    intDigits = intDigits + 1;
+                }
+                pos = pos + 1;
+            } else if b == 46 {
+                if seenDot {
+                    throw new ParseError("Invalid BigDecimal literal: " + text);
+                }
+                seenDot = true;
+                pos = pos + 1;
+            } else if b == 101 || b == 69 {
+                seenExp = true;
+                pos = pos + 1;
+            } else {
+                throw new ParseError("Invalid BigDecimal literal: " + text);
+            }
+        }
+
+        if intDigits + fracDigits == 0 {
+            throw new ParseError("Invalid BigDecimal literal: " + text);
+        }
+
+        int expVal = 0;
+        if seenExp {
+            if pos >= s.length {
+                throw new ParseError("Missing exponent in BigDecimal literal: " + text);
+            }
+            bool expNeg = false;
+            int eb = s.byteAt(pos);
+            if eb == 45 {
+                expNeg = true;
+                pos = pos + 1;
+            } else if eb == 43 {
+                pos = pos + 1;
+            }
+            if pos >= s.length {
+                throw new ParseError("Invalid exponent in BigDecimal literal: " + text);
+            }
+            loop pos < s.length {
+                int d = s.byteAt(pos);
+                if d < 48 || d > 57 {
+                    throw new ParseError("Invalid exponent in BigDecimal literal: " + text);
+                }
+                expVal = expVal * 10 + (d - 48);
+                if expVal > 1000000 {
+                    throw new InvalidArgumentError("BigDecimal exponent out of range");
+                }
+                pos = pos + 1;
+            }
+            if expNeg {
+                expVal = 0 - expVal;
+            }
+        }
+
+        BigInt mantissa = new BigInt(_str_join(digitParts, ""));
+        if isNeg && !mantissa.isZero() {
+            mantissa = mantissa.negate();
+        }
+
+        int finalScale = fracDigits - expVal;
+        if finalScale < 0 {
+            if !mantissa.isZero() {
+                mantissa = mantissa.multiply(BigInt.pow10(0 - finalScale));
+            }
+            finalScale = 0;
+        }
+
+        set unscaledVal = mantissa;
+        set scaleVal = finalScale;
+    }
+
+    static function fromUnscaled using BigInt unscaledValue and int scaleValue returns BigDecimal {
+        BigDecimal res = new BigDecimal("0");
+        if scaleValue < 0 {
+            res.unscaledVal = unscaledValue.multiply(BigInt.pow10(0 - scaleValue));
+            res.scaleVal = 0;
+        } else {
+            res.unscaledVal = unscaledValue;
+            res.scaleVal = scaleValue;
+        }
+        return res;
+    }
+
+    static function of using String text returns BigDecimal throws InvalidArgumentError, ParseError {
+        return new BigDecimal(text);
+    }
+
+    static function ofInt using int value returns BigDecimal {
+        return BigDecimal.fromUnscaled(BigInt.ofInt(value), 0);
+    }
+
+    static function ofLong using long value returns BigDecimal {
+        return BigDecimal.fromUnscaled(BigInt.ofLong(value), 0);
+    }
+
+    static function ofDouble using double value returns BigDecimal {
+        return new BigDecimal(_str_from_number(value));
+    }
+
+    static function zero returns BigDecimal {
+        return new BigDecimal("0");
+    }
+
+    static function one returns BigDecimal {
+        return new BigDecimal("1");
+    }
+
+    static function ten returns BigDecimal {
+        return new BigDecimal("10");
+    }
+
+    function unscaled returns BigInt {
+        return unscaledVal;
+    }
+
+    function scale returns int {
+        return scaleVal;
+    }
+
+    function isZero returns bool {
+        return unscaledVal.isZero();
+    }
+
+    function isNegative returns bool {
+        return unscaledVal.isNegative();
+    }
+
+    function signum returns int {
+        return unscaledVal.signum();
+    }
+
+    function precision returns int {
+        if unscaledVal.isZero() {
+            return 1;
+        }
+        return unscaledVal.abs().toString().length;
+    }
+
+    function abs returns BigDecimal {
+        return BigDecimal.fromUnscaled(unscaledVal.abs(), scaleVal);
+    }
+
+    function negate returns BigDecimal {
+        return BigDecimal.fromUnscaled(unscaledVal.negate(), scaleVal);
+    }
+
+    function add using BigDecimal other returns BigDecimal throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigDecimal operand cannot be null");
+        }
+        int targetScale = scaleVal;
+        if other.scaleVal > targetScale {
+            targetScale = other.scaleVal;
+        }
+        BigInt a = unscaledVal;
+        if targetScale > scaleVal {
+            a = a.multiply(BigInt.pow10(targetScale - scaleVal));
+        }
+        BigInt b = other.unscaledVal;
+        if targetScale > other.scaleVal {
+            b = b.multiply(BigInt.pow10(targetScale - other.scaleVal));
+        }
+        return BigDecimal.fromUnscaled(a.add(b), targetScale);
+    }
+
+    function subtract using BigDecimal other returns BigDecimal throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigDecimal operand cannot be null");
+        }
+        return add(other.negate());
+    }
+
+    function multiply using BigDecimal other returns BigDecimal throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigDecimal operand cannot be null");
+        }
+        return BigDecimal.fromUnscaled(unscaledVal.multiply(other.unscaledVal), scaleVal + other.scaleVal);
+    }
+
+    function divideWithScale using BigDecimal other and int targetScale returns BigDecimal throws NullReferenceError, ArithmeticError, InvalidArgumentError {
+        if other == null {
+            throw new NullReferenceError("Divisor BigDecimal cannot be null");
+        }
+        if other.isZero() {
+            throw new ArithmeticError("Division by zero");
+        }
+        if targetScale < 0 {
+            throw new InvalidArgumentError("BigDecimal scale must be non-negative");
+        }
+        if isZero() {
+            return BigDecimal.fromUnscaled(BigInt.zero(), targetScale);
+        }
+
+        int diff = targetScale + other.scaleVal - scaleVal;
+        BigInt num = unscaledVal.abs();
+        BigInt den = other.unscaledVal.abs();
+        if diff >= 0 {
+            num = num.multiply(BigInt.pow10(diff));
+        } else {
+            den = den.multiply(BigInt.pow10(0 - diff));
+        }
+
+        BigInt q = num.divide(den);
+        BigInt r = num.remainder(den);
+        if r.multiply(BigInt.ofInt(2)).compareTo(den) >= 0 {
+            q = q.add(BigInt.one());
+        }
+
+        if unscaledVal.isNegative() != other.unscaledVal.isNegative() && !q.isZero() {
+            q = q.negate();
+        }
+        return BigDecimal.fromUnscaled(q, targetScale);
+    }
+
+    function divide using BigDecimal other returns BigDecimal throws NullReferenceError, ArithmeticError {
+        if other == null {
+            throw new NullReferenceError("Divisor BigDecimal cannot be null");
+        }
+        if other.isZero() {
+            throw new ArithmeticError("Division by zero");
+        }
+        int workScale = scaleVal;
+        if other.scaleVal > workScale {
+            workScale = other.scaleVal;
+        }
+        workScale = workScale + 16;
+        BigDecimal raw = divideWithScale(other, workScale);
+        return raw.stripTrailingZeros();
+    }
+
+    function setScale using int newScale returns BigDecimal throws InvalidArgumentError {
+        if newScale < 0 {
+            throw new InvalidArgumentError("BigDecimal scale must be non-negative");
+        }
+        if newScale == scaleVal {
+            return BigDecimal.fromUnscaled(unscaledVal, scaleVal);
+        }
+        if newScale > scaleVal {
+            return BigDecimal.fromUnscaled(unscaledVal.multiply(BigInt.pow10(newScale - scaleVal)), newScale);
+        }
+        int drop = scaleVal - newScale;
+        BigInt divisor = BigInt.pow10(drop);
+        BigInt absVal = unscaledVal.abs();
+        BigInt q = absVal.divide(divisor);
+        BigInt r = absVal.remainder(divisor);
+        if r.multiply(BigInt.ofInt(2)).compareTo(divisor) >= 0 {
+            q = q.add(BigInt.one());
+        }
+        if unscaledVal.isNegative() && !q.isZero() {
+            q = q.negate();
+        }
+        return BigDecimal.fromUnscaled(q, newScale);
+    }
+
+    function stripTrailingZeros returns BigDecimal {
+        if isZero() {
+            return BigDecimal.zero();
+        }
+        BigInt cur = unscaledVal;
+        int curScale = scaleVal;
+        BigInt tenVal = BigInt.ten();
+        loop curScale > 0 {
+            if !cur.remainder(tenVal).isZero() {
+                break;
+            }
+            cur = cur.divide(tenVal);
+            curScale = curScale - 1;
+        }
+        return BigDecimal.fromUnscaled(cur, curScale);
+    }
+
+    function pow using int exponent returns BigDecimal throws InvalidArgumentError {
+        if exponent < 0 {
+            throw new InvalidArgumentError("BigDecimal.pow exponent must be non-negative");
+        }
+        if exponent == 0 {
+            return BigDecimal.one();
+        }
+        return BigDecimal.fromUnscaled(unscaledVal.pow(exponent), scaleVal * exponent);
+    }
+
+    function compareTo using BigDecimal other returns int throws NullReferenceError {
+        if other == null {
+            throw new NullReferenceError("BigDecimal operand cannot be null");
+        }
+        int targetScale = scaleVal;
+        if other.scaleVal > targetScale {
+            targetScale = other.scaleVal;
+        }
+        BigInt a = unscaledVal;
+        if targetScale > scaleVal {
+            a = a.multiply(BigInt.pow10(targetScale - scaleVal));
+        }
+        BigInt b = other.unscaledVal;
+        if targetScale > other.scaleVal {
+            b = b.multiply(BigInt.pow10(targetScale - other.scaleVal));
+        }
+        return a.compareTo(b);
+    }
+
+    function equals using BigDecimal other returns bool {
+        if other == null {
+            return false;
+        }
+        return compareTo(other) == 0;
+    }
+
+    function min using BigDecimal other returns BigDecimal throws NullReferenceError {
+        if compareTo(other) <= 0 {
+            return this;
+        }
+        return other;
+    }
+
+    function max using BigDecimal other returns BigDecimal throws NullReferenceError {
+        if compareTo(other) >= 0 {
+            return this;
+        }
+        return other;
+    }
+
+    function toDouble returns double {
+        return _str_to_f64(toString());
+    }
+
+    function toString returns String {
+        if scaleVal == 0 {
+            return unscaledVal.toString();
+        }
+        String digits = unscaledVal.abs().toString();
+        String prefix = "";
+        if unscaledVal.isNegative() {
+            prefix = "-";
+        }
+        if digits.length <= scaleVal {
+            List of String parts = new List of String();
+            parts.add(prefix);
+            parts.add("0.");
+            int zeros = scaleVal - digits.length;
+            loop int i = 0; i < zeros; i++ {
+                parts.add("0");
+            }
+            parts.add(digits);
+            return _str_join(parts, "");
+        }
+        int split = digits.length - scaleVal;
+        return prefix + digits.slice(0, split) + "." + digits.slice(split, scaleVal);
+    }
+}

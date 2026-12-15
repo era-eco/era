@@ -1,0 +1,41 @@
+// ERA Spaces Reference Example (space.echo)
+// Before running: era load echo to Space --from spaces/space.echo
+use EchoSpace
+use Errors
+
+type SpaceEchoDemo {
+    function main {
+        print "EchoSpace available:", EchoSpace.isAvailable();
+        print "EchoSpace info:", EchoSpace.info();
+
+        EchoSpace echo = new EchoSpace();
+
+        // 1. JSON RPC call
+        String echoed = echo.echo("{\"greeting\":\"hello-era-space\"}");
+        print "Echo JSON:", echoed;
+
+        // 2. Binary vector scaling via _space_call_bin
+        List<double> input = new List<double>();
+        input.add(1.0);
+        input.add(2.0);
+        input.add(3.0);
+
+        List<double> scaled = echo.scaleVector(input, 2.5);
+        print "Scaled vector:", scaled.get(0), scaled.get(1), scaled.get(2);
+
+        // 3. Summary statistics via _space_call_bin ("stats" -> [count, sum, mean, min, max, variance])
+        List<double> summary = echo.statsBin(scaled);
+        print "Stats count/sum/mean:", summary.get(0), summary.get(1), summary.get(2);
+
+        // 4. Structured SpaceError handling
+        try {
+            echo.triggerFail("simulated-bridge-error");
+        } catch SpaceError as err {
+            print "Caught SpaceError:", err.getMessage();
+        }
+
+        // 5. Explicit session cleanup (GC finalizer also cleans unclosed handles)
+        echo.close();
+        print "Session open after close:", echo.isOpen();
+    }
+}

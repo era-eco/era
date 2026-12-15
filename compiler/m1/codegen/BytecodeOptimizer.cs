@@ -41,6 +41,8 @@ namespace Era.M1.Compiler.Codegen
                     fn.LocalNames,
                     optBody,
                     fn.IsSynthesizedEntry,
+                    fn.ThrowsTypes,
+                    fn.ReturnTmpSlot,
                     fn.Span));
             }
 
@@ -81,17 +83,32 @@ namespace Era.M1.Compiler.Codegen
                     slice[i] = module.Instructions[offset + i];
                 }
 
-                List<Instruction> compacted = OptimizeFunctionSlice(slice);
+                List<Instruction> compacted = OptimizeFunctionSlice(slice, f, module.ExceptionHandlers);
                 fn.CodeOffset = (uint)rebuilt.Count;
                 fn.CodeLength = (uint)compacted.Count;
                 rebuilt.AddRange(compacted);
+            }
+
+            if (module.ExceptionHandlers != null && module.ExceptionHandlers.Count > 0)
+            {
+                for (int h = module.ExceptionHandlers.Count - 1; h >= 0; h--)
+                {
+                    ErabExceptionHandler eh = module.ExceptionHandlers[h];
+                    if (eh == null || eh.TryStartOffset >= eh.TryEndOffset)
+                    {
+                        module.ExceptionHandlers.RemoveAt(h);
+                    }
+                }
             }
 
             module.Instructions.Clear();
             module.Instructions.AddRange(rebuilt);
         }
 
-        private static List<Instruction> OptimizeFunctionSlice(Instruction[] slice)
+        private static List<Instruction> OptimizeFunctionSlice(
+            Instruction[] slice,
+            int funcIndex,
+            List<ErabExceptionHandler> exceptionHandlers)
         {
             int n = slice.Length;
             if (n == 0)
@@ -178,7 +195,7 @@ namespace Era.M1.Compiler.Codegen
                 }
             }
 
-            int[] oldToNew = new int[n];
+            int[] oldToNew = new int[n + 1];
             int nextValidNew = outCount - 1;
             for (int i = n - 1; i >= 0; i--)
             {
@@ -187,6 +204,27 @@ namespace Era.M1.Compiler.Codegen
                     nextValidNew = newIndexOfKept[i];
                 }
                 oldToNew[i] = nextValidNew;
+            }
+            oldToNew[n] = outCount;
+
+            if (exceptionHandlers != null && exceptionHandlers.Count > 0)
+            {
+                for (int h = 0; h < exceptionHandlers.Count; h++)
+                {
+                    ErabExceptionHandler eh = exceptionHandlers[h];
+                    if (eh == null || eh.FuncIndex != (uint)funcIndex)
+                    {
+                        continue;
+                    }
+                    uint newStart = eh.TryStartOffset <= (uint)n ? (uint)oldToNew[(int)eh.TryStartOffset] : (uint)outCount;
+                    uint newEnd = eh.TryEndOffset <= (uint)n ? (uint)oldToNew[(int)eh.TryEndOffset] : (uint)outCount;
+                    uint newHandler = eh.HandlerOffset < (uint)n
+                        ? (uint)oldToNew[(int)eh.HandlerOffset]
+                        : (uint)(outCount > 0 ? outCount - 1 : 0);
+                    eh.TryStartOffset = newStart;
+                    eh.TryEndOffset = newEnd;
+                    eh.HandlerOffset = newHandler;
+                }
             }
 
             var result = new List<Instruction>(outCount);
@@ -276,6 +314,60 @@ namespace Era.M1.Compiler.Codegen
             {
                 dest.Add(stmt);
                 guaranteesTermination = true;
+                return;
+            }
+
+            if (stmt is ResolvedThrowStmt)
+            {
+                var th = (ResolvedThrowStmt)stmt;
+                dest.Add(new ResolvedThrowStmt(OptimizeExpr(th.Value), th.Span));
+                guaranteesTermination = true;
+                return;
+            }
+
+            if (stmt is ResolvedTryStmt)
+            {
+                var ts = (ResolvedTryStmt)stmt;
+                bool optTryTerm;
+                List<ResolvedStmt> optTryBody = OptimizeBlock(ts.TryBody, out optTryTerm);
+
+                var optCatches = new List<ResolvedCatchClause>(ts.Catches.Count);
+                bool allCatchesTerm = ts.Catches.Count > 0;
+                for (int c = 0; c < ts.Catches.Count; c++)
+                {
+                    ResolvedCatchClause cc = ts.Catches[c];
+                    bool optCatchTerm;
+                    List<ResolvedStmt> optCatchBody = OptimizeBlock(cc.Body, out optCatchTerm);
+                    if (!optCatchTerm) allCatchesTerm = false;
+                    optCatches.Add(new ResolvedCatchClause(
+                        cc.CatchType,
+                        cc.CatchTypeIds,
+                        cc.CatchSlot,
+                        cc.CatchVarName,
+                        optCatchBody,
+                        optCatchTerm,
+                        cc.Span));
+                }
+
+                List<ResolvedStmt> optFinally = null;
+                bool optFinallyTerm = false;
+                if (ts.FinallyBody != null)
+                {
+                    optFinally = OptimizeBlock(ts.FinallyBody, out optFinallyTerm);
+                }
+
+                bool optTryAndCatchesTerm = (optCatches.Count == 0) ? optTryTerm : (optTryTerm && allCatchesTerm);
+                bool optTerm = optFinallyTerm || optTryAndCatchesTerm;
+                dest.Add(new ResolvedTryStmt(
+                    optTryBody,
+                    optTryTerm,
+                    optCatches,
+                    optFinally,
+                    optFinallyTerm,
+                    ts.FinallyExSlot,
+                    optTerm,
+                    ts.Span));
+                guaranteesTermination = optTerm;
                 return;
             }
 
@@ -407,6 +499,22 @@ namespace Era.M1.Compiler.Codegen
             if (expr == null)
             {
                 return null;
+            }
+
+            if (expr is ResolvedRetagExpr)
+            {
+                var rt = (ResolvedRetagExpr)expr;
+                ResolvedExpr inner = OptimizeExpr(rt.Operand);
+                int intVal;
+                if (rt.Type == EraType.Int32 && TryGetInt32Constant(inner, out intVal))
+                {
+                    return new ResolvedInt32Expr(intVal, rt.Span);
+                }
+                if (rt.Type == EraType.Short && inner is ResolvedByteExpr)
+                {
+                    return new ResolvedShortExpr(((ResolvedByteExpr)inner).Value, rt.Span);
+                }
+                return new ResolvedRetagExpr(inner, rt.Type, rt.Span);
             }
 
             if (expr is ResolvedConvertExpr)
@@ -724,6 +832,12 @@ namespace Era.M1.Compiler.Codegen
                 return new ResolvedListIndexOfExpr(OptimizeExpr(io.Target), OptimizeExpr(io.Item), io.ElementType, io.Span);
             }
 
+            if (expr is ResolvedListLiteralExpr)
+            {
+                var ll = (ResolvedListLiteralExpr)expr;
+                return new ResolvedListLiteralExpr(OptimizeExprList(ll.Elements), ll.ElementType, ll.Span);
+            }
+
             return expr;
         }
 
@@ -740,7 +854,10 @@ namespace Era.M1.Compiler.Codegen
 
         private static bool IsSimplePure(ResolvedExpr expr)
         {
-            return expr is ResolvedInt32Expr
+            return expr is ResolvedByteExpr
+                || expr is ResolvedShortExpr
+                || expr is ResolvedCharExpr
+                || expr is ResolvedInt32Expr
                 || expr is ResolvedInt64Expr
                 || expr is ResolvedFloat32Expr
                 || expr is ResolvedNumberExpr
@@ -751,18 +868,38 @@ namespace Era.M1.Compiler.Codegen
                 || expr is ResolvedCaptureExpr;
         }
 
+        private static bool TryGetInt32Constant(ResolvedExpr op, out int val)
+        {
+            if (op is ResolvedInt32Expr) { val = ((ResolvedInt32Expr)op).Value; return true; }
+            if (op is ResolvedByteExpr) { val = (int)((ResolvedByteExpr)op).Value; return true; }
+            if (op is ResolvedShortExpr) { val = (int)((ResolvedShortExpr)op).Value; return true; }
+            if (op is ResolvedCharExpr) { val = (int)((ResolvedCharExpr)op).Value; return true; }
+            val = 0;
+            return false;
+        }
+
         private static ResolvedExpr FoldConvert(ResolvedExpr op, ConvKind conv, Lexer.SourceSpan span)
         {
+            int iv;
             switch (conv)
             {
+                case ConvKind.I2B:
+                    if (TryGetInt32Constant(op, out iv)) return new ResolvedByteExpr(unchecked((sbyte)iv), span);
+                    return null;
+                case ConvKind.I2S:
+                    if (TryGetInt32Constant(op, out iv)) return new ResolvedShortExpr(unchecked((short)iv), span);
+                    return null;
+                case ConvKind.I2C:
+                    if (TryGetInt32Constant(op, out iv)) return new ResolvedCharExpr((char)(iv & 0xFFFF), span);
+                    return null;
                 case ConvKind.I2L:
-                    if (op is ResolvedInt32Expr) return new ResolvedInt64Expr((long)((ResolvedInt32Expr)op).Value, span);
+                    if (TryGetInt32Constant(op, out iv)) return new ResolvedInt64Expr((long)iv, span);
                     return null;
                 case ConvKind.I2F:
-                    if (op is ResolvedInt32Expr) return new ResolvedFloat32Expr((float)((ResolvedInt32Expr)op).Value, span);
+                    if (TryGetInt32Constant(op, out iv)) return new ResolvedFloat32Expr((float)iv, span);
                     return null;
                 case ConvKind.I2D:
-                    if (op is ResolvedInt32Expr) return new ResolvedNumberExpr((double)((ResolvedInt32Expr)op).Value, span);
+                    if (TryGetInt32Constant(op, out iv)) return new ResolvedNumberExpr((double)iv, span);
                     return null;
                 case ConvKind.L2I:
                     if (op is ResolvedInt64Expr) return new ResolvedInt32Expr(unchecked((int)((ResolvedInt64Expr)op).Value), span);

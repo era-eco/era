@@ -36,7 +36,8 @@ namespace Era.M1.Bytecode
                 module.Functions == null ||
                 module.Instructions == null ||
                 module.Types == null ||
-                module.Signatures == null)
+                module.Signatures == null ||
+                module.ExceptionHandlers == null)
             {
                 throw new ArgumentException("Module contains uninitialized section list.", "module");
             }
@@ -60,9 +61,11 @@ namespace Era.M1.Bytecode
             long paramMetaSize = 0L;
             long typeMetaSize = 0L;
             long sigMetaSize = 0L;
+            long handlerMetaSize = 0L;
             bool includeV11Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V11MinorVersion);
             bool includeV12Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V12MinorVersion);
             bool isV13 = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V13MinorVersion);
+            bool includeV14Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V14MinorVersion);
 
             for (int i = 0; i < constCount; i++)
             {
@@ -144,7 +147,19 @@ namespace Era.M1.Bytecode
                 }
             }
 
-            totalSize += paramMetaSize + typeMetaSize + sigMetaSize;
+            if (includeV14Meta)
+            {
+                for (int i = 0; i < module.ExceptionHandlers.Count; i++)
+                {
+                    if (module.ExceptionHandlers[i] == null)
+                    {
+                        throw new ArgumentException("Module contains a null ErabExceptionHandler.", "module");
+                    }
+                }
+                handlerMetaSize += 4L + (long)module.ExceptionHandlers.Count * 22L;
+            }
+
+            totalSize += paramMetaSize + typeMetaSize + sigMetaSize + handlerMetaSize;
             if (totalSize > MaxFileBytes)
             {
                 throw new InvalidOperationException("Serialized .erab module exceeds MaxFileBytes (16 MiB).");
@@ -317,6 +332,21 @@ namespace Era.M1.Bytecode
                         for (int p = 0; p < sig.ParamKinds.Length; p++)
                         {
                             buffer[offset++] = (byte)sig.ParamKinds[p];
+                        }
+                    }
+
+                    if (includeV14Meta)
+                    {
+                        WriteUInt32LE(buffer, ref offset, (uint)module.ExceptionHandlers.Count);
+                        for (int i = 0; i < module.ExceptionHandlers.Count; i++)
+                        {
+                            ErabExceptionHandler h = module.ExceptionHandlers[i];
+                            WriteUInt32LE(buffer, ref offset, h.FuncIndex);
+                            WriteUInt32LE(buffer, ref offset, h.TryStartOffset);
+                            WriteUInt32LE(buffer, ref offset, h.TryEndOffset);
+                            WriteUInt32LE(buffer, ref offset, h.HandlerOffset);
+                            WriteInt32LE(buffer, ref offset, h.CatchTypeId);
+                            WriteUInt16LE(buffer, ref offset, h.CatchReg);
                         }
                     }
                 }

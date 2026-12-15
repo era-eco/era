@@ -56,6 +56,7 @@ namespace Era.M1.Compiler.Sema
             public Dictionary<string, EraType> TypeSubst;
             public bool IsStatic;
             public ResolvedFunction PrebuiltLambda;
+            public List<EraType> ThrowsTypes;
         }
 
         private sealed class GenericFunctionTemplate
@@ -156,6 +157,7 @@ namespace Era.M1.Compiler.Sema
         private sealed class SlotAllocator
         {
             public readonly List<string> Names = new List<string>();
+            public int ReturnTmpSlot = -1;
         }
 
         private sealed class LocalScope
@@ -179,6 +181,17 @@ namespace Era.M1.Compiler.Sema
 
             public List<string> AllSlotNames { get { return _slots.Names; } }
             public ClosureContext Closure { get { return _closure; } }
+            public int ReturnTmpSlot { get { return _slots.ReturnTmpSlot; } }
+
+            public int EnsureReturnTmpSlot()
+            {
+                if (_slots.ReturnTmpSlot < 0)
+                {
+                    _slots.ReturnTmpSlot = _slots.Names.Count;
+                    _slots.Names.Add("__ret_tmp");
+                }
+                return _slots.ReturnTmpSlot;
+            }
 
             public LocalScope CreateChild()
             {
@@ -258,11 +271,33 @@ namespace Era.M1.Compiler.Sema
                 return _closure.EnclosingScope.TryResolveWithCapture(name, default(SourceSpan), out unused);
             }
 
+            public bool HasVariable(string name)
+            {
+                int dummySlot;
+                EraType dummyType;
+                if (TryResolve(name, out dummySlot, out dummyType))
+                {
+                    return true;
+                }
+                if (_closure != null && _closure.EnclosingScope != null)
+                {
+                    return _closure.EnclosingScope.HasVariable(name);
+                }
+                return false;
+            }
+
             public int Declare(string name, EraType type)
             {
                 int slot = _slots.Names.Count;
                 _slots.Names.Add(name);
                 _vars.Add(name, new VarSymbol(slot, type));
+                return slot;
+            }
+
+            public int AllocateHiddenSlot(string hintName)
+            {
+                int slot = _slots.Names.Count;
+                _slots.Names.Add((hintName ?? "__hidden") + "_" + slot);
                 return slot;
             }
         }
@@ -274,6 +309,9 @@ namespace Era.M1.Compiler.Sema
         private readonly Dictionary<string, GenericTypeTemplate> _typeTemplates;
         private readonly List<TypeSignature> _typeList;
         private readonly List<ResolvedTypeDecl> _resolvedTypeDecls;
+        private readonly Dictionary<string, FunctionSignature> _builtinHelpers;
+        private readonly Stack<int> _activeCatchSlots;
+        private readonly Stack<EraType> _activeCatchTypes;
 
         private SemanticAnalyzer()
         {
@@ -284,6 +322,9 @@ namespace Era.M1.Compiler.Sema
             _typeTemplates = new Dictionary<string, GenericTypeTemplate>(StringComparer.Ordinal);
             _typeList = new List<TypeSignature>();
             _resolvedTypeDecls = new List<ResolvedTypeDecl>();
+            _builtinHelpers = new Dictionary<string, FunctionSignature>(StringComparer.Ordinal);
+            _activeCatchSlots = new Stack<int>();
+            _activeCatchTypes = new Stack<EraType>();
         }
 
         public static ResolvedProgram Analyze(ProgramNode program)
@@ -358,6 +399,7 @@ namespace Era.M1.Compiler.Sema
                     EraType defaultUntyped = (fn.HasExplicitReturnType && retType.IsNumeric) ? retType : EraType.Int32;
                     var paramTypes = ResolveParamTypes(fn.Params, fn.Name, false, null, defaultUntyped);
                     var sig = RegisterConcreteFunction(fn.Name, paramTypes, retType, fn, null, null, fn.Params, null, false);
+                    sig.ThrowsTypes = ResolveThrowsTypes(fn.ThrowsTypes, null);
                     _functions.Add(fn.Name, sig);
                 }
             }
@@ -544,11 +586,16 @@ namespace Era.M1.Compiler.Sema
             TypeDeclNode td = ts.Decl;
             Dictionary<string, EraType> subst = ts.TypeSubst;
             ts.HasInstanceState = td.Fields.Count > 0 || td.Constructors.Count > 0;
+            bool hasInitializedField = false;
             var resolvedFields = new List<ResolvedFieldDecl>(td.Fields.Count);
 
             for (int f = 0; f < td.Fields.Count; f++)
             {
                 FieldDeclNode field = td.Fields[f];
+                if (field.Initializer != null)
+                {
+                    hasInitializedField = true;
+                }
                 if (string.Equals(field.Name, "this", StringComparison.Ordinal))
                 {
                     throw new SemanticException("Keyword 'this' is reserved for future use", field.Span);
@@ -598,6 +645,14 @@ namespace Era.M1.Compiler.Sema
                 allParams.Add(ts.Type);
                 allParams.AddRange(ctorUserParams);
                 ts.Constructor = RegisterConcreteFunction(ts.Name + "::new", allParams, EraType.Void, null, ts, ctor, ctor.Params, subst, false);
+                ts.Constructor.ThrowsTypes = ResolveThrowsTypes(ctor.ThrowsTypes, subst);
+            }
+            else if (hasInitializedField)
+            {
+                var synthCtor = new ConstructorDeclNode(td.Name, new List<ParamDecl>(), new List<StmtNode>(), td.Span);
+                var allParams = new List<EraType>(1);
+                allParams.Add(ts.Type);
+                ts.Constructor = RegisterConcreteFunction(ts.Name + "::new", allParams, EraType.Void, null, ts, synthCtor, synthCtor.Params, subst, false);
             }
 
             for (int m = 0; m < td.Methods.Count; m++)
@@ -641,6 +696,7 @@ namespace Era.M1.Compiler.Sema
                     if (effectiveStatic)
                     {
                         var mSig = RegisterConcreteFunction(ts.Name + "::" + method.Name, userParams, retType, method, ts, null, method.Params, subst, true);
+                        mSig.ThrowsTypes = ResolveThrowsTypes(method.ThrowsTypes, subst);
                         ts.StaticMethods.Add(method.Name, mSig);
                     }
                     else
@@ -649,6 +705,7 @@ namespace Era.M1.Compiler.Sema
                         allParams.Add(ts.Type);
                         allParams.AddRange(userParams);
                         var mSig = RegisterConcreteFunction(ts.Name + "::" + method.Name, allParams, retType, method, ts, null, method.Params, subst, false);
+                        mSig.ThrowsTypes = ResolveThrowsTypes(method.ThrowsTypes, subst);
                         ts.Methods.Add(method.Name, mSig);
                     }
                 }
@@ -732,6 +789,16 @@ namespace Era.M1.Compiler.Sema
                 {
                     CollectSetFieldMatches(((LoopStmt)s).Body, paramToField);
                 }
+                else if (s is TryStmt)
+                {
+                    var ts = (TryStmt)s;
+                    CollectSetFieldMatches(ts.TryBody, paramToField);
+                    for (int c = 0; c < ts.Catches.Count; c++)
+                    {
+                        CollectSetFieldMatches(ts.Catches[c].Body, paramToField);
+                    }
+                    CollectSetFieldMatches(ts.FinallyBody, paramToField);
+                }
             }
         }
 
@@ -787,6 +854,7 @@ namespace Era.M1.Compiler.Sema
                     EraType defaultUntyped = (method.HasExplicitReturnType && retType.IsNumeric) ? retType : EraType.Int32;
                     List<EraType> userParams = ResolveParamTypes(method.Params, td.Name + "." + method.Name, false, null, defaultUntyped);
                     var mSig = RegisterConcreteFunction(td.Name + "::" + method.Name, userParams, retType, method, null, null, method.Params, null, true);
+                    mSig.ThrowsTypes = ResolveThrowsTypes(method.ThrowsTypes, null);
                     tpl.StaticConcreteMethods.Add(method.Name, mSig);
                 }
             }
@@ -797,10 +865,21 @@ namespace Era.M1.Compiler.Sema
             if (expr is IntLiteralExpr)
             {
                 int v = ((IntLiteralExpr)expr).Value;
+                if (expectedType == EraType.Byte && v >= sbyte.MinValue && v <= sbyte.MaxValue) return new ResolvedByteExpr((sbyte)v, expr.Span);
+                if (expectedType == EraType.Short && v >= short.MinValue && v <= short.MaxValue) return new ResolvedShortExpr((short)v, expr.Span);
                 if (expectedType == EraType.Int32) return new ResolvedInt32Expr(v, expr.Span);
                 if (expectedType == EraType.Int64) return new ResolvedInt64Expr((long)v, expr.Span);
                 if (expectedType == EraType.Float32) return new ResolvedFloat32Expr((float)v, expr.Span);
                 if (expectedType == EraType.Double) return new ResolvedNumberExpr((double)v, expr.Span);
+            }
+            if (expr is CharLiteralExpr)
+            {
+                char ch = ((CharLiteralExpr)expr).Value;
+                if (expectedType == EraType.Char) return new ResolvedCharExpr(ch, expr.Span);
+                if (expectedType == EraType.Int32) return new ResolvedInt32Expr((int)ch, expr.Span);
+                if (expectedType == EraType.Int64) return new ResolvedInt64Expr((long)ch, expr.Span);
+                if (expectedType == EraType.Float32) return new ResolvedFloat32Expr((float)ch, expr.Span);
+                if (expectedType == EraType.Double) return new ResolvedNumberExpr((double)ch, expr.Span);
             }
             if (expr is LongLiteralExpr)
             {
@@ -824,6 +903,8 @@ namespace Era.M1.Compiler.Sema
                 if (inner is IntLiteralExpr)
                 {
                     int v = unchecked(-((IntLiteralExpr)inner).Value);
+                    if (expectedType == EraType.Byte && v >= sbyte.MinValue && v <= sbyte.MaxValue) return new ResolvedByteExpr((sbyte)v, expr.Span);
+                    if (expectedType == EraType.Short && v >= short.MinValue && v <= short.MaxValue) return new ResolvedShortExpr((short)v, expr.Span);
                     if (expectedType == EraType.Int32) return new ResolvedInt32Expr(v, expr.Span);
                     if (expectedType == EraType.Int64) return new ResolvedInt64Expr((long)v, expr.Span);
                     if (expectedType == EraType.Float32) return new ResolvedFloat32Expr((float)v, expr.Span);
@@ -979,8 +1060,30 @@ namespace Era.M1.Compiler.Sema
                 span = sig.Decl.Span;
             }
 
+            var resolvedBody = new List<ResolvedStmt>();
+            if (sig.CtorDecl != null && sig.OwnerType != null && sig.OwnerType.Decl != null)
+            {
+                var fieldInitScope = new LocalScope();
+                fieldInitScope.Declare("this", sig.OwnerType.Type);
+                for (int f = 0; f < sig.OwnerType.Decl.Fields.Count; f++)
+                {
+                    FieldDeclNode field = sig.OwnerType.Decl.Fields[f];
+                    if (field.Initializer == null) continue;
+                    FieldSignature fSig = sig.OwnerType.Fields[field.Name];
+                    ResolvedExpr initExpr = AnalyzeTypedExpr(field.Initializer, fieldInitScope, fSig.Type, effectiveOwnerType, sig.TypeSubst);
+                    resolvedBody.Add(new ResolvedSetFieldStmt(
+                        new ResolvedVarExpr(0, "this", sig.OwnerType.Type, field.Span),
+                        fSig.Index,
+                        fSig.Name,
+                        fSig.Type,
+                        initExpr,
+                        field.Span));
+                }
+            }
+
             bool allPathsReturn;
-            var resolvedBody = AnalyzeBlock(bodyStmts, scope, true, sig.ReturnType, sig.Name, effectiveOwnerType, sig.TypeSubst, 0, out allPathsReturn);
+            var analyzedBody = AnalyzeBlock(bodyStmts, scope, true, sig.ReturnType, sig.Name, effectiveOwnerType, sig.TypeSubst, 0, out allPathsReturn);
+            resolvedBody.AddRange(analyzedBody);
 
             if (sig.ReturnType != EraType.Void && !allPathsReturn)
             {
@@ -999,6 +1102,8 @@ namespace Era.M1.Compiler.Sema
                 scope.AllSlotNames,
                 resolvedBody,
                 false,
+                sig.ThrowsTypes,
+                scope.ReturnTmpSlot,
                 span);
         }
 
@@ -1217,12 +1322,210 @@ namespace Era.M1.Compiler.Sema
                 return new ResolvedContinueStmt(stmt.Span);
             }
 
+            if (stmt is TryStmt)
+            {
+                return AnalyzeTryStmt((TryStmt)stmt, scope, allowReturn, expectedReturnType, currentFunctionName, currentType, typeSubst, loopDepth, out terminatesBlock);
+            }
+
+            if (stmt is ThrowStmt)
+            {
+                terminatesBlock = true;
+                return AnalyzeThrowStmt((ThrowStmt)stmt, scope, currentType, typeSubst);
+            }
+
             if (stmt is ExprStmt)
             {
                 return AnalyzeExprStmt((ExprStmt)stmt, scope, currentType, typeSubst);
             }
 
             throw new SemanticException("Unsupported statement node", stmt.Span);
+        }
+
+        private ResolvedStmt AnalyzeThrowStmt(
+            ThrowStmt throwStmt,
+            LocalScope scope,
+            TypeSignature currentType,
+            Dictionary<string, EraType> typeSubst)
+        {
+            if (throwStmt.Value == null)
+            {
+                if (_activeCatchSlots.Count == 0)
+                {
+                    throw new SemanticException("'throw' without an expression is only valid inside a 'catch' block", throwStmt.Span);
+                }
+                var rethrowVar = new ResolvedVarExpr(_activeCatchSlots.Peek(), "__rethrow", _activeCatchTypes.Peek(), throwStmt.Span);
+                return new ResolvedThrowStmt(rethrowVar, throwStmt.Span);
+            }
+
+            ResolvedExpr val = AnalyzeValueExpr(throwStmt.Value, scope, currentType, typeSubst);
+            if (val.Type == EraType.String)
+            {
+                TypeSignature errorTs;
+                if (_typesByName.TryGetValue("Error", out errorTs) &&
+                    errorTs.Constructor != null &&
+                    errorTs.Constructor.Arity == 2 &&
+                    errorTs.Constructor.ParamTypes[1] == EraType.String)
+                {
+                    var ctorArgs = new List<ResolvedExpr>(1);
+                    ctorArgs.Add(val);
+                    val = new ResolvedNewObjectExpr(errorTs.TypeId, errorTs.Name, errorTs.Constructor.Index, ctorArgs, errorTs.Type, throwStmt.Span);
+                }
+                return new ResolvedThrowStmt(val, throwStmt.Span);
+            }
+
+            if (val.Type.Kind == EraTypeKind.Object)
+            {
+                return new ResolvedThrowStmt(val, throwStmt.Span);
+            }
+
+            throw new SemanticException(
+                string.Format("Cannot throw value of type '{0}'; expected an Error/Exception object or 'String'", FormatTypeName(val.Type)),
+                throwStmt.Span);
+        }
+
+        private ResolvedTryStmt AnalyzeTryStmt(
+            TryStmt tryStmt,
+            LocalScope scope,
+            bool allowReturn,
+            EraType expectedReturnType,
+            string currentFunctionName,
+            TypeSignature currentType,
+            Dictionary<string, EraType> typeSubst,
+            int loopDepth,
+            out bool terminatesBlock)
+        {
+            bool tryTerm;
+            List<ResolvedStmt> resolvedTryBody = AnalyzeBlock(
+                tryStmt.TryBody,
+                scope.CreateChild(),
+                allowReturn,
+                expectedReturnType,
+                currentFunctionName,
+                currentType,
+                typeSubst,
+                loopDepth,
+                out tryTerm);
+
+            var resolvedCatches = new List<ResolvedCatchClause>(tryStmt.Catches.Count);
+            bool allCatchesTerminate = tryStmt.Catches.Count > 0;
+            TypeSignature defaultErrTs;
+            EraType defaultCatchType = _typesByName.TryGetValue("Error", out defaultErrTs) ? defaultErrTs.Type : EraType.String;
+
+            for (int c = 0; c < tryStmt.Catches.Count; c++)
+            {
+                CatchClauseNode cc = tryStmt.Catches[c];
+                EraType catchType;
+                List<int> catchTypeIds;
+                if (cc.ErrorType != null)
+                {
+                    catchType = ParseTypeRef(cc.ErrorType, false, typeSubst);
+                    catchTypeIds = ResolveCatchTypeIds(catchType, cc.ErrorType.Span);
+                }
+                else
+                {
+                    catchType = defaultCatchType;
+                    catchTypeIds = new List<int>(1);
+                    catchTypeIds.Add(-1);
+                }
+
+                LocalScope catchScope = scope.CreateChild();
+                int catchSlot;
+                if (!string.IsNullOrEmpty(cc.VarName))
+                {
+                    if (string.Equals(cc.VarName, "this", StringComparison.Ordinal))
+                    {
+                        throw new SemanticException("Keyword 'this' is reserved for future use", cc.Span);
+                    }
+                    if (_functions.ContainsKey(cc.VarName) || _genericFunctions.ContainsKey(cc.VarName))
+                    {
+                        throw new SemanticException(string.Format("Variable '{0}' cannot shadow function '{0}'", cc.VarName), cc.Span);
+                    }
+                    if (_typesByName.ContainsKey(cc.VarName) || _typeTemplates.ContainsKey(cc.VarName))
+                    {
+                        throw new SemanticException(string.Format("Variable '{0}' cannot shadow type '{0}'", cc.VarName), cc.Span);
+                    }
+                    catchSlot = catchScope.Declare(cc.VarName, catchType);
+                }
+                else
+                {
+                    catchSlot = catchScope.AllocateHiddenSlot("__catch_discard");
+                }
+
+                bool catchTerm;
+                List<ResolvedStmt> resolvedCatchBody;
+                _activeCatchSlots.Push(catchSlot);
+                _activeCatchTypes.Push(catchType);
+                try
+                {
+                    resolvedCatchBody = AnalyzeBlock(
+                        cc.Body,
+                        catchScope,
+                        allowReturn,
+                        expectedReturnType,
+                        currentFunctionName,
+                        currentType,
+                        typeSubst,
+                        loopDepth,
+                        out catchTerm);
+                }
+                finally
+                {
+                    _activeCatchSlots.Pop();
+                    _activeCatchTypes.Pop();
+                }
+
+                if (!catchTerm)
+                {
+                    allCatchesTerminate = false;
+                }
+
+                resolvedCatches.Add(new ResolvedCatchClause(
+                    catchType,
+                    catchTypeIds,
+                    catchSlot,
+                    cc.VarName,
+                    resolvedCatchBody,
+                    catchTerm,
+                    cc.Span));
+            }
+
+            List<ResolvedStmt> resolvedFinally = null;
+            bool finallyTerm = false;
+            int finallyExSlot = -1;
+            if (tryStmt.FinallyBody != null)
+            {
+                if (tryStmt.FinallyBody.Count > 0)
+                {
+                    finallyExSlot = scope.AllocateHiddenSlot("__finally_ex");
+                    if (expectedReturnType != null && expectedReturnType != EraType.Void)
+                    {
+                        scope.EnsureReturnTmpSlot();
+                    }
+                }
+                resolvedFinally = AnalyzeBlock(
+                    tryStmt.FinallyBody,
+                    scope.CreateChild(),
+                    allowReturn,
+                    expectedReturnType,
+                    currentFunctionName,
+                    currentType,
+                    typeSubst,
+                    loopDepth,
+                    out finallyTerm);
+            }
+
+            bool tryAndCatchesTerm = (resolvedCatches.Count == 0) ? tryTerm : (tryTerm && allCatchesTerminate);
+            terminatesBlock = finallyTerm || tryAndCatchesTerm;
+
+            return new ResolvedTryStmt(
+                resolvedTryBody,
+                tryTerm,
+                resolvedCatches,
+                resolvedFinally,
+                finallyTerm,
+                finallyExSlot,
+                terminatesBlock,
+                tryStmt.Span);
         }
 
         private ResolvedStmt AnalyzeExprStmt(ExprStmt exprStmt, LocalScope scope, TypeSignature currentType, Dictionary<string, EraType> typeSubst)
@@ -1388,7 +1691,20 @@ namespace Era.M1.Compiler.Sema
             }
             else
             {
-                value = AnalyzeValueExpr(assignStmt.Value, scope, currentType, typeSubst);
+                int existingSlotCheck;
+                EraType existingVarTypeCheck;
+                int constIntReassign;
+                if (!assignStmt.IsTypedDeclaration &&
+                    scope.TryResolve(assignStmt.Name, out existingSlotCheck, out existingVarTypeCheck) &&
+                    (existingVarTypeCheck == EraType.Byte || existingVarTypeCheck == EraType.Short) &&
+                    TryExtractConstInt32Literal(assignStmt.Value, out constIntReassign))
+                {
+                    value = AnalyzeTypedExpr(assignStmt.Value, scope, existingVarTypeCheck, currentType, typeSubst);
+                }
+                else
+                {
+                    value = AnalyzeValueExpr(assignStmt.Value, scope, currentType, typeSubst);
+                }
             }
 
             int slot;
@@ -1405,7 +1721,7 @@ namespace Era.M1.Compiler.Sema
                 EraType existingType;
                 if (scope.TryResolve(assignStmt.Name, out slot, out existingType))
                 {
-                    if (!EraType.AreAssignable(existingType, value.Type))
+                    if (!IsAssignable(existingType, value.Type))
                     {
                         throw new SemanticException(
                             string.Format("Cannot assign '{0}' to variable '{1}' of type '{2}'", FormatTypeName(value.Type), assignStmt.Name, FormatTypeName(existingType)),
@@ -1438,6 +1754,9 @@ namespace Era.M1.Compiler.Sema
         {
             switch (type.Kind)
             {
+                case EraTypeKind.Byte: return new ResolvedByteExpr(0, span);
+                case EraTypeKind.Short: return new ResolvedShortExpr(0, span);
+                case EraTypeKind.Char: return new ResolvedCharExpr('\0', span);
                 case EraTypeKind.Int32: return new ResolvedInt32Expr(0, span);
                 case EraTypeKind.Int64: return new ResolvedInt64Expr(0L, span);
                 case EraTypeKind.Float32: return new ResolvedFloat32Expr(0.0f, span);
@@ -1461,7 +1780,7 @@ namespace Era.M1.Compiler.Sema
                 }
                 throw new SemanticException(string.Format("Undefined variable '{0}'", incDec.Name), incDec.Span);
             }
-            if (!varType.IsNumeric)
+            if (!varType.IsNumericOrChar)
             {
                 throw new SemanticException(
                     string.Format("Cannot apply '{0}' to variable '{1}' of type '{2}'", incDec.IsIncrement ? "++" : "--", incDec.Name, FormatTypeName(varType)),
@@ -1469,6 +1788,15 @@ namespace Era.M1.Compiler.Sema
             }
 
             var varExpr = new ResolvedVarExpr(slot, incDec.Name, varType, incDec.Span);
+            if (varType == EraType.Byte || varType == EraType.Short || varType == EraType.Char)
+            {
+                var asInt = new ResolvedRetagExpr(varExpr, EraType.Int32, incDec.Span);
+                var oneI = new ResolvedInt32Expr(1, incDec.Span);
+                var stepped = new ResolvedBinaryExpr(incDec.IsIncrement ? BinaryOp.Add : BinaryOp.Sub, asInt, oneI, EraType.Int32, incDec.Span);
+                ConvKind narrowConv = varType == EraType.Byte ? ConvKind.I2B : (varType == EraType.Short ? ConvKind.I2S : ConvKind.I2C);
+                return new ResolvedAssignStmt(slot, incDec.Name, new ResolvedConvertExpr(stepped, varType, narrowConv, incDec.Span), incDec.Span);
+            }
+
             ResolvedExpr oneExpr;
             switch (varType.Kind)
             {
@@ -1492,6 +1820,9 @@ namespace Era.M1.Compiler.Sema
                 {
                     return sub;
                 }
+                if (string.Equals(tr.Name, "byte", StringComparison.Ordinal) || string.Equals(tr.Name, "Byte", StringComparison.Ordinal)) return EraType.Byte;
+                if (string.Equals(tr.Name, "short", StringComparison.Ordinal) || string.Equals(tr.Name, "Short", StringComparison.Ordinal)) return EraType.Short;
+                if (string.Equals(tr.Name, "char", StringComparison.Ordinal) || string.Equals(tr.Name, "Character", StringComparison.Ordinal)) return EraType.Char;
                 if (string.Equals(tr.Name, "int", StringComparison.Ordinal) || string.Equals(tr.Name, "Integer", StringComparison.Ordinal)) return EraType.Int32;
                 if (string.Equals(tr.Name, "long", StringComparison.Ordinal) || string.Equals(tr.Name, "Long", StringComparison.Ordinal)) return EraType.Int64;
                 if (string.Equals(tr.Name, "float", StringComparison.Ordinal) || string.Equals(tr.Name, "Float", StringComparison.Ordinal)) return EraType.Float32;
@@ -1575,6 +1906,9 @@ namespace Era.M1.Compiler.Sema
                     resolved = sub;
                     return true;
                 }
+                if (string.Equals(tr.Name, "byte", StringComparison.Ordinal) || string.Equals(tr.Name, "Byte", StringComparison.Ordinal)) { resolved = EraType.Byte; return true; }
+                if (string.Equals(tr.Name, "short", StringComparison.Ordinal) || string.Equals(tr.Name, "Short", StringComparison.Ordinal)) { resolved = EraType.Short; return true; }
+                if (string.Equals(tr.Name, "char", StringComparison.Ordinal) || string.Equals(tr.Name, "Character", StringComparison.Ordinal)) { resolved = EraType.Char; return true; }
                 if (string.Equals(tr.Name, "int", StringComparison.Ordinal) || string.Equals(tr.Name, "Integer", StringComparison.Ordinal)) { resolved = EraType.Int32; return true; }
                 if (string.Equals(tr.Name, "long", StringComparison.Ordinal) || string.Equals(tr.Name, "Long", StringComparison.Ordinal)) { resolved = EraType.Int64; return true; }
                 if (string.Equals(tr.Name, "float", StringComparison.Ordinal) || string.Equals(tr.Name, "Float", StringComparison.Ordinal)) { resolved = EraType.Float32; return true; }
@@ -1650,12 +1984,12 @@ namespace Era.M1.Compiler.Sema
                 if (bindings.TryGetValue(pattern.Name, out existing))
                 {
                     if (existing.Equals(actual)) return;
-                    if (existing.IsNumeric && actual.IsNumeric)
+                    if (existing.IsNumericOrChar && actual.IsNumericOrChar)
                     {
                         bindings[pattern.Name] = EraType.PromoteNumeric(existing, actual);
                         return;
                     }
-                    if (!EraType.AreAssignable(existing, actual) && !EraType.AreAssignable(actual, existing))
+                    if (!IsAssignable(existing, actual) && !IsAssignable(actual, existing))
                     {
                         throw new SemanticException(
                             string.Format("Conflicting inferred types for '{0}': '{1}' vs '{2}'", pattern.Name, existing.Name, actual.Name),
@@ -1710,6 +2044,10 @@ namespace Era.M1.Compiler.Sema
             {
                 return expr;
             }
+            if (expr.Type.IsInt32Backed && targetType.IsInt32Backed)
+            {
+                return new ResolvedRetagExpr(expr, targetType, expr.Span);
+            }
             ConvKind conv;
             if (TryGetWideningConvKind(expr.Type, targetType, out conv))
             {
@@ -1720,7 +2058,7 @@ namespace Era.M1.Compiler.Sema
 
         private static bool TryGetWideningConvKind(EraType from, EraType to, out ConvKind conv)
         {
-            if (from.Kind == EraTypeKind.Int32)
+            if (from.IsInt32Backed)
             {
                 if (to.Kind == EraTypeKind.Int64) { conv = ConvKind.I2L; return true; }
                 if (to.Kind == EraTypeKind.Float32) { conv = ConvKind.I2F; return true; }
@@ -1742,8 +2080,11 @@ namespace Era.M1.Compiler.Sema
 
         private static bool TryGetExplicitConvKind(EraType from, EraType to, out ConvKind conv)
         {
-            if (from.Kind == EraTypeKind.Int32)
+            if (from.IsInt32Backed)
             {
+                if (to.Kind == EraTypeKind.Byte) { conv = ConvKind.I2B; return true; }
+                if (to.Kind == EraTypeKind.Short) { conv = ConvKind.I2S; return true; }
+                if (to.Kind == EraTypeKind.Char) { conv = ConvKind.I2C; return true; }
                 if (to.Kind == EraTypeKind.Int64) { conv = ConvKind.I2L; return true; }
                 if (to.Kind == EraTypeKind.Float32) { conv = ConvKind.I2F; return true; }
                 if (to.Kind == EraTypeKind.Double) { conv = ConvKind.I2D; return true; }
@@ -1776,6 +2117,11 @@ namespace Era.M1.Compiler.Sema
             {
                 case EraTypeKind.String:
                     return expr;
+                case EraTypeKind.Byte:
+                case EraTypeKind.Short:
+                    return MakeUnarySyscall(SysStrFromInt, "_str_from_int", WrapIfWidening(expr, EraType.Int32), EraType.String, span);
+                case EraTypeKind.Char:
+                    return MakeUnarySyscall(NativeSyscalls.StrFromChar, "_str_from_char", expr, EraType.String, span);
                 case EraTypeKind.Int32:
                     return MakeUnarySyscall(SysStrFromInt, "_str_from_int", expr, EraType.String, span);
                 case EraTypeKind.Int64:
@@ -1834,15 +2180,66 @@ namespace Era.M1.Compiler.Sema
             return resolved;
         }
 
+        private static bool TryExtractConstInt32Literal(ExprNode expr, out int value)
+        {
+            if (expr is IntLiteralExpr)
+            {
+                value = ((IntLiteralExpr)expr).Value;
+                return true;
+            }
+            if (expr is UnaryExpr)
+            {
+                var u = (UnaryExpr)expr;
+                if (u.Op == UnaryOp.Plus && u.Operand is IntLiteralExpr)
+                {
+                    value = ((IntLiteralExpr)u.Operand).Value;
+                    return true;
+                }
+                if (u.Op == UnaryOp.Minus && u.Operand is IntLiteralExpr)
+                {
+                    int inner = ((IntLiteralExpr)u.Operand).Value;
+                    if (inner != int.MinValue)
+                    {
+                        value = -inner;
+                        return true;
+                    }
+                }
+            }
+            value = 0;
+            return false;
+        }
+
         private ResolvedExpr AnalyzeTypedExpr(ExprNode expr, LocalScope scope, EraType expectedType, TypeSignature currentType, Dictionary<string, EraType> typeSubst)
         {
-            ResolvedExpr resolved = AnalyzeExpr(expr, scope, currentType, typeSubst, expectedType);
-            if (!EraType.AreAssignable(expectedType, resolved.Type))
+            int constInt;
+            if (expectedType == EraType.Byte && TryExtractConstInt32Literal(expr, out constInt))
             {
-                if (expectedType.IsNumeric && resolved.Type.IsNumeric)
+                if (constInt < sbyte.MinValue || constInt > sbyte.MaxValue)
                 {
                     throw new SemanticException(
-                        string.Format("Cannot implicitly narrow '{0}' to '{1}'; use explicit conversion method (e.g. '.toInt()')", FormatTypeName(resolved.Type), FormatTypeName(expectedType)),
+                        string.Format("Integer literal '{0}' is out of range for 'byte' (-128..127)", constInt),
+                        expr.Span);
+                }
+                return new ResolvedByteExpr((sbyte)constInt, expr.Span);
+            }
+            if (expectedType == EraType.Short && TryExtractConstInt32Literal(expr, out constInt))
+            {
+                if (constInt < short.MinValue || constInt > short.MaxValue)
+                {
+                    throw new SemanticException(
+                        string.Format("Integer literal '{0}' is out of range for 'short' (-32768..32767)", constInt),
+                        expr.Span);
+                }
+                return new ResolvedShortExpr((short)constInt, expr.Span);
+            }
+
+            ResolvedExpr resolved = AnalyzeExpr(expr, scope, currentType, typeSubst, expectedType);
+            if (!IsAssignable(expectedType, resolved.Type))
+            {
+                if (expectedType.IsNumericOrChar && resolved.Type.IsNumericOrChar)
+                {
+                    throw new SemanticException(
+                        string.Format("Cannot implicitly narrow '{0}' to '{1}'; use explicit conversion method (e.g. '.toInt()', '.toByte()', '.toShort()', '.toChar()')", FormatTypeName(resolved.Type), FormatTypeName(expectedType)),
                         expr.Span);
                 }
                 throw new SemanticException(
@@ -1850,6 +2247,351 @@ namespace Era.M1.Compiler.Sema
                     expr.Span);
             }
             return WrapIfWidening(resolved, expectedType);
+        }
+
+        private ResolvedExpr AnalyzeCallArg(
+            ExprNode rawArg,
+            LocalScope scope,
+            EraType expectedType,
+            TypeSignature currentType,
+            Dictionary<string, EraType> typeSubst)
+        {
+            if (expectedType != null &&
+                expectedType.Kind == EraTypeKind.Function &&
+                expectedType.ParamTypes.Count == 1)
+            {
+                LambdaExpr itLam;
+                if (TryRewriteImplicitItLambda(rawArg, scope, currentType, out itLam))
+                {
+                    return AnalyzeTypedExpr(itLam, scope, expectedType, currentType, typeSubst);
+                }
+            }
+            return AnalyzeTypedExpr(rawArg, scope, expectedType, currentType, typeSubst);
+        }
+
+        private bool TryRewriteImplicitItLambda(
+            ExprNode rawArg,
+            LocalScope scope,
+            TypeSignature currentType,
+            out LambdaExpr rewritten)
+        {
+            rewritten = null;
+            if (rawArg == null || rawArg is LambdaExpr)
+            {
+                return false;
+            }
+
+            FunctionSignature dummyFn;
+            if (TryResolveNamedFunctionTarget(rawArg, scope, currentType, out dummyFn))
+            {
+                return false;
+            }
+
+            if (rawArg is IdentExpr && scope.HasVariable(((IdentExpr)rawArg).Name))
+            {
+                return false;
+            }
+
+            if (!ContainsUnboundIt(rawArg, scope))
+            {
+                return false;
+            }
+
+            var itParams = new List<ParamDecl>(1);
+            itParams.Add(new ParamDecl("it", (TypeRefNode)null, false, rawArg.Span));
+            rewritten = new LambdaExpr(itParams, rawArg, null, rawArg.Span);
+            return true;
+        }
+
+        private bool ContainsUnboundIt(ExprNode expr, LocalScope scope)
+        {
+            if (expr == null) return false;
+
+            if (expr is IdentExpr)
+            {
+                string name = ((IdentExpr)expr).Name;
+                return string.Equals(name, "it", StringComparison.Ordinal) && !scope.HasVariable("it");
+            }
+            if (expr is UnaryExpr)
+            {
+                return ContainsUnboundIt(((UnaryExpr)expr).Operand, scope);
+            }
+            if (expr is BinaryExpr)
+            {
+                var b = (BinaryExpr)expr;
+                return ContainsUnboundIt(b.Left, scope) || ContainsUnboundIt(b.Right, scope);
+            }
+            if (expr is TernaryExpr)
+            {
+                var t = (TernaryExpr)expr;
+                return ContainsUnboundIt(t.Condition, scope) || ContainsUnboundIt(t.ThenExpr, scope) || ContainsUnboundIt(t.ElseExpr, scope);
+            }
+            if (expr is IndexExpr)
+            {
+                var idx = (IndexExpr)expr;
+                return ContainsUnboundIt(idx.Target, scope) || ContainsUnboundIt(idx.Index, scope);
+            }
+            if (expr is CallExpr)
+            {
+                var c = (CallExpr)expr;
+                if (string.Equals(c.Callee, "it", StringComparison.Ordinal) &&
+                    !scope.HasVariable("it") &&
+                    !_functions.ContainsKey("it") &&
+                    !_genericFunctions.ContainsKey("it"))
+                {
+                    return true;
+                }
+                return ContainsUnboundItInList(c.Arguments, scope);
+            }
+            if (expr is InvokeExpr)
+            {
+                var inv = (InvokeExpr)expr;
+                return ContainsUnboundIt(inv.Target, scope) || ContainsUnboundItInList(inv.Arguments, scope);
+            }
+            if (expr is MemberAccessExpr)
+            {
+                return ContainsUnboundIt(((MemberAccessExpr)expr).Target, scope);
+            }
+            if (expr is MethodCallExpr)
+            {
+                var mc = (MethodCallExpr)expr;
+                return ContainsUnboundIt(mc.Target, scope) || ContainsUnboundItInList(mc.Arguments, scope);
+            }
+            if (expr is NewObjectExpr)
+            {
+                return ContainsUnboundItInList(((NewObjectExpr)expr).Arguments, scope);
+            }
+            if (expr is ListLiteralExpr)
+            {
+                return ContainsUnboundItInList(((ListLiteralExpr)expr).Elements, scope);
+            }
+            if (expr is LambdaExpr)
+            {
+                var lam = (LambdaExpr)expr;
+                for (int i = 0; i < lam.Params.Count; i++)
+                {
+                    if (string.Equals(lam.Params[i].Name, "it", StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+                }
+                if (lam.BodyExpr != null)
+                {
+                    return ContainsUnboundIt(lam.BodyExpr, scope);
+                }
+                return ContainsUnboundItInStmtList(lam.BodyBlock, scope);
+            }
+            return false;
+        }
+
+        private bool ContainsUnboundItInList(List<ExprNode> exprs, LocalScope scope)
+        {
+            if (exprs == null) return false;
+            for (int i = 0; i < exprs.Count; i++)
+            {
+                if (ContainsUnboundIt(exprs[i], scope)) return true;
+            }
+            return false;
+        }
+
+        private bool ContainsUnboundItInStmtList(List<StmtNode> stmts, LocalScope scope)
+        {
+            if (stmts == null) return false;
+            for (int i = 0; i < stmts.Count; i++)
+            {
+                StmtNode s = stmts[i];
+                if (s is ReturnStmt)
+                {
+                    if (ContainsUnboundIt(((ReturnStmt)s).Value, scope)) return true;
+                }
+                else if (s is PrintStmt)
+                {
+                    if (ContainsUnboundItInList(((PrintStmt)s).Exprs, scope)) return true;
+                }
+                else if (s is VarAssignStmt)
+                {
+                    var va = (VarAssignStmt)s;
+                    if (ContainsUnboundIt(va.Value, scope)) return true;
+                    if (string.Equals(va.Name, "it", StringComparison.Ordinal)) return false;
+                }
+                else if (s is ExprStmt)
+                {
+                    if (ContainsUnboundIt(((ExprStmt)s).Expr, scope)) return true;
+                }
+                else if (s is IfStmt)
+                {
+                    var ifs = (IfStmt)s;
+                    if (ContainsUnboundIt(ifs.Condition, scope)) return true;
+                    if (ContainsUnboundItInStmtList(ifs.ThenBody, scope)) return true;
+                    if (ContainsUnboundItInStmtList(ifs.ElseBody, scope)) return true;
+                }
+                else if (s is LoopStmt)
+                {
+                    var ls = (LoopStmt)s;
+                    if (ls.Init != null)
+                    {
+                        var initList = new List<StmtNode>(1);
+                        initList.Add(ls.Init);
+                        if (ContainsUnboundItInStmtList(initList, scope)) return true;
+                    }
+                    if (ContainsUnboundIt(ls.Condition, scope)) return true;
+                    if (ls.Update != null)
+                    {
+                        var updList = new List<StmtNode>(1);
+                        updList.Add(ls.Update);
+                        if (ContainsUnboundItInStmtList(updList, scope)) return true;
+                    }
+                    if (ContainsUnboundItInStmtList(ls.Body, scope)) return true;
+                }
+                else if (s is SetFieldStmt)
+                {
+                    if (ContainsUnboundIt(((SetFieldStmt)s).Value, scope)) return true;
+                }
+                else if (s is MemberAssignStmt)
+                {
+                    var ma = (MemberAssignStmt)s;
+                    if (ContainsUnboundIt(ma.Target, scope) || ContainsUnboundIt(ma.Value, scope)) return true;
+                }
+                else if (s is IndexAssignStmt)
+                {
+                    var ia = (IndexAssignStmt)s;
+                    if (ContainsUnboundIt(ia.Target, scope) || ContainsUnboundIt(ia.Index, scope) || ContainsUnboundIt(ia.Value, scope)) return true;
+                }
+                else if (s is ThrowStmt)
+                {
+                    if (ContainsUnboundIt(((ThrowStmt)s).Value, scope)) return true;
+                }
+                else if (s is TryStmt)
+                {
+                    var ts = (TryStmt)s;
+                    if (ContainsUnboundItInStmtList(ts.TryBody, scope)) return true;
+                    for (int c = 0; c < ts.Catches.Count; c++)
+                    {
+                        if (!string.Equals(ts.Catches[c].VarName, "it", StringComparison.Ordinal) &&
+                            ContainsUnboundItInStmtList(ts.Catches[c].Body, scope))
+                        {
+                            return true;
+                        }
+                    }
+                    if (ContainsUnboundItInStmtList(ts.FinallyBody, scope)) return true;
+                }
+            }
+            return false;
+        }
+
+        private EraType TryBuildPartialFnHint(
+            TypeRefNode formalFn,
+            FunctionSignature namedFnSig,
+            Dictionary<string, EraType> subst)
+        {
+            if (formalFn == null || formalFn.Kind != TypeRefKind.Function || formalFn.ParamTypes.Count != namedFnSig.Arity)
+            {
+                return null;
+            }
+            var paramHints = new List<EraType>(formalFn.ParamTypes.Count);
+            for (int p = 0; p < formalFn.ParamTypes.Count; p++)
+            {
+                EraType pt;
+                if (!TryPartialSubstituteTypeRef(formalFn.ParamTypes[p], false, subst, out pt))
+                {
+                    return null;
+                }
+                if (!IsAssignable(namedFnSig.ParamTypes[p], pt))
+                {
+                    return null;
+                }
+                paramHints.Add(pt);
+            }
+            EraType retHint;
+            if (!TryPartialSubstituteTypeRef(formalFn.ReturnType, true, subst, out retHint))
+            {
+                retHint = namedFnSig.ReturnType;
+            }
+            return EraType.Function(paramHints, retHint);
+        }
+
+        private ResolvedExpr AnalyzeListLiteralExpr(
+            ListLiteralExpr lit,
+            LocalScope scope,
+            TypeSignature currentType,
+            Dictionary<string, EraType> typeSubst,
+            EraType expectedType)
+        {
+            if (lit.Elements.Count == 0)
+            {
+                if (expectedType != null && expectedType.Kind == EraTypeKind.List)
+                {
+                    return new ResolvedListLiteralExpr(new List<ResolvedExpr>(), expectedType.ElementType, lit.Span);
+                }
+                throw new SemanticException("Cannot infer element type of empty list '[]'; specify 'List of <Type>'", lit.Span);
+            }
+
+            if (expectedType != null && expectedType.Kind == EraTypeKind.List)
+            {
+                EraType expElem = expectedType.ElementType;
+                var typedElems = new List<ResolvedExpr>(lit.Elements.Count);
+                for (int i = 0; i < lit.Elements.Count; i++)
+                {
+                    typedElems.Add(AnalyzeTypedExpr(lit.Elements[i], scope, expElem, currentType, typeSubst));
+                }
+                return new ResolvedListLiteralExpr(typedElems, expElem, lit.Span);
+            }
+
+            var rawElems = new List<ResolvedExpr>(lit.Elements.Count);
+            EraType commonType = null;
+            for (int i = 0; i < lit.Elements.Count; i++)
+            {
+                ResolvedExpr elem = AnalyzeValueExpr(lit.Elements[i], scope, currentType, typeSubst);
+                rawElems.Add(elem);
+                if (elem.Type == EraType.Null)
+                {
+                    continue;
+                }
+                if (commonType == null)
+                {
+                    commonType = elem.Type;
+                }
+                else if (!commonType.Equals(elem.Type))
+                {
+                    if (commonType.IsNumericOrChar && elem.Type.IsNumericOrChar)
+                    {
+                        commonType = EraType.PromoteNumeric(commonType, elem.Type);
+                    }
+                    else if (IsErrorSubtype(elem.Type, commonType))
+                    {
+                        // keep wider error type
+                    }
+                    else if (IsErrorSubtype(commonType, elem.Type))
+                    {
+                        commonType = elem.Type;
+                    }
+                    else
+                    {
+                        throw new SemanticException(
+                            string.Format("Incompatible element types in list literal: '{0}' and '{1}'", FormatTypeName(commonType), FormatTypeName(elem.Type)),
+                            lit.Elements[i].Span);
+                    }
+                }
+            }
+
+            if (commonType == null)
+            {
+                throw new SemanticException("Cannot infer element type of empty list '[]'; specify 'List of <Type>'", lit.Span);
+            }
+
+            var finalElems = new List<ResolvedExpr>(rawElems.Count);
+            for (int i = 0; i < rawElems.Count; i++)
+            {
+                ResolvedExpr elem = rawElems[i];
+                if (elem.Type == EraType.Null && !commonType.IsReferenceType)
+                {
+                    throw new SemanticException(
+                        string.Format("Incompatible element types in list literal: '{0}' and 'null'", FormatTypeName(commonType)),
+                        lit.Elements[i].Span);
+                }
+                finalElems.Add(WrapIfWidening(elem, commonType));
+            }
+            return new ResolvedListLiteralExpr(finalElems, commonType, lit.Span);
         }
 
         private ResolvedExpr SynthesizeFunctionRefClosure(FunctionSignature targetSig, EraType expectedFnType, SourceSpan span)
@@ -1864,14 +2606,14 @@ namespace Era.M1.Compiler.Sema
                 }
                 for (int i = 0; i < targetSig.Arity; i++)
                 {
-                    if (!EraType.AreAssignable(targetSig.ParamTypes[i], expectedFnType.ParamTypes[i]))
+                    if (!IsAssignable(targetSig.ParamTypes[i], expectedFnType.ParamTypes[i]))
                     {
                         throw new SemanticException(
                             string.Format("Function '{0}' parameter {1} has type '{2}', incompatible with '{3}'", targetSig.Name, i, targetSig.ParamTypes[i].Name, expectedFnType.ParamTypes[i].Name),
                             span);
                     }
                 }
-                if (expectedFnType.ReturnType != EraType.Void && !EraType.AreAssignable(expectedFnType.ReturnType, targetSig.ReturnType))
+                if (expectedFnType.ReturnType != EraType.Void && !IsAssignable(expectedFnType.ReturnType, targetSig.ReturnType))
                 {
                     throw new SemanticException(
                         string.Format("Function '{0}' returns '{1}', incompatible with expected '{2}'", targetSig.Name, targetSig.ReturnType.Name, expectedFnType.ReturnType.Name),
@@ -1943,8 +2685,7 @@ namespace Era.M1.Compiler.Sema
             var id = expr as IdentExpr;
             if (id != null)
             {
-                ResolvedExpr dummy;
-                if (!scope.TryResolveWithCapture(id.Name, id.Span, out dummy))
+                if (!scope.HasVariable(id.Name))
                 {
                     if (currentType != null && currentType.StaticMethods.TryGetValue(id.Name, out targetSig))
                     {
@@ -1963,8 +2704,7 @@ namespace Era.M1.Compiler.Sema
             if (mem != null && mem.Target is IdentExpr)
             {
                 string typeName = ((IdentExpr)mem.Target).Name;
-                ResolvedExpr dummy;
-                bool isLocal = scope.TryResolveWithCapture(typeName, mem.Target.Span, out dummy) ||
+                bool isLocal = scope.HasVariable(typeName) ||
                                (currentType != null && currentType.Fields.ContainsKey(typeName));
                 if (!isLocal)
                 {
@@ -1991,6 +2731,7 @@ namespace Era.M1.Compiler.Sema
             if (expr is LongLiteralExpr) return new ResolvedInt64Expr(((LongLiteralExpr)expr).Value, expr.Span);
             if (expr is FloatLiteralExpr) return new ResolvedFloat32Expr(((FloatLiteralExpr)expr).Value, expr.Span);
             if (expr is NumberLiteralExpr) return new ResolvedNumberExpr(((NumberLiteralExpr)expr).Value, expr.Span);
+            if (expr is CharLiteralExpr) return new ResolvedCharExpr(((CharLiteralExpr)expr).Value, expr.Span);
             if (expr is BoolLiteralExpr) return new ResolvedBoolExpr(((BoolLiteralExpr)expr).Value, expr.Span);
             if (expr is StringLiteralExpr) return new ResolvedStringExpr(((StringLiteralExpr)expr).Value, expr.Span);
             if (expr is NullLiteralExpr) return new ResolvedNullExpr(expr.Span);
@@ -2014,6 +2755,11 @@ namespace Era.M1.Compiler.Sema
                 return new ResolvedNewListExpr(EraType.ListOf(elemType), nl.Span);
             }
 
+            if (expr is ListLiteralExpr)
+            {
+                return AnalyzeListLiteralExpr((ListLiteralExpr)expr, scope, currentType, typeSubst, expectedType);
+            }
+
             if (expr is NewObjectExpr)
             {
                 return AnalyzeNewObjectExpr((NewObjectExpr)expr, scope, currentType, typeSubst, expectedType);
@@ -2033,7 +2779,7 @@ namespace Era.M1.Compiler.Sema
                 {
                     return new ResolvedTernaryExpr(cond, thenVal, elseVal, thenVal.Type, tern.Span);
                 }
-                if (thenVal.Type.IsNumeric && elseVal.Type.IsNumeric)
+                if (thenVal.Type.IsNumericOrChar && elseVal.Type.IsNumericOrChar)
                 {
                     EraType common = EraType.PromoteNumeric(thenVal.Type, elseVal.Type);
                     return new ResolvedTernaryExpr(
@@ -2042,6 +2788,14 @@ namespace Era.M1.Compiler.Sema
                         WrapIfWidening(elseVal, common),
                         common,
                         tern.Span);
+                }
+                if (IsErrorSubtype(elseVal.Type, thenVal.Type))
+                {
+                    return new ResolvedTernaryExpr(cond, thenVal, elseVal, thenVal.Type, tern.Span);
+                }
+                if (IsErrorSubtype(thenVal.Type, elseVal.Type))
+                {
+                    return new ResolvedTernaryExpr(cond, thenVal, elseVal, elseVal.Type, tern.Span);
                 }
                 if (thenVal.Type.IsReferenceType && elseVal.Type == EraType.Null)
                 {
@@ -2171,9 +2925,13 @@ namespace Era.M1.Compiler.Sema
                     return new ResolvedUnaryExpr(un.Op, AnalyzeTypedExpr(un.Operand, scope, EraType.Boolean, currentType, typeSubst), EraType.Boolean, un.Span);
                 }
                 ResolvedExpr operand = AnalyzeValueExpr(un.Operand, scope, currentType, typeSubst);
-                if (!operand.Type.IsNumeric)
+                if (!operand.Type.IsNumericOrChar)
                 {
                     throw new SemanticException(string.Format("Unary operator requires a numeric operand, got '{0}'", FormatTypeName(operand.Type)), un.Span);
+                }
+                if (operand.Type == EraType.Byte || operand.Type == EraType.Short || operand.Type == EraType.Char)
+                {
+                    operand = WrapIfWidening(operand, EraType.Int32);
                 }
                 return new ResolvedUnaryExpr(un.Op, operand, operand.Type, un.Span);
             }
@@ -2286,7 +3044,7 @@ namespace Era.M1.Compiler.Sema
                 }
                 for (int i = 0; i < no.Arguments.Count; i++)
                 {
-                    resolvedArgs.Add(AnalyzeTypedExpr(no.Arguments[i], scope, ts.Constructor.ParamTypes[1 + i], currentType, typeSubst));
+                    resolvedArgs.Add(AnalyzeCallArg(no.Arguments[i], scope, ts.Constructor.ParamTypes[1 + i], currentType, typeSubst));
                 }
             }
             else if (no.Arguments.Count != 0)
@@ -2300,11 +3058,40 @@ namespace Era.M1.Compiler.Sema
         private bool TryResolveZeroArgConversion(ResolvedExpr target, string name, SourceSpan span, out ResolvedExpr result)
         {
             result = null;
-            if (target.Type.IsNumeric)
+            if (target.Type.IsNumericOrChar)
             {
+                if (string.Equals(name, "toByte", StringComparison.Ordinal))
+                {
+                    if (target.Type == EraType.Byte) { result = target; return true; }
+                    ResolvedExpr asI32 = target.Type.IsInt32Backed
+                        ? WrapIfWidening(target, EraType.Int32)
+                        : ConvertNonInt32ToInt32(target, span);
+                    result = new ResolvedConvertExpr(asI32, EraType.Byte, ConvKind.I2B, span);
+                    return true;
+                }
+                if (string.Equals(name, "toShort", StringComparison.Ordinal))
+                {
+                    if (target.Type == EraType.Short) { result = target; return true; }
+                    if (target.Type == EraType.Byte) { result = WrapIfWidening(target, EraType.Short); return true; }
+                    ResolvedExpr asI32 = target.Type.IsInt32Backed
+                        ? WrapIfWidening(target, EraType.Int32)
+                        : ConvertNonInt32ToInt32(target, span);
+                    result = new ResolvedConvertExpr(asI32, EraType.Short, ConvKind.I2S, span);
+                    return true;
+                }
+                if (string.Equals(name, "toChar", StringComparison.Ordinal))
+                {
+                    if (target.Type == EraType.Char) { result = target; return true; }
+                    ResolvedExpr asI32 = target.Type.IsInt32Backed
+                        ? WrapIfWidening(target, EraType.Int32)
+                        : ConvertNonInt32ToInt32(target, span);
+                    result = new ResolvedConvertExpr(asI32, EraType.Char, ConvKind.I2C, span);
+                    return true;
+                }
                 if (string.Equals(name, "toInt", StringComparison.Ordinal))
                 {
                     if (target.Type == EraType.Int32) { result = target; return true; }
+                    if (target.Type.IsInt32Backed) { result = new ResolvedRetagExpr(target, EraType.Int32, span); return true; }
                     ConvKind conv;
                     TryGetExplicitConvKind(target.Type, EraType.Int32, out conv);
                     result = new ResolvedConvertExpr(target, EraType.Int32, conv, span);
@@ -2350,6 +3137,26 @@ namespace Era.M1.Compiler.Sema
             }
             else if (target.Type == EraType.String)
             {
+                if (string.Equals(name, "toByte", StringComparison.Ordinal))
+                {
+                    ResolvedExpr asLong = MakeUnarySyscall(SysStrToI64, "_str_to_i64", target, EraType.Int64, span);
+                    ResolvedExpr asI32 = new ResolvedConvertExpr(asLong, EraType.Int32, ConvKind.L2I, span);
+                    result = new ResolvedConvertExpr(asI32, EraType.Byte, ConvKind.I2B, span);
+                    return true;
+                }
+                if (string.Equals(name, "toShort", StringComparison.Ordinal))
+                {
+                    ResolvedExpr asLong = MakeUnarySyscall(SysStrToI64, "_str_to_i64", target, EraType.Int64, span);
+                    ResolvedExpr asI32 = new ResolvedConvertExpr(asLong, EraType.Int32, ConvKind.L2I, span);
+                    result = new ResolvedConvertExpr(asI32, EraType.Short, ConvKind.I2S, span);
+                    return true;
+                }
+                if (string.Equals(name, "toChar", StringComparison.Ordinal))
+                {
+                    ResolvedExpr firstByte = new ResolvedStringByteAtExpr(target, new ResolvedInt32Expr(0, span), span);
+                    result = new ResolvedConvertExpr(firstByte, EraType.Char, ConvKind.I2C, span);
+                    return true;
+                }
                 if (string.Equals(name, "toInt", StringComparison.Ordinal))
                 {
                     ResolvedExpr asLong = MakeUnarySyscall(SysStrToI64, "_str_to_i64", target, EraType.Int64, span);
@@ -2379,6 +3186,13 @@ namespace Era.M1.Compiler.Sema
                 }
             }
             return false;
+        }
+
+        private static ResolvedExpr ConvertNonInt32ToInt32(ResolvedExpr expr, SourceSpan span)
+        {
+            ConvKind conv;
+            TryGetExplicitConvKind(expr.Type, EraType.Int32, out conv);
+            return new ResolvedConvertExpr(expr, EraType.Int32, conv, span);
         }
 
         private bool TryResolveZeroArgStringMember(ResolvedExpr target, string name, SourceSpan span, out ResolvedExpr result)
@@ -2433,6 +3247,34 @@ namespace Era.M1.Compiler.Sema
                 result = MakeUnarySyscall(SysListClear, "_list_clear", target, EraType.Void, span);
                 return true;
             }
+            if (string.Equals(name, "stream", StringComparison.Ordinal))
+            {
+                GenericTypeTemplate streamTpl;
+                GenericFunctionTemplate ofTpl;
+                if (!_typeTemplates.TryGetValue("Stream", out streamTpl) ||
+                    !streamTpl.StaticGenericMethods.TryGetValue("of", out ofTpl))
+                {
+                    throw new SemanticException("Property '.stream' requires the EDK 'Stream' module ('use Stream')", span);
+                }
+                var subst = new Dictionary<string, EraType>(ofTpl.BaseTypeSubst, StringComparer.Ordinal);
+                subst[ofTpl.Decl.TypeParams[0]] = target.Type.ElementType;
+                var concreteTypeArgs = new List<EraType>(1);
+                concreteTypeArgs.Add(target.Type.ElementType);
+                string instKey = FormatInstantiationKey(ofTpl.QualifiedPrefix, concreteTypeArgs);
+                FunctionSignature specSig;
+                if (!ofTpl.Instantiations.TryGetValue(instKey, out specSig))
+                {
+                    EraType retType = ParseTypeRef(ofTpl.Decl.ReturnTypeRef, true, subst);
+                    EraType defaultUntyped = (ofTpl.Decl.HasExplicitReturnType && retType.IsNumeric) ? retType : EraType.Int32;
+                    List<EraType> userParams = ResolveParamTypes(ofTpl.Decl.Params, instKey, false, subst, defaultUntyped);
+                    specSig = RegisterConcreteFunction(instKey, userParams, retType, ofTpl.Decl, ofTpl.OwnerType, null, ofTpl.Decl.Params, subst, true);
+                    ofTpl.Instantiations.Add(instKey, specSig);
+                }
+                var callArgs = new List<ResolvedExpr>(1);
+                callArgs.Add(target);
+                result = new ResolvedCallExpr(specSig.Index, specSig.Name, callArgs, specSig.ReturnType, span);
+                return true;
+            }
             result = null;
             return false;
         }
@@ -2447,8 +3289,7 @@ namespace Era.M1.Compiler.Sema
             var targetId = mem.Target as IdentExpr;
             if (targetId != null)
             {
-                ResolvedExpr dummyVar;
-                bool isLocal = scope.TryResolveWithCapture(targetId.Name, targetId.Span, out dummyVar) ||
+                bool isLocal = scope.HasVariable(targetId.Name) ||
                                (currentType != null && currentType.Fields.ContainsKey(targetId.Name));
                 if (!isLocal)
                 {
@@ -2484,6 +3325,11 @@ namespace Era.M1.Compiler.Sema
                         }
                         throw new SemanticException(string.Format("Type '{0}' has no static field '{1}'", staticTpl.Decl.Name, mem.MemberName), mem.Span);
                     }
+                    ResolvedExpr builtinField;
+                    if (TryResolveBuiltinStaticField(targetId.Name, mem.MemberName, mem.Span, out builtinField))
+                    {
+                        return builtinField;
+                    }
                 }
             }
 
@@ -2510,7 +3356,7 @@ namespace Era.M1.Compiler.Sema
                 }
                 throw new SemanticException(string.Format("Type '{0}' has no property '{1}'", FormatTypeName(target.Type), mem.MemberName), mem.Span);
             }
-            if (target.Type.IsNumeric || target.Type == EraType.Boolean)
+            if (target.Type.IsNumericOrChar || target.Type == EraType.Boolean)
             {
                 ResolvedExpr convRes;
                 if (TryResolveZeroArgConversion(target, mem.MemberName, mem.Span, out convRes))
@@ -2551,8 +3397,7 @@ namespace Era.M1.Compiler.Sema
             var targetId = mcall.Target as IdentExpr;
             if (targetId != null)
             {
-                ResolvedExpr dummyVar;
-                bool isLocalOrField = scope.TryResolveWithCapture(targetId.Name, targetId.Span, out dummyVar) ||
+                bool isLocalOrField = scope.HasVariable(targetId.Name) ||
                                       (currentType != null && currentType.Fields.ContainsKey(targetId.Name));
                 if (!isLocalOrField)
                 {
@@ -2586,6 +3431,11 @@ namespace Era.M1.Compiler.Sema
                         }
                         throw new SemanticException(string.Format("Type '{0}' has no static method '{1}'", staticTpl.Decl.Name, mcall.MethodName), mcall.Span);
                     }
+                    ResolvedExpr builtinMethod;
+                    if (TryResolveBuiltinStaticMethod(targetId.Name, mcall.MethodName, mcall.TypeArgs, mcall.Arguments, scope, currentType, typeSubst, mcall.Span, out builtinMethod))
+                    {
+                        return builtinMethod;
+                    }
                 }
             }
 
@@ -2595,7 +3445,7 @@ namespace Era.M1.Compiler.Sema
                 throw new SemanticException(string.Format("Cannot call method '{0}' on 'null'", mcall.MethodName), mcall.Span);
             }
 
-            if (target.Type.IsNumeric || target.Type == EraType.Boolean)
+            if (target.Type.IsNumericOrChar || target.Type == EraType.Boolean)
             {
                 if (mcall.TypeArgs.Count != 0) throw new SemanticException("Primitive conversion methods do not accept generic type arguments", mcall.Span);
                 if (mcall.Arguments.Count != 0) throw new SemanticException(string.Format("Method '{0}.{1}' expects 0 arguments", FormatTypeName(target.Type), mcall.MethodName), mcall.Span);
@@ -2631,6 +3481,12 @@ namespace Era.M1.Compiler.Sema
                         AnalyzeTypedExpr(mcall.Arguments[0], scope, EraType.Int32, currentType, typeSubst),
                         new ResolvedInt32Expr(1, mcall.Span),
                         mcall.Span);
+                }
+                if (string.Equals(mcall.MethodName, "charCodeAt", StringComparison.Ordinal))
+                {
+                    if (mcall.Arguments.Count != 1) throw new SemanticException("String.charCodeAt expects 1 argument", mcall.Span);
+                    ResolvedExpr byteVal = new ResolvedStringByteAtExpr(target, AnalyzeTypedExpr(mcall.Arguments[0], scope, EraType.Int32, currentType, typeSubst), mcall.Span);
+                    return new ResolvedConvertExpr(byteVal, EraType.Char, ConvKind.I2C, mcall.Span);
                 }
                 if (string.Equals(mcall.MethodName, "slice", StringComparison.Ordinal))
                 {
@@ -2792,7 +3648,7 @@ namespace Era.M1.Compiler.Sema
                     allArgs.Add(target);
                     for (int i = 0; i < mcall.Arguments.Count; i++)
                     {
-                        allArgs.Add(AnalyzeTypedExpr(mcall.Arguments[i], scope, mSig.ParamTypes[1 + i], currentType, typeSubst));
+                        allArgs.Add(AnalyzeCallArg(mcall.Arguments[i], scope, mSig.ParamTypes[1 + i], currentType, typeSubst));
                     }
                     return new ResolvedCallExpr(mSig.Index, mSig.Name, allArgs, mSig.ReturnType, mcall.Span);
                 }
@@ -2822,11 +3678,11 @@ namespace Era.M1.Compiler.Sema
                             ResolvedExpr rightStr = ConvertToStringExpr(right, bin.Right.Span);
                             return new ResolvedBinaryExpr(bin.Op, leftStr, rightStr, EraType.String, bin.Span);
                         }
-                        if (!left.Type.IsNumeric)
+                        if (!left.Type.IsNumericOrChar)
                         {
                             throw new SemanticException(string.Format("Expected a numeric or 'String' value, but got '{0}'", FormatTypeName(left.Type)), bin.Left.Span);
                         }
-                        if (!right.Type.IsNumeric)
+                        if (!right.Type.IsNumericOrChar)
                         {
                             throw new SemanticException(string.Format("Expected a numeric value, but got '{0}'", FormatTypeName(right.Type)), bin.Right.Span);
                         }
@@ -2845,11 +3701,11 @@ namespace Era.M1.Compiler.Sema
                     {
                         ResolvedExpr left = AnalyzeValueExpr(bin.Left, scope, currentType, typeSubst);
                         ResolvedExpr right = AnalyzeValueExpr(bin.Right, scope, currentType, typeSubst);
-                        if (!left.Type.IsNumeric)
+                        if (!left.Type.IsNumericOrChar)
                         {
                             throw new SemanticException(string.Format("Expected a numeric value, but got '{0}'", FormatTypeName(left.Type)), bin.Left.Span);
                         }
-                        if (!right.Type.IsNumeric)
+                        if (!right.Type.IsNumericOrChar)
                         {
                             throw new SemanticException(string.Format("Expected a numeric value, but got '{0}'", FormatTypeName(right.Type)), bin.Right.Span);
                         }
@@ -2868,11 +3724,11 @@ namespace Era.M1.Compiler.Sema
                     {
                         ResolvedExpr left = AnalyzeValueExpr(bin.Left, scope, currentType, typeSubst);
                         ResolvedExpr right = AnalyzeValueExpr(bin.Right, scope, currentType, typeSubst);
-                        if (!left.Type.IsNumeric)
+                        if (!left.Type.IsNumericOrChar)
                         {
                             throw new SemanticException(string.Format("Expected a numeric value, but got '{0}'", FormatTypeName(left.Type)), bin.Left.Span);
                         }
-                        if (!right.Type.IsNumeric)
+                        if (!right.Type.IsNumericOrChar)
                         {
                             throw new SemanticException(string.Format("Expected a numeric value, but got '{0}'", FormatTypeName(right.Type)), bin.Right.Span);
                         }
@@ -2893,7 +3749,7 @@ namespace Era.M1.Compiler.Sema
                         {
                             throw new SemanticException(string.Format("Expected a '{0}' value, but got '{1}'", FormatTypeName(left.Type), FormatTypeName(right.Type)), bin.Right.Span);
                         }
-                        if (left.Type.IsNumeric && right.Type.IsNumeric && !left.Type.Equals(right.Type))
+                        if (left.Type.IsNumericOrChar && right.Type.IsNumericOrChar && !left.Type.Equals(right.Type))
                         {
                             EraType common = EraType.PromoteNumeric(left.Type, right.Type);
                             left = WrapIfWidening(left, common);
@@ -2957,7 +3813,7 @@ namespace Era.M1.Compiler.Sema
                     allArgs.Add(ResolveThisExpr(scope, currentType, call.Span));
                     for (int i = 0; i < call.Arguments.Count; i++)
                     {
-                        allArgs.Add(AnalyzeTypedExpr(call.Arguments[i], scope, mTarget.ParamTypes[1 + i], currentType, typeSubst));
+                        allArgs.Add(AnalyzeCallArg(call.Arguments[i], scope, mTarget.ParamTypes[1 + i], currentType, typeSubst));
                     }
                     return new ResolvedCallExpr(mTarget.Index, mTarget.Name, allArgs, mTarget.ReturnType, call.Span);
                 }
@@ -3016,7 +3872,7 @@ namespace Era.M1.Compiler.Sema
             var resolvedArgs = new List<ResolvedExpr>(arguments.Count);
             for (int i = 0; i < arguments.Count; i++)
             {
-                resolvedArgs.Add(AnalyzeTypedExpr(arguments[i], scope, target.ParamTypes[i], currentType, typeSubst));
+                resolvedArgs.Add(AnalyzeCallArg(arguments[i], scope, target.ParamTypes[i], currentType, typeSubst));
             }
             return new ResolvedCallExpr(target.Index, target.Name, resolvedArgs, target.ReturnType, span);
         }
@@ -3037,7 +3893,7 @@ namespace Era.M1.Compiler.Sema
             var resolvedArgs = new List<ResolvedExpr>(arguments.Count);
             for (int i = 0; i < arguments.Count; i++)
             {
-                resolvedArgs.Add(AnalyzeTypedExpr(arguments[i], scope, fnType.ParamTypes[i], currentType, typeSubst));
+                resolvedArgs.Add(AnalyzeCallArg(arguments[i], scope, fnType.ParamTypes[i], currentType, typeSubst));
             }
             return new ResolvedInvokeExpr(fnExpr, resolvedArgs, fnType.ReturnType, span);
         }
@@ -3073,12 +3929,28 @@ namespace Era.M1.Compiler.Sema
                 }
             }
 
-            var preAnalyzedArgs = new ResolvedExpr[rawArgs.Count];
-
-            // Pass 1: evaluate non-lambda arguments (including named function references) and unify formal parameter type patterns.
+            var workingArgs = new ExprNode[rawArgs.Count];
             for (int i = 0; i < rawArgs.Count; i++)
             {
-                if (rawArgs[i] is LambdaExpr) continue;
+                workingArgs[i] = rawArgs[i];
+                if (decl.Params[i].TypeRef != null &&
+                    decl.Params[i].TypeRef.Kind == TypeRefKind.Function &&
+                    decl.Params[i].TypeRef.ParamTypes.Count == 1)
+                {
+                    LambdaExpr itLam;
+                    if (TryRewriteImplicitItLambda(workingArgs[i], scope, currentType, out itLam))
+                    {
+                        workingArgs[i] = itLam;
+                    }
+                }
+            }
+
+            var preAnalyzedArgs = new ResolvedExpr[workingArgs.Length];
+
+            // Pass 1: evaluate non-lambda arguments (including named function references) and unify formal parameter type patterns.
+            for (int i = 0; i < workingArgs.Length; i++)
+            {
+                if (workingArgs[i] is LambdaExpr) continue;
                 EraType knownParamType = null;
                 TryPartialSubstituteTypeRef(decl.Params[i].TypeRef, false, subst, out knownParamType);
 
@@ -3086,26 +3958,27 @@ namespace Era.M1.Compiler.Sema
                 FunctionSignature namedFnSig;
                 if (decl.Params[i].TypeRef != null &&
                     decl.Params[i].TypeRef.Kind == TypeRefKind.Function &&
-                    TryResolveNamedFunctionTarget(rawArgs[i], scope, currentType, out namedFnSig))
+                    TryResolveNamedFunctionTarget(workingArgs[i], scope, currentType, out namedFnSig))
                 {
-                    resolved = SynthesizeFunctionRefClosure(namedFnSig, knownParamType, rawArgs[i].Span);
+                    EraType targetFnHint = knownParamType ?? TryBuildPartialFnHint(decl.Params[i].TypeRef, namedFnSig, subst);
+                    resolved = SynthesizeFunctionRefClosure(namedFnSig, targetFnHint, workingArgs[i].Span);
                 }
                 else if (knownParamType != null)
                 {
-                    resolved = AnalyzeTypedExpr(rawArgs[i], scope, knownParamType, currentType, callerSubst);
+                    resolved = AnalyzeTypedExpr(workingArgs[i], scope, knownParamType, currentType, callerSubst);
                 }
                 else
                 {
-                    resolved = AnalyzeValueExpr(rawArgs[i], scope, currentType, callerSubst);
+                    resolved = AnalyzeValueExpr(workingArgs[i], scope, currentType, callerSubst);
                 }
                 preAnalyzedArgs[i] = resolved;
                 UnifyTypePattern(decl.Params[i].TypeRef, resolved.Type, typeParamSet, subst, span);
             }
 
             // Pass 2: evaluate lambda arguments with resolved/partial parameter types and infer return type params.
-            for (int i = 0; i < rawArgs.Count; i++)
+            for (int i = 0; i < workingArgs.Length; i++)
             {
-                var lam = rawArgs[i] as LambdaExpr;
+                var lam = workingArgs[i] as LambdaExpr;
                 if (lam == null) continue;
                 TypeRefNode formalFn = decl.Params[i].TypeRef;
                 if (formalFn.Kind != TypeRefKind.Function || formalFn.ParamTypes.Count != lam.Params.Count)
@@ -3165,6 +4038,7 @@ namespace Era.M1.Compiler.Sema
                 {
                     specSig = RegisterConcreteFunction(instKey, userParams, retType, decl, tpl.OwnerType, null, decl.Params, subst, true);
                 }
+                specSig.ThrowsTypes = ResolveThrowsTypes(decl.ThrowsTypes, subst);
                 tpl.Instantiations.Add(instKey, specSig);
             }
 
@@ -3175,7 +4049,7 @@ namespace Era.M1.Compiler.Sema
             for (int i = 0; i < preAnalyzedArgs.Length; i++)
             {
                 EraType expected = specSig.ParamTypes[offset + i];
-                if (!EraType.AreAssignable(expected, preAnalyzedArgs[i].Type))
+                if (!IsAssignable(expected, preAnalyzedArgs[i].Type))
                 {
                     throw new SemanticException(
                         string.Format("Expected a '{0}' value, but got '{1}'", FormatTypeName(expected), FormatTypeName(preAnalyzedArgs[i].Type)),
@@ -3298,6 +4172,11 @@ namespace Era.M1.Compiler.Sema
                 }
             }
 
+            if (lam.BodyBlock != null && resolvedRetType != EraType.Void && lamScope.ReturnTmpSlot < 0 && ContainsFinallyStmt(lam.BodyBlock))
+            {
+                lamScope.EnsureReturnTmpSlot();
+            }
+
             int fnIdx = _functionList.Count;
             var allAbiParams = new List<EraType>(1 + lamParamTypes.Count);
             allAbiParams.Add(EraType.Object(-1, "__closure"));
@@ -3313,6 +4192,8 @@ namespace Era.M1.Compiler.Sema
                 lamScope.AllSlotNames,
                 bodyStmts,
                 false,
+                null,
+                lamScope.ReturnTmpSlot,
                 lam.Span);
 
             var sig = new FunctionSignature();
@@ -3568,6 +4449,34 @@ namespace Era.M1.Compiler.Sema
                     paramTypes = new EraType[] { EraType.String };
                     returnType = EraType.Int32;
                     return;
+                case NativeSyscalls.StrFromChar:
+                    paramTypes = new EraType[] { EraType.Int32 };
+                    returnType = EraType.String;
+                    return;
+                case NativeSyscalls.SpaceOpen:
+                    paramTypes = new EraType[] { EraType.String, EraType.String };
+                    returnType = EraType.Int64;
+                    return;
+                case NativeSyscalls.SpaceCall:
+                    paramTypes = new EraType[] { EraType.Int64, EraType.String, EraType.String };
+                    returnType = EraType.String;
+                    return;
+                case NativeSyscalls.SpaceCallBin:
+                    paramTypes = new EraType[] { EraType.Int64, EraType.String, EraType.ListOf(EraType.Double), EraType.String };
+                    returnType = EraType.ListOf(EraType.Double);
+                    return;
+                case NativeSyscalls.SpaceClose:
+                    paramTypes = new EraType[] { EraType.Int64 };
+                    returnType = EraType.Void;
+                    return;
+                case NativeSyscalls.SpaceInfo:
+                    paramTypes = new EraType[] { EraType.String };
+                    returnType = EraType.String;
+                    return;
+                case NativeSyscalls.SpaceAvailable:
+                    paramTypes = new EraType[] { EraType.String };
+                    returnType = EraType.Boolean;
+                    return;
                 case SysMathCbrt:
                 case SysMathAsin:
                 case SysMathAcos:
@@ -3579,8 +4488,40 @@ namespace Era.M1.Compiler.Sema
             }
         }
 
+        private static bool ContainsFinallyStmt(List<StmtNode> stmts)
+        {
+            if (stmts == null) return false;
+            for (int i = 0; i < stmts.Count; i++)
+            {
+                StmtNode s = stmts[i];
+                if (s is TryStmt)
+                {
+                    var ts = (TryStmt)s;
+                    if (ts.FinallyBody != null && ts.FinallyBody.Count > 0) return true;
+                    if (ContainsFinallyStmt(ts.TryBody)) return true;
+                    for (int c = 0; c < ts.Catches.Count; c++)
+                    {
+                        if (ContainsFinallyStmt(ts.Catches[c].Body)) return true;
+                    }
+                }
+                else if (s is IfStmt)
+                {
+                    var ifs = (IfStmt)s;
+                    if (ContainsFinallyStmt(ifs.ThenBody) || ContainsFinallyStmt(ifs.ElseBody)) return true;
+                }
+                else if (s is LoopStmt)
+                {
+                    if (ContainsFinallyStmt(((LoopStmt)s).Body)) return true;
+                }
+            }
+            return false;
+        }
+
         private static ResolvedExpr CloneConstantExpr(ResolvedExpr constantExpr, SourceSpan span)
         {
+            if (constantExpr is ResolvedByteExpr) return new ResolvedByteExpr(((ResolvedByteExpr)constantExpr).Value, span);
+            if (constantExpr is ResolvedShortExpr) return new ResolvedShortExpr(((ResolvedShortExpr)constantExpr).Value, span);
+            if (constantExpr is ResolvedCharExpr) return new ResolvedCharExpr(((ResolvedCharExpr)constantExpr).Value, span);
             if (constantExpr is ResolvedInt32Expr) return new ResolvedInt32Expr(((ResolvedInt32Expr)constantExpr).Value, span);
             if (constantExpr is ResolvedInt64Expr) return new ResolvedInt64Expr(((ResolvedInt64Expr)constantExpr).Value, span);
             if (constantExpr is ResolvedFloat32Expr) return new ResolvedFloat32Expr(((ResolvedFloat32Expr)constantExpr).Value, span);

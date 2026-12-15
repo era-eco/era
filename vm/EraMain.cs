@@ -73,6 +73,13 @@ namespace Era.M1.Vm
                 return HandleSdkCommand(args);
             }
 
+            if (string.Equals(args[0], "load", StringComparison.Ordinal) ||
+                string.Equals(args[0], "unload", StringComparison.Ordinal) ||
+                string.Equals(args[0], "space", StringComparison.Ordinal))
+            {
+                return SpaceCli.Run(args, Console.Out, Console.Error, Environment.CurrentDirectory);
+            }
+
             return HandleRun(args, 0, false);
         }
 
@@ -183,6 +190,10 @@ namespace Era.M1.Vm
             bool enableProfile = false;
             bool hasMaxSteps = false;
             long maxSteps = VirtualMachine.DefaultMaxExecutionSteps;
+            bool frozen = false;
+            bool noExperimental = false;
+            bool hasAllowSpaces = false;
+            HashSet<string> allowedSpaces = null;
             string inputPath = null;
 
             for (int i = startIndex; i < args.Length; i++)
@@ -197,6 +208,70 @@ namespace Era.M1.Vm
                         return 2;
                     }
                     enableProfile = true;
+                }
+                else if (string.Equals(arg, "--frozen", StringComparison.Ordinal))
+                {
+                    if (frozen)
+                    {
+                        Console.Error.WriteLine("era: error: duplicate '--frozen' option");
+                        Console.Error.WriteLine(usage);
+                        return 2;
+                    }
+                    frozen = true;
+                }
+                else if (string.Equals(arg, "--no-experimental", StringComparison.Ordinal))
+                {
+                    if (noExperimental)
+                    {
+                        Console.Error.WriteLine("era: error: duplicate '--no-experimental' option");
+                        Console.Error.WriteLine(usage);
+                        return 2;
+                    }
+                    noExperimental = true;
+                }
+                else if (string.Equals(arg, "--allow-spaces", StringComparison.Ordinal))
+                {
+                    if (hasAllowSpaces)
+                    {
+                        Console.Error.WriteLine("era: error: duplicate '--allow-spaces' option");
+                        Console.Error.WriteLine(usage);
+                        return 2;
+                    }
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("era: error: missing value after '--allow-spaces'");
+                        Console.Error.WriteLine(usage);
+                        return 2;
+                    }
+                    string rawAllow = args[++i];
+                    HashSet<string> parsedAllow = SpaceRuntimePolicy.ParseAllowList(rawAllow);
+                    if (parsedAllow.Count == 0)
+                    {
+                        Console.Error.WriteLine("era: error: empty '--allow-spaces' list");
+                        Console.Error.WriteLine(usage);
+                        return 2;
+                    }
+                    hasAllowSpaces = true;
+                    allowedSpaces = parsedAllow;
+                }
+                else if (arg != null && arg.StartsWith("--allow-spaces=", StringComparison.Ordinal))
+                {
+                    if (hasAllowSpaces)
+                    {
+                        Console.Error.WriteLine("era: error: duplicate '--allow-spaces' option");
+                        Console.Error.WriteLine(usage);
+                        return 2;
+                    }
+                    string rawAllow = arg.Substring("--allow-spaces=".Length);
+                    HashSet<string> parsedAllow = SpaceRuntimePolicy.ParseAllowList(rawAllow);
+                    if (parsedAllow.Count == 0)
+                    {
+                        Console.Error.WriteLine("era: error: empty '--allow-spaces' list");
+                        Console.Error.WriteLine(usage);
+                        return 2;
+                    }
+                    hasAllowSpaces = true;
+                    allowedSpaces = parsedAllow;
                 }
                 else if (string.Equals(arg, "--max-steps", StringComparison.Ordinal))
                 {
@@ -282,9 +357,11 @@ namespace Era.M1.Vm
                 return 2;
             }
 
+            SpaceRuntimePolicy spacePolicy = BuildSpacePolicy(resolvedPath, frozen, noExperimental, allowedSpaces);
+
             if (!isSource)
             {
-                return ExecuteBytecodeFile(resolvedPath, enableProfile, maxSteps);
+                return ExecuteBytecodeFile(resolvedPath, enableProfile, maxSteps, spacePolicy);
             }
 
             string tempErab = Path.Combine(
@@ -298,12 +375,45 @@ namespace Era.M1.Vm
                 {
                     return compileExit;
                 }
-                return ExecuteBytecodeFile(tempErab, enableProfile, maxSteps);
+                return ExecuteBytecodeFile(tempErab, enableProfile, maxSteps, spacePolicy);
             }
             finally
             {
                 TryDeleteFile(tempErab);
             }
+        }
+
+        private static SpaceRuntimePolicy BuildSpacePolicy(string resolvedPath, bool frozen, bool noExperimental, HashSet<string> allowedSpaces)
+        {
+            SpaceRuntimePolicy policy = new SpaceRuntimePolicy();
+            policy.Frozen = frozen;
+            policy.NoExperimental = noExperimental;
+            if (allowedSpaces != null)
+            {
+                policy.AllowedSpaces = allowedSpaces;
+            }
+            string cwd = Environment.CurrentDirectory;
+            if (!string.IsNullOrEmpty(resolvedPath))
+            {
+                try
+                {
+                    string fileDir = Path.GetDirectoryName(Path.GetFullPath(resolvedPath));
+                    if (SpacePathResolver.FindProjectRoot(cwd) == null &&
+                        !string.IsNullOrEmpty(fileDir) &&
+                        SpacePathResolver.FindProjectRoot(fileDir) != null)
+                    {
+                        cwd = fileDir;
+                    }
+                }
+                catch (ArgumentException)
+                {
+                }
+                catch (IOException)
+                {
+                }
+            }
+            policy.WorkingDirectory = cwd;
+            return policy;
         }
 
         private static bool TryResolveInputPath(string inputPath, bool isRunSubcommand, out string resolvedPath, out bool isSource)
@@ -385,7 +495,7 @@ namespace Era.M1.Vm
             }
         }
 
-        private static int ExecuteBytecodeFile(string bytecodePath, bool enableProfile, long maxSteps)
+        private static int ExecuteBytecodeFile(string bytecodePath, bool enableProfile, long maxSteps, SpaceRuntimePolicy spacePolicy)
         {
             ErabModule module = null;
             VirtualMachine vm = null;
@@ -393,7 +503,14 @@ namespace Era.M1.Vm
             {
                 module = ErabReader.Read(bytecodePath);
                 ErabValidator.Validate(module);
-                vm = new VirtualMachine(module, Console.Out, VirtualMachine.DefaultMaxCallDepth, maxSteps);
+                vm = new VirtualMachine(
+                    module,
+                    Console.Out,
+                    VirtualMachine.DefaultMaxCallDepth,
+                    maxSteps,
+                    Era.M1.Gc.GcHeap.DefaultCollectionThreshold,
+                    new DefaultVmHost(),
+                    spacePolicy);
                 vm.Execute();
                 return 0;
             }
@@ -405,6 +522,11 @@ namespace Era.M1.Vm
             catch (VmExitException ex)
             {
                 return ex.ExitCode;
+            }
+            catch (VmUncaughtException ex)
+            {
+                Console.Error.WriteLine("era: " + ex.Message);
+                return 1;
             }
             catch (VmRuntimeException ex)
             {
@@ -1078,7 +1200,7 @@ namespace Era.M1.Vm
 
             string edkRoot = FindEdkRootDir();
             Console.WriteLine("ERA Development Kit (EDK) " + Version);
-            Console.WriteLine("Bytecode ABI: .erab v1.3");
+            Console.WriteLine("Bytecode ABI: .erab v1.4");
             if (string.IsNullOrEmpty(edkRoot))
             {
                 Console.WriteLine("EDK Location: <not found>");
@@ -1155,24 +1277,33 @@ namespace Era.M1.Vm
             writer.WriteLine("ERA Runtime & CLI (era) " + Version);
             writer.WriteLine();
             writer.WriteLine("Usage:");
-            writer.WriteLine("  era run [--profile] [--max-steps <N>] <file.era|file.erab>");
+            writer.WriteLine("  era run [options] <file.era|file.erab>");
             writer.WriteLine("  era build <file.era> [-o <out.erab>]");
+            writer.WriteLine("  era load <name> to Space [--from <path|url>] [--sha256 <hex>] [--global]");
+            writer.WriteLine("  era unload <name> from Space [--global]");
+            writer.WriteLine("  era space <list|search|info|update|sync|doctor|clean|init> [options]");
             writer.WriteLine("  era sdk [list]");
-            writer.WriteLine("  era [--profile] [--max-steps <N>] <file>");
+            writer.WriteLine("  era [options] <file>");
             writer.WriteLine("  era --version | -v");
             writer.WriteLine("  era --help | -h");
             writer.WriteLine();
             writer.WriteLine("Commands:");
             writer.WriteLine("  run             Compile (if .era) and execute a program on the ERA VM");
             writer.WriteLine("  build           Compile a .era source file to .erab bytecode");
+            writer.WriteLine("  load            Install a Space package or bundle into Space");
+            writer.WriteLine("  unload          Remove a Space package from Space");
+            writer.WriteLine("  space           Manage modular ERA Spaces, lockfiles, and diagnostics");
             writer.WriteLine("  sdk, modules    Inspect installed EDK modules and version");
             writer.WriteLine();
             writer.WriteLine("Options:");
-            writer.WriteLine("  --profile       Print VM execution and GC profile summary to stderr");
-            writer.WriteLine("  --max-steps <N> Set maximum VM execution steps (positive integer)");
-            writer.WriteLine("  -o <out.erab>   Output bytecode path for 'era build'");
-            writer.WriteLine("  -v, --version   Print version and exit");
-            writer.WriteLine("  -h, --help      Show this help message and exit");
+            writer.WriteLine("  --profile              Print VM execution and GC profile summary to stderr");
+            writer.WriteLine("  --max-steps <N>        Set maximum VM execution steps (positive integer)");
+            writer.WriteLine("  --frozen               Require Spaces to be pinned and verified in era.space.lock");
+            writer.WriteLine("  --no-experimental      Reject experimental Space adapters at runtime");
+            writer.WriteLine("  --allow-spaces=<csv>   Restrict runtime Spaces to the comma-separated allowlist");
+            writer.WriteLine("  -o <out.erab>          Output bytecode path for 'era build'");
+            writer.WriteLine("  -v, --version          Print version and exit");
+            writer.WriteLine("  -h, --help             Show this help message and exit");
         }
 
         private static bool TryParsePositiveSteps(string raw, out long steps)

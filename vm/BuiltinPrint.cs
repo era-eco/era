@@ -101,6 +101,21 @@ namespace Era.M1.Vm
             writer.WriteLine(value ? "true" : "false");
         }
 
+        public static string FormatChar(int value)
+        {
+            return ((char)(value & 0xFFFF)).ToString();
+        }
+
+        public static void PrintChar(int value, TextWriter writer)
+        {
+            if (writer == null)
+            {
+                throw new ArgumentNullException("writer");
+            }
+
+            writer.WriteLine((char)(value & 0xFFFF));
+        }
+
         public static void PrintText(string value, TextWriter writer)
         {
             if (writer == null)

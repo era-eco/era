@@ -108,6 +108,17 @@ namespace Era.M1.Bytecode
         public const ushort CompilerBuildFile = 76;
         public const ushort CompilerRunFile = 77;
 
+        // v1.4 char and error support syscalls (78+)
+        public const ushort StrFromChar = 78;
+
+        // v1.5 generic Space bridge syscalls (79..84)
+        public const ushort SpaceOpen = 79;
+        public const ushort SpaceCall = 80;
+        public const ushort SpaceCallBin = 81;
+        public const ushort SpaceClose = 82;
+        public const ushort SpaceInfo = 83;
+        public const ushort SpaceAvailable = 84;
+
         private static readonly NativeSyscallDesc[] Table = BuildTable();
         private static readonly Dictionary<string, NativeSyscallDesc> ByName = BuildByName(Table);
 
@@ -196,7 +207,18 @@ namespace Era.M1.Bytecode
                 new NativeSyscallDesc(SecRandomHex, "_sec_random_hex", ReturnKind.ObjectRef, ErabValueKind.Int32),
                 new NativeSyscallDesc(CompilerCheckSource, "_compiler_check_source", ReturnKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
                 new NativeSyscallDesc(CompilerBuildFile, "_compiler_build_file", ReturnKind.Int32, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
-                new NativeSyscallDesc(CompilerRunFile, "_compiler_run_file", ReturnKind.Int32, ErabValueKind.ObjectRef)
+                new NativeSyscallDesc(CompilerRunFile, "_compiler_run_file", ReturnKind.Int32, ErabValueKind.ObjectRef),
+
+                // v1.4 char and error support syscalls (78+)
+                new NativeSyscallDesc(StrFromChar, "_str_from_char", ReturnKind.ObjectRef, ErabValueKind.Int32),
+
+                // v1.5 generic Space bridge syscalls (79..84)
+                new NativeSyscallDesc(SpaceOpen, "_space_open", ReturnKind.Int64, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SpaceCall, "_space_call", ReturnKind.ObjectRef, ErabValueKind.Int64, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SpaceCallBin, "_space_call_bin", ReturnKind.ObjectRef, ErabValueKind.Int64, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SpaceClose, "_space_close", ReturnKind.Void, ErabValueKind.Int64),
+                new NativeSyscallDesc(SpaceInfo, "_space_info", ReturnKind.ObjectRef, ErabValueKind.ObjectRef),
+                new NativeSyscallDesc(SpaceAvailable, "_space_available", ReturnKind.Bool, ErabValueKind.ObjectRef)
             };
         }
 

@@ -1,0 +1,43 @@
+// ERA BigInt, BigDecimal, and Wrapper Helpers Example
+use Types
+use Errors
+
+type Main {
+    function main {
+        // Wrapper constants & helper methods
+        print "Byte range:", Byte.MIN_VALUE, "to", Byte.MAX_VALUE;
+        print "Integer max:", Integer.MAX_VALUE, "hex(255):", Integer.toHexString(255);
+        print "Character checks:", Character.isDigit('9'), Character.isLetter('R'), Character.toUpperCase('e');
+
+        // Arbitrary-precision integer arithmetic with BigInt
+        BigInt populationA = BigInt.of("123456789012345678901234567890");
+        BigInt populationB = BigInt.of("987654321098765432109876543210");
+        BigInt combined = populationA.add(populationB);
+        BigInt powerTwo = BigInt.ofInt(2).pow(64);
+        BigInt divisor = BigInt.of("48").gcd(BigInt.of("18"));
+
+        print "BigInt sum:", combined.toString();
+        print "2^64:", powerTwo.toString();
+        print "gcd(48, 18):", divisor.toString();
+
+        // Exact decimal arithmetic with BigDecimal (no floating-point drift)
+        BigDecimal price = BigDecimal.of("19.95");
+        BigDecimal taxRate = BigDecimal.of("0.08");
+        BigDecimal quantity = BigDecimal.ofInt(3);
+
+        BigDecimal subtotal = price.multiply(quantity);
+        BigDecimal tax = subtotal.multiply(taxRate).setScale(2);
+        BigDecimal total = subtotal.add(tax);
+
+        print "0.1 + 0.2 exact:", BigDecimal.of("0.1").add(BigDecimal.of("0.2")).toString();
+        print "Subtotal:", subtotal.toString(), "Tax:", tax.toString(), "Total:", total.toString();
+
+        // Safe error handling for BigDecimal division by zero
+        try {
+            BigDecimal bad = total.divide(BigDecimal.zero());
+            print bad.toString();
+        } catch ArithmeticError as ae {
+            print "Caught BigDecimal error:", ae.getKind(), ae.getMessage();
+        }
+    }
+}

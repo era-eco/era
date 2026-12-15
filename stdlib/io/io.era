@@ -71,6 +71,13 @@ type StringBuilder {
         return this;
     }
 
+    function appendChar using char ch returns StringBuilder {
+        String text = "" + ch;
+        parts.add(text);
+        set charLength = charLength + text.length;
+        return this;
+    }
+
     function length returns int {
         return charLength;
     }
@@ -112,6 +119,10 @@ type Io {
 
     static function printNumber using double value returns void {
         _io_print(_str_from_number(value));
+    }
+
+    static function printChar using char ch returns void {
+        _io_print("" + ch);
     }
 
     static function readLine returns String {

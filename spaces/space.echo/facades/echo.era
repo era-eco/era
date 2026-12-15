@@ -1,0 +1,124 @@
+use Errors
+
+type EchoSpace {
+    long handle;
+    bool openFlag;
+
+    EchoSpace {
+        set handle = _space_open("space.echo", "{}");
+        set openFlag = true;
+    }
+
+    static function isAvailable returns bool {
+        return _space_available("space.echo");
+    }
+
+    static function info returns String {
+        return _space_info("space.echo");
+    }
+
+    function isOpen returns bool {
+        return openFlag;
+    }
+
+    function ensureOpen returns void throws SpaceError {
+        if !openFlag {
+            throw new SpaceError("EchoSpace session is already closed.");
+        }
+    }
+
+    function echo using String payloadJson returns String throws SpaceError {
+        ensureOpen();
+        if payloadJson == null || payloadJson == "" {
+            throw new SpaceError("echo requires a non-empty JSON payload.");
+        }
+        return _space_call(handle, "echo", payloadJson);
+    }
+
+    function call using String op and String argsJson returns String throws SpaceError {
+        ensureOpen();
+        if op == null || op == "" {
+            throw new SpaceError("Space operation name must not be empty.");
+        }
+        String args = argsJson;
+        if args == null {
+            args = "{}";
+        }
+        return _space_call(handle, op, args);
+    }
+
+    function callBin using String op and List<double> data and String metaJson returns List<double> throws SpaceError {
+        ensureOpen();
+        if op == null || op == "" {
+            throw new SpaceError("Binary Space operation name must not be empty.");
+        }
+        if data == null {
+            throw new SpaceError("Binary Space payload must not be null.");
+        }
+        String meta = metaJson;
+        if meta == null {
+            meta = "{}";
+        }
+        return _space_call_bin(handle, op, data, meta);
+    }
+
+    function scaleVector using List<double> values and double factor returns List<double> throws SpaceError {
+        ensureOpen();
+        if values == null {
+            throw new SpaceError("scaleVector requires a non-null List<double>.");
+        }
+        String meta = "{\"scale\":" + _str_from_number(factor) + "}";
+        return _space_call_bin(handle, "scale", values, meta);
+    }
+
+    function echoBin using List<double> values returns List<double> throws SpaceError {
+        ensureOpen();
+        if values == null {
+            throw new SpaceError("echoBin requires a non-null List<double>.");
+        }
+        return _space_call_bin(handle, "echo", values, "{}");
+    }
+
+    function dotProduct using List<double> a and List<double> b returns List<double> throws SpaceError {
+        ensureOpen();
+        if a == null || b == null {
+            throw new SpaceError("dotProduct requires non-null vectors.");
+        }
+        if a.length != b.length {
+            throw new SpaceError("dotProduct requires vectors of equal length.");
+        }
+        List<double> combined = new List<double>();
+        loop int i = 0; i < a.length; i++ {
+            combined.add(a.get(i));
+        }
+        loop int j = 0; j < b.length; j++ {
+            combined.add(b.get(j));
+        }
+        return _space_call_bin(handle, "dot", combined, "{}");
+    }
+
+    function statsBin using List<double> values returns List<double> throws SpaceError {
+        ensureOpen();
+        if values == null || values.length == 0 {
+            throw new SpaceError("statsBin requires a non-empty List<double>.");
+        }
+        return _space_call_bin(handle, "stats", values, "{}");
+    }
+
+    function triggerFail using String message returns String throws SpaceError {
+        ensureOpen();
+        String msg = message;
+        if msg == null || msg == "" {
+            msg = "space.echo fail requested";
+        }
+        String args = "{\"message\":\"" + msg + "\"}";
+        return _space_call(handle, "fail", args);
+    }
+
+    function close returns void {
+        if openFlag {
+            set openFlag = false;
+            _space_close(handle);
+        }
+    }
+}

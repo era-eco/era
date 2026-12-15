@@ -16,6 +16,9 @@ namespace Era.M1.Compiler.Lexer
         KwFloat,
         KwDouble,
         KwBool,
+        KwByte,
+        KwShort,
+        KwChar,
         KwVoid,
         KwEnd,
         KwTrue,
@@ -33,6 +36,12 @@ namespace Era.M1.Compiler.Lexer
         KwUse,
         KwStatic,
         KwConst,
+        KwTry,
+        KwCatch,
+        KwFinally,
+        KwThrow,
+        KwThrows,
+        KwFail,
         ReservedKeyword,
 
         // Identifiers & Literals
@@ -41,6 +50,7 @@ namespace Era.M1.Compiler.Lexer
         LongLiteral,
         FloatLiteral,
         DoubleLiteral,
+        CharLiteral,
         StringLiteral,
 
         // Operators
@@ -146,6 +156,7 @@ namespace Era.M1.Compiler.Lexer
         public double NumberValue { get; private set; }
         public long Int64Value { get; private set; }
         public float Float32Value { get; private set; }
+        public char CharValue { get { return (char)(Int64Value & 0xFFFF); } }
         public bool IsMinMagnitude { get; private set; }
         public SourceSpan Span { get; private set; }
 

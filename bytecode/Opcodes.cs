@@ -96,7 +96,11 @@ namespace Era.M1.Bytecode
         CONV = 0x53,
         PRINT_I32 = 0x54,
         PRINT_I64 = 0x55,
-        PRINT_F32 = 0x56
+        PRINT_F32 = 0x56,
+
+        // v1.4 exception handling and char output
+        THROW = 0x57,
+        PRINT_CHAR = 0x58
     }
 
     public enum ConstTag : byte
@@ -142,6 +146,9 @@ namespace Era.M1.Bytecode
         F2D = 9,
         D2I = 10,
         D2L = 11,
-        D2F = 12
+        D2F = 12,
+        I2B = 13,
+        I2S = 14,
+        I2C = 15
     }
 }

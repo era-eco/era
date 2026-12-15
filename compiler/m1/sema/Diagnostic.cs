@@ -7,6 +7,9 @@ namespace Era.M1.Compiler.Sema
 {
     public enum EraTypeKind
     {
+        Byte,
+        Short,
+        Char,
         Int32,
         Int64,
         Float32,
@@ -22,6 +25,9 @@ namespace Era.M1.Compiler.Sema
 
     public sealed class EraType : IEquatable<EraType>
     {
+        public static readonly EraType Byte = new EraType(EraTypeKind.Byte, null, -1, null, null, "byte");
+        public static readonly EraType Short = new EraType(EraTypeKind.Short, null, -1, null, null, "short");
+        public static readonly EraType Char = new EraType(EraTypeKind.Char, null, -1, null, null, "char");
         public static readonly EraType Int32 = new EraType(EraTypeKind.Int32, null, -1, null, null, "int");
         public static readonly EraType Int64 = new EraType(EraTypeKind.Int64, null, -1, null, null, "long");
         public static readonly EraType Float32 = new EraType(EraTypeKind.Float32, null, -1, null, null, "float");
@@ -59,10 +65,31 @@ namespace Era.M1.Compiler.Sema
         {
             get
             {
-                return Kind == EraTypeKind.Int32
+                return Kind == EraTypeKind.Byte
+                    || Kind == EraTypeKind.Short
+                    || Kind == EraTypeKind.Int32
                     || Kind == EraTypeKind.Int64
                     || Kind == EraTypeKind.Float32
                     || Kind == EraTypeKind.Double;
+            }
+        }
+
+        public bool IsNumericOrChar
+        {
+            get
+            {
+                return IsNumeric || Kind == EraTypeKind.Char;
+            }
+        }
+
+        public bool IsInt32Backed
+        {
+            get
+            {
+                return Kind == EraTypeKind.Byte
+                    || Kind == EraTypeKind.Short
+                    || Kind == EraTypeKind.Char
+                    || Kind == EraTypeKind.Int32;
             }
         }
 
@@ -114,6 +141,28 @@ namespace Era.M1.Compiler.Sema
         public static bool CanImplicitlyWiden(EraType from, EraType to)
         {
             if (from == null || to == null) return false;
+            if (from.Kind == EraTypeKind.Byte)
+            {
+                return to.Kind == EraTypeKind.Short
+                    || to.Kind == EraTypeKind.Int32
+                    || to.Kind == EraTypeKind.Int64
+                    || to.Kind == EraTypeKind.Float32
+                    || to.Kind == EraTypeKind.Double;
+            }
+            if (from.Kind == EraTypeKind.Short)
+            {
+                return to.Kind == EraTypeKind.Int32
+                    || to.Kind == EraTypeKind.Int64
+                    || to.Kind == EraTypeKind.Float32
+                    || to.Kind == EraTypeKind.Double;
+            }
+            if (from.Kind == EraTypeKind.Char)
+            {
+                return to.Kind == EraTypeKind.Int32
+                    || to.Kind == EraTypeKind.Int64
+                    || to.Kind == EraTypeKind.Float32
+                    || to.Kind == EraTypeKind.Double;
+            }
             if (from.Kind == EraTypeKind.Int32)
             {
                 return to.Kind == EraTypeKind.Int64
@@ -133,7 +182,7 @@ namespace Era.M1.Compiler.Sema
 
         public static EraType PromoteNumeric(EraType left, EraType right)
         {
-            if (left == null || right == null || !left.IsNumeric || !right.IsNumeric)
+            if (left == null || right == null || !left.IsNumericOrChar || !right.IsNumericOrChar)
             {
                 return null;
             }
@@ -188,7 +237,7 @@ namespace Era.M1.Compiler.Sema
             {
                 return true;
             }
-            if (left.IsNumeric && right.IsNumeric)
+            if (left.IsNumericOrChar && right.IsNumericOrChar)
             {
                 return true;
             }

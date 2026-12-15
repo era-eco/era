@@ -131,8 +131,9 @@ namespace Era.M1.Loader
             bool isV11 = false;
             bool isV12 = false;
             bool isV13 = false;
+            bool isV14 = false;
             if (module.MajorVersion != ErabModule.CurrentMajorVersion ||
-                module.MinorVersion > ErabModule.V13MinorVersion)
+                module.MinorVersion > ErabModule.V15MinorVersion)
             {
                 AddDiagnostic(
                     diagnostics,
@@ -151,6 +152,7 @@ namespace Era.M1.Loader
                 isV11 = module.MinorVersion >= ErabModule.V11MinorVersion;
                 isV12 = module.MinorVersion >= ErabModule.V12MinorVersion;
                 isV13 = module.MinorVersion >= ErabModule.V13MinorVersion;
+                isV14 = module.MinorVersion >= ErabModule.V14MinorVersion;
             }
 
             if (module.Flags != 0)
@@ -170,8 +172,9 @@ namespace Era.M1.Loader
             bool hasInstructions = module.Instructions != null;
             bool hasTypes = module.Types != null;
             bool hasSignatures = module.Signatures != null;
+            bool hasExceptionHandlers = module.ExceptionHandlers != null;
 
-            if (!hasSymbols || !hasConstants || !hasFunctions || !hasInstructions || !hasTypes || !hasSignatures)
+            if (!hasSymbols || !hasConstants || !hasFunctions || !hasInstructions || !hasTypes || !hasSignatures || !hasExceptionHandlers)
             {
                 AddDiagnostic(diagnostics, seenKeys, "ERAB_NULL_SECTION", "Module contains uninitialized section list.", -1, -1);
             }
@@ -182,6 +185,7 @@ namespace Era.M1.Loader
             int instrCount = hasInstructions ? module.Instructions.Count : 0;
             int typeCount = hasTypes ? module.Types.Count : 0;
             int sigCount = hasSignatures ? module.Signatures.Count : 0;
+            int handlerCount = hasExceptionHandlers ? module.ExceptionHandlers.Count : 0;
 
             if (hasSymbols && symCount > limits.MaxSymbols)
             {
@@ -240,6 +244,16 @@ namespace Era.M1.Loader
                     seenKeys,
                     "ERAB_LIMIT_EXCEEDED",
                     string.Format(CultureInfo.InvariantCulture, "Instruction count ({0}) exceeds MaxInstructions ({1}).", instrCount, limits.MaxInstructions),
+                    -1,
+                    -1);
+            }
+            if (hasExceptionHandlers && handlerCount > limits.MaxInstructions)
+            {
+                AddDiagnostic(
+                    diagnostics,
+                    seenKeys,
+                    "ERAB_LIMIT_EXCEEDED",
+                    string.Format(CultureInfo.InvariantCulture, "Exception handler count ({0}) exceeds limit ({1}).", handlerCount, limits.MaxInstructions),
                     -1,
                     -1);
             }
@@ -534,6 +548,12 @@ namespace Era.M1.Loader
                 }
             }
 
+            // 5b. Exception handler table (v1.4+)
+            if (hasExceptionHandlers && handlerCount <= limits.MaxInstructions)
+            {
+                ValidateExceptionHandlerTable(module, isV14, hasFunctions, funcCount, hasTypes, typeCount, handlerCount, diagnostics, seenKeys);
+            }
+
             // 6. Per-function CFG dataflow, termination, canonical operands, and type safety
             if (hasFunctions && hasInstructions && funcCount <= limits.MaxFunctions && instrCount <= limits.MaxInstructions)
             {
@@ -551,7 +571,7 @@ namespace Era.M1.Loader
                         continue;
                     }
 
-                    ValidateFunctionCfg(module, fn, fIdx, isV11, isV12, isV13, hasConstants, constCount, funcCount, hasTypes, typeCount, hasSignatures, sigCount, diagnostics, seenKeys);
+                    ValidateFunctionCfg(module, fn, fIdx, isV11, isV12, isV13, isV14, hasConstants, constCount, funcCount, hasTypes, typeCount, hasSignatures, sigCount, hasExceptionHandlers, diagnostics, seenKeys);
                 }
             }
 
@@ -692,6 +712,122 @@ namespace Era.M1.Loader
             }
         }
 
+        private static void ValidateExceptionHandlerTable(
+            ErabModule module,
+            bool isV14,
+            bool hasFunctions,
+            int funcCount,
+            bool hasTypes,
+            int typeCount,
+            int handlerCount,
+            List<ValidationDiagnostic> diagnostics,
+            HashSet<string> seenKeys)
+        {
+            if (!isV14 && handlerCount > 0)
+            {
+                AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_EXCEPTION_HANDLER", "Exception handlers require .erab v1.4.", -1, -1);
+                return;
+            }
+
+            for (int h = 0; h < handlerCount && diagnostics.Count < MaxDiagnostics; h++)
+            {
+                ErabExceptionHandler eh = module.ExceptionHandlers[h];
+                if (eh == null)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_BAD_EXCEPTION_HANDLER",
+                        string.Format(CultureInfo.InvariantCulture, "Exception handler {0} is null.", h),
+                        -1,
+                        h);
+                    continue;
+                }
+
+                if (!hasFunctions || eh.FuncIndex >= (uint)funcCount || module.Functions[(int)eh.FuncIndex] == null)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_BAD_EXCEPTION_HANDLER",
+                        string.Format(CultureInfo.InvariantCulture, "Exception handler {0} references invalid function index {1}.", h, eh.FuncIndex),
+                        -1,
+                        h);
+                    continue;
+                }
+
+                int hFuncIdx = (int)eh.FuncIndex;
+                FunctionEntry fn = module.Functions[hFuncIdx];
+
+                if (eh.TryStartOffset >= eh.TryEndOffset || eh.TryEndOffset > fn.CodeLength)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_BAD_EXCEPTION_HANDLER_RANGE",
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Exception handler {0} has invalid try range [{1}, {2}) for function {3} (CodeLength={4}).",
+                            h,
+                            eh.TryStartOffset,
+                            eh.TryEndOffset,
+                            hFuncIdx,
+                            fn.CodeLength),
+                        hFuncIdx,
+                        h);
+                }
+
+                if (eh.HandlerOffset >= fn.CodeLength)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_BAD_EXCEPTION_HANDLER_TARGET",
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Exception handler {0} HandlerOffset ({1}) exceeds function {2} CodeLength ({3}).",
+                            h,
+                            eh.HandlerOffset,
+                            hFuncIdx,
+                            fn.CodeLength),
+                        hFuncIdx,
+                        h);
+                }
+
+                if (eh.CatchTypeId < -1 || (eh.CatchTypeId >= 0 && (!hasTypes || eh.CatchTypeId >= typeCount)))
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_BAD_EXCEPTION_HANDLER_TYPE",
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Exception handler {0} has invalid CatchTypeId {1}.",
+                            h,
+                            eh.CatchTypeId),
+                        hFuncIdx,
+                        h);
+                }
+
+                if (eh.CatchReg >= fn.RegisterCount)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_REG_OUT_OF_BOUNDS",
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Exception handler {0} CatchReg ({1}) exceeds function {2} RegisterCount ({3}).",
+                            h,
+                            eh.CatchReg,
+                            hFuncIdx,
+                            fn.RegisterCount),
+                        hFuncIdx,
+                        h);
+                }
+            }
+        }
+
         private static void ValidateFunctionCfg(
             ErabModule module,
             FunctionEntry fn,
@@ -699,6 +835,7 @@ namespace Era.M1.Loader
             bool isV11,
             bool isV12,
             bool isV13,
+            bool isV14,
             bool hasConstants,
             int constCount,
             int funcCount,
@@ -706,12 +843,36 @@ namespace Era.M1.Loader
             int typeCount,
             bool hasSignatures,
             int sigCount,
+            bool hasExceptionHandlers,
             List<ValidationDiagnostic> diagnostics,
             HashSet<string> seenKeys)
         {
             ushort regCount = fn.RegisterCount;
             uint start = fn.CodeOffset;
             int len = (int)fn.CodeLength;
+
+            List<ErabExceptionHandler> funcHandlers = null;
+            if (isV14 && hasExceptionHandlers && module.ExceptionHandlers.Count > 0)
+            {
+                for (int h = 0; h < module.ExceptionHandlers.Count; h++)
+                {
+                    ErabExceptionHandler eh = module.ExceptionHandlers[h];
+                    if (eh != null &&
+                        eh.FuncIndex == (uint)fIdx &&
+                        eh.TryStartOffset < eh.TryEndOffset &&
+                        eh.TryEndOffset <= fn.CodeLength &&
+                        eh.HandlerOffset < fn.CodeLength &&
+                        eh.CatchReg < regCount &&
+                        (eh.CatchTypeId == -1 || (eh.CatchTypeId >= 0 && hasTypes && eh.CatchTypeId < typeCount)))
+                    {
+                        if (funcHandlers == null)
+                        {
+                            funcHandlers = new List<ErabExceptionHandler>();
+                        }
+                        funcHandlers.Add(eh);
+                    }
+                }
+            }
 
             var entryStates = new RegValueKind[len][];
             var entryTypeIds = new int[len][];
@@ -748,6 +909,23 @@ namespace Era.M1.Loader
                 int ip = (int)(start + (uint)localIp);
                 Instruction ins = module.Instructions[ip];
 
+                if (funcHandlers != null)
+                {
+                    uint uLocalIp = (uint)localIp;
+                    for (int h = 0; h < funcHandlers.Count; h++)
+                    {
+                        ErabExceptionHandler eh = funcHandlers[h];
+                        if (uLocalIp >= eh.TryStartOffset && uLocalIp < eh.TryEndOffset)
+                        {
+                            var handlerState = (RegValueKind[])entryStates[localIp].Clone();
+                            var handlerTypeIds = (int[])entryTypeIds[localIp].Clone();
+                            handlerState[eh.CatchReg] = RegValueKind.ObjectRef;
+                            handlerTypeIds[eh.CatchReg] = eh.CatchTypeId >= 0 ? eh.CatchTypeId : -1;
+                            MergeState(entryStates, entryTypeIds, (int)eh.HandlerOffset, handlerState, handlerTypeIds, regCount, inQueue, queue);
+                        }
+                    }
+                }
+
                 var nextState = (RegValueKind[])entryStates[localIp].Clone();
                 var nextTypeIds = (int[])entryTypeIds[localIp].Clone();
                 bool hasFallthrough;
@@ -763,6 +941,7 @@ namespace Era.M1.Loader
                     isV11,
                     isV12,
                     isV13,
+                    isV14,
                     hasConstants,
                     constCount,
                     funcCount,
@@ -828,6 +1007,7 @@ namespace Era.M1.Loader
                     isV11,
                     isV12,
                     isV13,
+                    isV14,
                     hasConstants,
                     constCount,
                     funcCount,
@@ -903,6 +1083,7 @@ namespace Era.M1.Loader
             bool isV11,
             bool isV12,
             bool isV13,
+            bool isV14,
             bool hasConstants,
             int constCount,
             int funcCount,
@@ -951,6 +1132,17 @@ namespace Era.M1.Loader
                     seenKeys,
                     "ERAB_UNKNOWN_OPCODE",
                     FormatInstrError(fIdx, ip, string.Format(CultureInfo.InvariantCulture, "Opcode 0x{0:X2} requires .erab v1.3.", (byte)ins.Op)),
+                    fIdx,
+                    ip);
+                return;
+            }
+            if (!isV14 && (byte)ins.Op > (byte)Opcode.PRINT_F32)
+            {
+                AddDiagnostic(
+                    diagnostics,
+                    seenKeys,
+                    "ERAB_UNKNOWN_OPCODE",
+                    FormatInstrError(fIdx, ip, string.Format(CultureInfo.InvariantCulture, "Opcode 0x{0:X2} requires .erab v1.4.", (byte)ins.Op)),
                     fIdx,
                     ip);
                 return;
@@ -1646,6 +1838,17 @@ namespace Era.M1.Loader
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SYSCALL", FormatInstrError(fIdx, ip, "Native syscall ID requires .erab v1.3."), fIdx, ip);
                             break;
                         }
+                        if (!isV14 && ins.B >= NativeSyscalls.StrFromChar)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SYSCALL", FormatInstrError(fIdx, ip, "Native syscall ID requires .erab v1.4."), fIdx, ip);
+                            break;
+                        }
+                        bool isV15 = isV14 && module.MinorVersion >= ErabModule.V15MinorVersion;
+                        if (!isV15 && ins.B >= NativeSyscalls.SpaceOpen)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SYSCALL", FormatInstrError(fIdx, ip, "Native syscall ID requires .erab v1.5."), fIdx, ip);
+                            break;
+                        }
                         if (ins.Aux != sysDesc.ParamKinds.Length)
                         {
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_CALL_ARITY_MISMATCH", FormatInstrError(fIdx, ip, "SYSCALL argument count does not match native signature."), fIdx, ip);
@@ -1977,7 +2180,7 @@ namespace Era.M1.Loader
                         }
                         RegValueKind srcKind;
                         RegValueKind dstKind;
-                        bool validConv = TryGetConvKinds(ins.Aux, out srcKind, out dstKind);
+                        bool validConv = TryGetConvKinds(ins.Aux, isV14, out srcKind, out dstKind);
                         if (!validConv)
                         {
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_INVALID_OPERAND", FormatInstrError(fIdx, ip, "CONV Aux conversion kind is invalid."), fIdx, ip);
@@ -2000,6 +2203,7 @@ namespace Era.M1.Loader
                 case Opcode.PRINT_I32:
                 case Opcode.PRINT_I64:
                 case Opcode.PRINT_F32:
+                case Opcode.PRINT_CHAR:
                     if (ins.Aux != 0 || ins.B != 0 || ins.C != 0)
                     {
                         AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, ins.Op + " must have zero Aux, B, and C operands."), fIdx, ip);
@@ -2010,12 +2214,35 @@ namespace Era.M1.Loader
                     }
                     else if (!skipDefBeforeUse)
                     {
-                        RegValueKind required = ins.Op == Opcode.PRINT_I32
+                        RegValueKind required = (ins.Op == Opcode.PRINT_I32 || ins.Op == Opcode.PRINT_CHAR)
                             ? RegValueKind.Int32
                             : (ins.Op == Opcode.PRINT_I64 ? RegValueKind.Int64 : RegValueKind.Float32);
                         if (regKinds[ins.A] != required)
                         {
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, ins.Op + " register is uninitialized or has wrong kind."), fIdx, ip);
+                        }
+                    }
+                    break;
+
+                case Opcode.THROW:
+                    hasFallthrough = false;
+                    if (ins.Aux != 0 || ins.B != 0 || ins.C != 0)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "THROW must have zero Aux, B, and C operands."), fIdx, ip);
+                    }
+                    if (ins.A >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "THROW register index out of bounds."), fIdx, ip);
+                    }
+                    else if (!skipDefBeforeUse)
+                    {
+                        if (regKinds[ins.A] == RegValueKind.Void)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, "THROW register is uninitialized."), fIdx, ip);
+                        }
+                        else if (regKinds[ins.A] != RegValueKind.ObjectRef)
+                        {
+                            AddDiagnostic(diagnostics, seenKeys, "ERAB_TYPE_MISMATCH", FormatInstrError(fIdx, ip, "THROW register must hold an ObjectRef."), fIdx, ip);
                         }
                     }
                     break;
@@ -2111,7 +2338,7 @@ namespace Era.M1.Loader
             }
         }
 
-        private static bool TryGetConvKinds(byte aux, out RegValueKind srcKind, out RegValueKind dstKind)
+        private static bool TryGetConvKinds(byte aux, bool isV14, out RegValueKind srcKind, out RegValueKind dstKind)
         {
             switch ((ConvKind)aux)
             {
@@ -2127,6 +2354,18 @@ namespace Era.M1.Loader
                 case ConvKind.D2I: srcKind = RegValueKind.Number; dstKind = RegValueKind.Int32; return true;
                 case ConvKind.D2L: srcKind = RegValueKind.Number; dstKind = RegValueKind.Int64; return true;
                 case ConvKind.D2F: srcKind = RegValueKind.Number; dstKind = RegValueKind.Float32; return true;
+                case ConvKind.I2B:
+                case ConvKind.I2S:
+                case ConvKind.I2C:
+                    if (isV14)
+                    {
+                        srcKind = RegValueKind.Int32;
+                        dstKind = RegValueKind.Int32;
+                        return true;
+                    }
+                    srcKind = RegValueKind.Void;
+                    dstKind = RegValueKind.Void;
+                    return false;
                 default: srcKind = RegValueKind.Void; dstKind = RegValueKind.Void; return false;
             }
         }

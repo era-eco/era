@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "space.echo",
+  "version": "1.0.0",
+  "abiVersion": "space-abi-1",
+  "name": "Echo Reference Space",
+  "description": "Deterministic reference Space (echo, vector math, stats) used to verify the Space bridge.",
+  "license": "MIT",
+  "experimental": false,
+  "aliases": [
+    "echo"
+  ],
+  "tags": [
+    "reference",
+    "echo",
+    "math",
+    "stats"
+  ],
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "space-abi-1",
+    "timeoutMs": 5000,
+    "experimental": false
+  },
+  "exports": {
+    "EchoSpace": "facades/echo.era",
+    "era.space.echo": "facades/echo.era"
+  }
+}

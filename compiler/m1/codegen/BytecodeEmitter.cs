@@ -16,6 +16,49 @@ namespace Era.M1.Compiler.Codegen
             public readonly List<int> ContinueJumps = new List<int>();
         }
 
+        private sealed class FinallyFrame
+        {
+            public readonly List<ResolvedStmt> FinallyBody;
+            public readonly int EnclosingLoopDepth;
+            public readonly List<int> ReturnJumps = new List<int>();
+            public readonly List<int> BreakJumps = new List<int>();
+            public readonly List<int> ContinueJumps = new List<int>();
+
+            public FinallyFrame(List<ResolvedStmt> finallyBody, int enclosingLoopDepth)
+            {
+                FinallyBody = finallyBody;
+                EnclosingLoopDepth = enclosingLoopDepth;
+            }
+        }
+
+        private sealed class EmitContext
+        {
+            public readonly uint FuncIndex;
+            public readonly ReturnKind ReturnKind;
+            public readonly int ReturnValueSlot;
+            public readonly RegisterAllocator Alloc;
+            public readonly ErabModule Module;
+            public readonly uint CodeOffset;
+            public readonly Stack<LoopTargets> LoopStack = new Stack<LoopTargets>();
+            public readonly Stack<FinallyFrame> FinallyStack = new Stack<FinallyFrame>();
+
+            public EmitContext(
+                uint funcIndex,
+                ReturnKind returnKind,
+                int returnValueSlot,
+                RegisterAllocator alloc,
+                ErabModule module,
+                uint codeOffset)
+            {
+                FuncIndex = funcIndex;
+                ReturnKind = returnKind;
+                ReturnValueSlot = returnValueSlot;
+                Alloc = alloc;
+                Module = module;
+                CodeOffset = codeOffset;
+            }
+        }
+
         public static ErabModule Emit(ResolvedProgram program)
         {
             return Emit(program, true);
@@ -31,14 +74,17 @@ namespace Era.M1.Compiler.Codegen
             ResolvedProgram targetProgram = optimize ? BytecodeOptimizer.Optimize(program) : program;
 
             var module = new ErabModule();
-            bool useV13 = ProgramRequiresV13(targetProgram);
+            bool useV14 = ProgramRequiresV14(targetProgram);
+            bool useV13 = useV14 || ProgramRequiresV13(targetProgram);
             bool useV12 = useV13 || ProgramRequiresV12(targetProgram);
             bool useV11 = useV12 || ProgramRequiresV11(targetProgram);
-            module.MinorVersion = useV13
-                ? ErabModule.V13MinorVersion
-                : (useV12
-                    ? ErabModule.V12MinorVersion
-                    : (useV11 ? ErabModule.V11MinorVersion : ErabModule.CurrentMinorVersion));
+            module.MinorVersion = useV14
+                ? ErabModule.V14MinorVersion
+                : (useV13
+                    ? ErabModule.V13MinorVersion
+                    : (useV12
+                        ? ErabModule.V12MinorVersion
+                        : (useV11 ? ErabModule.V11MinorVersion : ErabModule.CurrentMinorVersion)));
 
             module.EntryFuncIndex = targetProgram.EntryFuncIndex;
 
@@ -67,14 +113,190 @@ namespace Era.M1.Compiler.Codegen
                 BytecodeOptimizer.OptimizeModule(module);
             }
 
+            if (ModuleContainsSpaceSyscall(module))
+            {
+                module.MinorVersion = ErabModule.V15MinorVersion;
+            }
+
             ErabValidator.Validate(module);
             return module;
+        }
+
+        private static bool ModuleContainsSpaceSyscall(ErabModule module)
+        {
+            for (int i = 0; i < module.Instructions.Count; i++)
+            {
+                Instruction ins = module.Instructions[i];
+                if (ins.Op == Opcode.SYSCALL && ins.B >= NativeSyscalls.SpaceOpen)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool ProgramRequiresV14(ResolvedProgram program)
+        {
+            for (int i = 0; i < program.Functions.Count; i++)
+            {
+                ResolvedFunction fn = program.Functions[i];
+                if (fn == null) continue;
+                if (BlockRequiresV14(fn.Body)) return true;
+            }
+            return false;
+        }
+
+        private static bool BlockRequiresV14(List<ResolvedStmt> stmts)
+        {
+            if (stmts == null) return false;
+            for (int i = 0; i < stmts.Count; i++)
+            {
+                if (StmtRequiresV14(stmts[i])) return true;
+            }
+            return false;
+        }
+
+        private static bool StmtRequiresV14(ResolvedStmt s)
+        {
+            if (s is ResolvedThrowStmt || s is ResolvedTryStmt) return true;
+            if (s is ResolvedPrintStmt)
+            {
+                var ps = (ResolvedPrintStmt)s;
+                if (ps.Expr != null && ps.Expr.Type != null && ps.Expr.Type.Kind == EraTypeKind.Char) return true;
+                return ExprRequiresV14(ps.Expr);
+            }
+            if (s is ResolvedReturnStmt) return ExprRequiresV14(((ResolvedReturnStmt)s).Value);
+            if (s is ResolvedAssignStmt) return ExprRequiresV14(((ResolvedAssignStmt)s).Value);
+            if (s is ResolvedExprStmt) return ExprRequiresV14(((ResolvedExprStmt)s).Expr);
+            if (s is ResolvedSetFieldStmt)
+            {
+                var sf = (ResolvedSetFieldStmt)s;
+                return ExprRequiresV14(sf.TargetObject) || ExprRequiresV14(sf.Value);
+            }
+            if (s is ResolvedIfStmt)
+            {
+                var ifs = (ResolvedIfStmt)s;
+                return ExprRequiresV14(ifs.Condition) || BlockRequiresV14(ifs.ThenBody) || BlockRequiresV14(ifs.ElseBody);
+            }
+            if (s is ResolvedLoopStmt)
+            {
+                var ls = (ResolvedLoopStmt)s;
+                return (ls.Init != null && StmtRequiresV14(ls.Init))
+                    || ExprRequiresV14(ls.Condition)
+                    || (ls.Update != null && StmtRequiresV14(ls.Update))
+                    || BlockRequiresV14(ls.Body);
+            }
+            return false;
+        }
+
+        private static bool ExprRequiresV14(ResolvedExpr expr)
+        {
+            if (expr == null) return false;
+            if (expr is ResolvedConvertExpr)
+            {
+                var c = (ResolvedConvertExpr)expr;
+                if (c.Conversion == ConvKind.I2B || c.Conversion == ConvKind.I2S || c.Conversion == ConvKind.I2C)
+                {
+                    return true;
+                }
+                return ExprRequiresV14(c.Operand);
+            }
+            if (expr is ResolvedRetagExpr) return ExprRequiresV14(((ResolvedRetagExpr)expr).Operand);
+            if (expr is ResolvedSyscallExpr)
+            {
+                var sc = (ResolvedSyscallExpr)expr;
+                return (sc.SyscallId >= NativeSyscalls.StrFromChar && sc.SyscallId < NativeSyscalls.SpaceOpen) || AnyExprRequiresV14(sc.Arguments);
+            }
+            if (expr is ResolvedUnaryExpr) return ExprRequiresV14(((ResolvedUnaryExpr)expr).Operand);
+            if (expr is ResolvedBinaryExpr)
+            {
+                var b = (ResolvedBinaryExpr)expr;
+                return ExprRequiresV14(b.Left) || ExprRequiresV14(b.Right);
+            }
+            if (expr is ResolvedTernaryExpr)
+            {
+                var t = (ResolvedTernaryExpr)expr;
+                return ExprRequiresV14(t.Condition) || ExprRequiresV14(t.ThenExpr) || ExprRequiresV14(t.ElseExpr);
+            }
+            if (expr is ResolvedCallExpr) return AnyExprRequiresV14(((ResolvedCallExpr)expr).Arguments);
+            if (expr is ResolvedLambdaExpr) return AnyExprRequiresV14(((ResolvedLambdaExpr)expr).Captures);
+            if (expr is ResolvedInvokeExpr)
+            {
+                var inv = (ResolvedInvokeExpr)expr;
+                return ExprRequiresV14(inv.Target) || AnyExprRequiresV14(inv.Arguments);
+            }
+            if (expr is ResolvedNewObjectExpr) return AnyExprRequiresV14(((ResolvedNewObjectExpr)expr).Arguments);
+            if (expr is ResolvedGetFieldExpr) return ExprRequiresV14(((ResolvedGetFieldExpr)expr).TargetObject);
+            if (expr is ResolvedStringLenExpr) return ExprRequiresV14(((ResolvedStringLenExpr)expr).Target);
+            if (expr is ResolvedStringByteAtExpr)
+            {
+                var sb = (ResolvedStringByteAtExpr)expr;
+                return ExprRequiresV14(sb.Target) || ExprRequiresV14(sb.Index);
+            }
+            if (expr is ResolvedStringSliceExpr)
+            {
+                var ss = (ResolvedStringSliceExpr)expr;
+                return ExprRequiresV14(ss.Target) || ExprRequiresV14(ss.Start) || ExprRequiresV14(ss.Length);
+            }
+            if (expr is ResolvedStringSubstringExpr)
+            {
+                var ss = (ResolvedStringSubstringExpr)expr;
+                return ExprRequiresV14(ss.Target) || ExprRequiresV14(ss.Start) || ExprRequiresV14(ss.End);
+            }
+            if (expr is ResolvedStringEndsWithExpr)
+            {
+                var ew = (ResolvedStringEndsWithExpr)expr;
+                return ExprRequiresV14(ew.Target) || ExprRequiresV14(ew.Suffix);
+            }
+            if (expr is ResolvedListLenExpr) return ExprRequiresV14(((ResolvedListLenExpr)expr).Target);
+            if (expr is ResolvedListAddExpr)
+            {
+                var la = (ResolvedListAddExpr)expr;
+                return ExprRequiresV14(la.Target) || ExprRequiresV14(la.Item);
+            }
+            if (expr is ResolvedListGetExpr)
+            {
+                var lg = (ResolvedListGetExpr)expr;
+                return ExprRequiresV14(lg.Target) || ExprRequiresV14(lg.Index);
+            }
+            if (expr is ResolvedListSetExpr)
+            {
+                var ls = (ResolvedListSetExpr)expr;
+                return ExprRequiresV14(ls.Target) || ExprRequiresV14(ls.Index) || ExprRequiresV14(ls.Value);
+            }
+            if (expr is ResolvedListInsertExpr)
+            {
+                var li = (ResolvedListInsertExpr)expr;
+                return ExprRequiresV14(li.Target) || ExprRequiresV14(li.Index) || ExprRequiresV14(li.Value);
+            }
+            if (expr is ResolvedListIndexOfExpr)
+            {
+                var io = (ResolvedListIndexOfExpr)expr;
+                return ExprRequiresV14(io.Target) || ExprRequiresV14(io.Item);
+            }
+            if (expr is ResolvedListLiteralExpr) return AnyExprRequiresV14(((ResolvedListLiteralExpr)expr).Elements);
+            return false;
+        }
+
+        private static bool AnyExprRequiresV14(List<ResolvedExpr> exprs)
+        {
+            if (exprs == null) return false;
+            for (int i = 0; i < exprs.Count; i++)
+            {
+                if (ExprRequiresV14(exprs[i])) return true;
+            }
+            return false;
         }
 
         private static bool IsV13Type(EraType type)
         {
             if (type == null) return false;
-            if (type.Kind == EraTypeKind.Int32 || type.Kind == EraTypeKind.Int64 || type.Kind == EraTypeKind.Float32)
+            if (type.Kind == EraTypeKind.Byte ||
+                type.Kind == EraTypeKind.Short ||
+                type.Kind == EraTypeKind.Char ||
+                type.Kind == EraTypeKind.Int32 ||
+                type.Kind == EraTypeKind.Int64 ||
+                type.Kind == EraTypeKind.Float32)
             {
                 return true;
             }
@@ -162,7 +384,11 @@ namespace Era.M1.Compiler.Codegen
         {
             if (expr == null) return false;
             if (IsV13Type(expr.Type)) return true;
-            if (expr is ResolvedInt32Expr ||
+            if (expr is ResolvedByteExpr ||
+                expr is ResolvedShortExpr ||
+                expr is ResolvedCharExpr ||
+                expr is ResolvedRetagExpr ||
+                expr is ResolvedInt32Expr ||
                 expr is ResolvedInt64Expr ||
                 expr is ResolvedFloat32Expr ||
                 expr is ResolvedConvertExpr ||
@@ -212,6 +438,11 @@ namespace Era.M1.Compiler.Codegen
             {
                 var la = (ResolvedListAddExpr)expr;
                 return IsV13Type(la.ElementType) || ExprRequiresV13(la.Target) || ExprRequiresV13(la.Item);
+            }
+            if (expr is ResolvedListLiteralExpr)
+            {
+                var ll = (ResolvedListLiteralExpr)expr;
+                return IsV13Type(ll.ElementType) || AnyExprRequiresV13(ll.Elements);
             }
             return false;
         }
@@ -285,6 +516,7 @@ namespace Era.M1.Compiler.Codegen
             if (expr is ResolvedSyscallExpr || expr is ResolvedLambdaExpr || expr is ResolvedCaptureExpr || expr is ResolvedInvokeExpr) return true;
             if (expr.Type != null && expr.Type.Kind == EraTypeKind.Function) return true;
             if (expr is ResolvedConvertExpr) return ExprRequiresV12(((ResolvedConvertExpr)expr).Operand);
+            if (expr is ResolvedRetagExpr) return ExprRequiresV12(((ResolvedRetagExpr)expr).Operand);
             if (expr is ResolvedUnaryExpr) return ExprRequiresV12(((ResolvedUnaryExpr)expr).Operand);
             if (expr is ResolvedBinaryExpr)
             {
@@ -345,6 +577,10 @@ namespace Era.M1.Compiler.Codegen
             {
                 var io = (ResolvedListIndexOfExpr)expr;
                 return ExprRequiresV12(io.Target) || ExprRequiresV12(io.Item);
+            }
+            if (expr is ResolvedListLiteralExpr)
+            {
+                return AnyExprRequiresV12(((ResolvedListLiteralExpr)expr).Elements);
             }
             return false;
         }
@@ -468,9 +704,10 @@ namespace Era.M1.Compiler.Codegen
             }
 
             var alloc = new RegisterAllocator(fn.LocalCount, fn.Span);
-            var loopStack = new Stack<LoopTargets>();
+            uint funcIndex = (uint)module.Functions.Count;
+            var ctx = new EmitContext(funcIndex, retKind, fn.ReturnTmpSlot, alloc, module, codeOffset);
 
-            EmitBlock(fn.Body, alloc, module, codeOffset, loopStack);
+            EmitBlock(fn.Body, ctx);
 
             if (fn.IsSynthesizedEntry)
             {
@@ -501,7 +738,7 @@ namespace Era.M1.Compiler.Codegen
                 return false;
             }
             ResolvedStmt last = stmts[stmts.Count - 1];
-            if (last is ResolvedReturnStmt)
+            if (last is ResolvedReturnStmt || last is ResolvedThrowStmt)
             {
                 return true;
             }
@@ -510,15 +747,14 @@ namespace Era.M1.Compiler.Codegen
                 var ifStmt = (ResolvedIfStmt)last;
                 return ifStmt.ElseBody != null && ifStmt.ThenTerminates && ifStmt.ElseTerminates;
             }
+            if (last is ResolvedTryStmt)
+            {
+                return ((ResolvedTryStmt)last).Terminates;
+            }
             return false;
         }
 
-        private static void EmitBlock(
-            List<ResolvedStmt> statements,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset,
-            Stack<LoopTargets> loopStack)
+        private static void EmitBlock(List<ResolvedStmt> statements, EmitContext ctx)
         {
             if (statements == null)
             {
@@ -527,30 +763,44 @@ namespace Era.M1.Compiler.Codegen
 
             for (int i = 0; i < statements.Count; i++)
             {
-                EmitStatement(statements[i], alloc, module, codeOffset, loopStack);
+                EmitStatement(statements[i], ctx);
             }
         }
 
-        private static void EmitStatement(
-            ResolvedStmt stmt,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset,
-            Stack<LoopTargets> loopStack)
+        private static void EmitStatement(ResolvedStmt stmt, EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
+            ErabModule module = ctx.Module;
+            uint codeOffset = ctx.CodeOffset;
             int savedTop = alloc.CurrentTempTop;
 
             if (stmt is ResolvedReturnStmt)
             {
                 var retStmt = (ResolvedReturnStmt)stmt;
-                if (retStmt.Value != null)
+                if (ctx.FinallyStack.Count > 0)
                 {
-                    ushort valReg = EmitExprToReg(retStmt.Value, alloc, module, codeOffset);
-                    module.Instructions.Add(new Instruction(Opcode.RET, 1, valReg, 0, 0));
+                    if (retStmt.Value != null)
+                    {
+                        if (ctx.ReturnValueSlot < 0 || ctx.ReturnValueSlot >= alloc.LocalCount)
+                        {
+                            throw new SemanticException("Internal error: missing return value slot for finally block", retStmt.Span);
+                        }
+                        EmitExprInto(retStmt.Value, (ushort)ctx.ReturnValueSlot, alloc, module, codeOffset);
+                    }
+                    int jmpRet = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                    ctx.FinallyStack.Peek().ReturnJumps.Add(jmpRet);
                 }
                 else
                 {
-                    module.Instructions.Add(new Instruction(Opcode.RET, 0, 0, 0, 0));
+                    if (retStmt.Value != null)
+                    {
+                        ushort valReg = EmitExprToReg(retStmt.Value, alloc, module, codeOffset);
+                        module.Instructions.Add(new Instruction(Opcode.RET, 1, valReg, 0, 0));
+                    }
+                    else
+                    {
+                        module.Instructions.Add(new Instruction(Opcode.RET, 0, 0, 0, 0));
+                    }
                 }
             }
             else if (stmt is ResolvedPrintStmt)
@@ -560,6 +810,9 @@ namespace Era.M1.Compiler.Codegen
                 Opcode printOp;
                 switch (printStmt.Expr.Type.Kind)
                 {
+                    case EraTypeKind.Char: printOp = Opcode.PRINT_CHAR; break;
+                    case EraTypeKind.Byte:
+                    case EraTypeKind.Short:
                     case EraTypeKind.Int32: printOp = Opcode.PRINT_I32; break;
                     case EraTypeKind.Int64: printOp = Opcode.PRINT_I64; break;
                     case EraTypeKind.Float32: printOp = Opcode.PRINT_F32; break;
@@ -576,6 +829,16 @@ namespace Era.M1.Compiler.Codegen
                         break;
                 }
                 module.Instructions.Add(new Instruction(printOp, valReg));
+            }
+            else if (stmt is ResolvedThrowStmt)
+            {
+                var throwStmt = (ResolvedThrowStmt)stmt;
+                ushort errReg = EmitExprToReg(throwStmt.Value, alloc, module, codeOffset);
+                module.Instructions.Add(new Instruction(Opcode.THROW, errReg));
+            }
+            else if (stmt is ResolvedTryStmt)
+            {
+                EmitTry((ResolvedTryStmt)stmt, ctx);
             }
             else if (stmt is ResolvedSetFieldStmt)
             {
@@ -599,29 +862,43 @@ namespace Era.M1.Compiler.Codegen
             }
             else if (stmt is ResolvedIfStmt)
             {
-                EmitIf((ResolvedIfStmt)stmt, alloc, module, codeOffset, loopStack);
+                EmitIf((ResolvedIfStmt)stmt, ctx);
             }
             else if (stmt is ResolvedLoopStmt)
             {
-                EmitLoop((ResolvedLoopStmt)stmt, alloc, module, codeOffset, loopStack);
+                EmitLoop((ResolvedLoopStmt)stmt, ctx);
             }
             else if (stmt is ResolvedBreakStmt)
             {
-                if (loopStack.Count == 0)
+                if (ctx.LoopStack.Count == 0)
                 {
                     throw new SemanticException("'break' outside loop during codegen", stmt.Span);
                 }
                 int jmpIdx = EmitJumpPlaceholder(Opcode.JMP, 0, module);
-                loopStack.Peek().BreakJumps.Add(jmpIdx);
+                if (ctx.FinallyStack.Count > 0 && ctx.FinallyStack.Peek().EnclosingLoopDepth == ctx.LoopStack.Count)
+                {
+                    ctx.FinallyStack.Peek().BreakJumps.Add(jmpIdx);
+                }
+                else
+                {
+                    ctx.LoopStack.Peek().BreakJumps.Add(jmpIdx);
+                }
             }
             else if (stmt is ResolvedContinueStmt)
             {
-                if (loopStack.Count == 0)
+                if (ctx.LoopStack.Count == 0)
                 {
                     throw new SemanticException("'continue' outside loop during codegen", stmt.Span);
                 }
                 int jmpIdx = EmitJumpPlaceholder(Opcode.JMP, 0, module);
-                loopStack.Peek().ContinueJumps.Add(jmpIdx);
+                if (ctx.FinallyStack.Count > 0 && ctx.FinallyStack.Peek().EnclosingLoopDepth == ctx.LoopStack.Count)
+                {
+                    ctx.FinallyStack.Peek().ContinueJumps.Add(jmpIdx);
+                }
+                else
+                {
+                    ctx.LoopStack.Peek().ContinueJumps.Add(jmpIdx);
+                }
             }
             else if (stmt is ResolvedExprStmt)
             {
@@ -668,19 +945,225 @@ namespace Era.M1.Compiler.Codegen
             alloc.ReleaseTo(savedTop);
         }
 
-        private static void EmitIf(
-            ResolvedIfStmt ifStmt,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset,
-            Stack<LoopTargets> loopStack)
+        private static void EmitTry(ResolvedTryStmt tryStmt, EmitContext ctx)
         {
+            ErabModule module = ctx.Module;
+            uint codeOffset = ctx.CodeOffset;
+            bool hasFinally = tryStmt.FinallyBody != null && tryStmt.FinallyBody.Count > 0;
+            FinallyFrame finallyFrame = hasFinally ? new FinallyFrame(tryStmt.FinallyBody, ctx.LoopStack.Count) : null;
+
+            if (hasFinally)
+            {
+                ctx.FinallyStack.Push(finallyFrame);
+            }
+
+            uint tryStart = (uint)module.Instructions.Count - codeOffset;
+            EmitBlock(tryStmt.TryBody, ctx);
+            uint tryEnd = (uint)module.Instructions.Count - codeOffset;
+
+            if (tryEnd <= tryStart)
+            {
+                if (hasFinally)
+                {
+                    ctx.FinallyStack.Pop();
+                    EmitBlock(tryStmt.FinallyBody, ctx);
+                }
+                return;
+            }
+
+            int jmpTryDone = -1;
+            if (!tryStmt.TryTerminates)
+            {
+                jmpTryDone = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+            }
+
+            int catchCount = tryStmt.Catches.Count;
+            uint[] catchStartOffsets = new uint[catchCount];
+            uint[] catchEndOffsets = new uint[catchCount];
+            var catchNormalEndJumps = new List<int>();
+
+            for (int c = 0; c < catchCount; c++)
+            {
+                ResolvedCatchClause cc = tryStmt.Catches[c];
+                uint catchStart = (uint)module.Instructions.Count - codeOffset;
+                catchStartOffsets[c] = catchStart;
+
+                EmitBlock(cc.Body, ctx);
+
+                uint catchEnd = (uint)module.Instructions.Count - codeOffset;
+                catchEndOffsets[c] = catchEnd;
+
+                if (!cc.Terminates)
+                {
+                    catchNormalEndJumps.Add(EmitJumpPlaceholder(Opcode.JMP, 0, module));
+                }
+            }
+
+            if (hasFinally)
+            {
+                ctx.FinallyStack.Pop();
+            }
+
+            // Register catch handlers for the try block in declaration order (innermost try blocks already registered theirs).
+            for (int c = 0; c < catchCount; c++)
+            {
+                ResolvedCatchClause cc = tryStmt.Catches[c];
+                for (int t = 0; t < cc.CatchTypeIds.Count; t++)
+                {
+                    module.ExceptionHandlers.Add(new ErabExceptionHandler(
+                        ctx.FuncIndex,
+                        tryStart,
+                        tryEnd,
+                        catchStartOffsets[c],
+                        cc.CatchTypeIds[t],
+                        (ushort)cc.CatchSlot));
+                }
+            }
+
+            if (!hasFinally)
+            {
+                uint afterTryIp = (uint)module.Instructions.Count - codeOffset;
+                if (jmpTryDone >= 0)
+                {
+                    PatchJump(module.Instructions, jmpTryDone, afterTryIp);
+                }
+                for (int i = 0; i < catchNormalEndJumps.Count; i++)
+                {
+                    PatchJump(module.Instructions, catchNormalEndJumps[i], afterTryIp);
+                }
+                return;
+            }
+
+            // 1. Exception-rethrow finally handler covering try block and all non-empty catch blocks.
+            uint throwFinallyIp = (uint)module.Instructions.Count - codeOffset;
+            module.ExceptionHandlers.Add(new ErabExceptionHandler(
+                ctx.FuncIndex,
+                tryStart,
+                tryEnd,
+                throwFinallyIp,
+                -1,
+                (ushort)tryStmt.FinallyExSlot));
+            for (int c = 0; c < catchCount; c++)
+            {
+                if (catchEndOffsets[c] > catchStartOffsets[c])
+                {
+                    module.ExceptionHandlers.Add(new ErabExceptionHandler(
+                        ctx.FuncIndex,
+                        catchStartOffsets[c],
+                        catchEndOffsets[c],
+                        throwFinallyIp,
+                        -1,
+                        (ushort)tryStmt.FinallyExSlot));
+                }
+            }
+
+            EmitBlock(tryStmt.FinallyBody, ctx);
+            if (!tryStmt.FinallyTerminates)
+            {
+                module.Instructions.Add(new Instruction(Opcode.THROW, (ushort)tryStmt.FinallyExSlot));
+            }
+
+            // 2. Return-exit finally stub (only if a return occurred inside try/catch).
+            if (finallyFrame.ReturnJumps.Count > 0)
+            {
+                uint retFinallyIp = (uint)module.Instructions.Count - codeOffset;
+                for (int i = 0; i < finallyFrame.ReturnJumps.Count; i++)
+                {
+                    PatchJump(module.Instructions, finallyFrame.ReturnJumps[i], retFinallyIp);
+                }
+                EmitBlock(tryStmt.FinallyBody, ctx);
+                if (!tryStmt.FinallyTerminates)
+                {
+                    if (ctx.FinallyStack.Count > 0)
+                    {
+                        int outerRetJmp = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                        ctx.FinallyStack.Peek().ReturnJumps.Add(outerRetJmp);
+                    }
+                    else if (ctx.ReturnKind != ReturnKind.Void)
+                    {
+                        module.Instructions.Add(new Instruction(Opcode.RET, 1, (ushort)ctx.ReturnValueSlot, 0, 0));
+                    }
+                    else
+                    {
+                        module.Instructions.Add(new Instruction(Opcode.RET, 0, 0, 0, 0));
+                    }
+                }
+            }
+
+            // 3. Break-exit finally stub (only if a break crossed this finally).
+            if (finallyFrame.BreakJumps.Count > 0)
+            {
+                uint brkFinallyIp = (uint)module.Instructions.Count - codeOffset;
+                for (int i = 0; i < finallyFrame.BreakJumps.Count; i++)
+                {
+                    PatchJump(module.Instructions, finallyFrame.BreakJumps[i], brkFinallyIp);
+                }
+                EmitBlock(tryStmt.FinallyBody, ctx);
+                if (!tryStmt.FinallyTerminates)
+                {
+                    int nextBrkJmp = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                    if (ctx.FinallyStack.Count > 0 && ctx.FinallyStack.Peek().EnclosingLoopDepth == ctx.LoopStack.Count)
+                    {
+                        ctx.FinallyStack.Peek().BreakJumps.Add(nextBrkJmp);
+                    }
+                    else
+                    {
+                        ctx.LoopStack.Peek().BreakJumps.Add(nextBrkJmp);
+                    }
+                }
+            }
+
+            // 4. Continue-exit finally stub (only if a continue crossed this finally).
+            if (finallyFrame.ContinueJumps.Count > 0)
+            {
+                uint contFinallyIp = (uint)module.Instructions.Count - codeOffset;
+                for (int i = 0; i < finallyFrame.ContinueJumps.Count; i++)
+                {
+                    PatchJump(module.Instructions, finallyFrame.ContinueJumps[i], contFinallyIp);
+                }
+                EmitBlock(tryStmt.FinallyBody, ctx);
+                if (!tryStmt.FinallyTerminates)
+                {
+                    int nextContJmp = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                    if (ctx.FinallyStack.Count > 0 && ctx.FinallyStack.Peek().EnclosingLoopDepth == ctx.LoopStack.Count)
+                    {
+                        ctx.FinallyStack.Peek().ContinueJumps.Add(nextContJmp);
+                    }
+                    else
+                    {
+                        ctx.LoopStack.Peek().ContinueJumps.Add(nextContJmp);
+                    }
+                }
+            }
+
+            // 5. Normal-exit finally stub (only if try or a catch can complete normally).
+            if (jmpTryDone >= 0 || catchNormalEndJumps.Count > 0)
+            {
+                uint normalFinallyIp = (uint)module.Instructions.Count - codeOffset;
+                if (jmpTryDone >= 0)
+                {
+                    PatchJump(module.Instructions, jmpTryDone, normalFinallyIp);
+                }
+                for (int i = 0; i < catchNormalEndJumps.Count; i++)
+                {
+                    PatchJump(module.Instructions, catchNormalEndJumps[i], normalFinallyIp);
+                }
+                EmitBlock(tryStmt.FinallyBody, ctx);
+            }
+        }
+
+        private static void EmitIf(ResolvedIfStmt ifStmt, EmitContext ctx)
+        {
+            RegisterAllocator alloc = ctx.Alloc;
+            ErabModule module = ctx.Module;
+            uint codeOffset = ctx.CodeOffset;
+
             int condSaved = alloc.CurrentTempTop;
             ushort condReg = EmitExprToReg(ifStmt.Condition, alloc, module, codeOffset);
             int jmpFalseIdx = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, condReg, module);
             alloc.ReleaseTo(condSaved);
 
-            EmitBlock(ifStmt.ThenBody, alloc, module, codeOffset, loopStack);
+            EmitBlock(ifStmt.ThenBody, ctx);
 
             bool hasElse = ifStmt.ElseBody != null && ifStmt.ElseBody.Count > 0;
             if (hasElse)
@@ -692,7 +1175,7 @@ namespace Era.M1.Compiler.Codegen
                 }
 
                 PatchJump(module.Instructions, jmpFalseIdx, (uint)module.Instructions.Count - codeOffset);
-                EmitBlock(ifStmt.ElseBody, alloc, module, codeOffset, loopStack);
+                EmitBlock(ifStmt.ElseBody, ctx);
 
                 if (jmpEndIdx >= 0)
                 {
@@ -705,16 +1188,15 @@ namespace Era.M1.Compiler.Codegen
             }
         }
 
-        private static void EmitLoop(
-            ResolvedLoopStmt loopStmt,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset,
-            Stack<LoopTargets> loopStack)
+        private static void EmitLoop(ResolvedLoopStmt loopStmt, EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
+            ErabModule module = ctx.Module;
+            uint codeOffset = ctx.CodeOffset;
+
             if (loopStmt.Init != null)
             {
-                EmitStatement(loopStmt.Init, alloc, module, codeOffset, loopStack);
+                EmitStatement(loopStmt.Init, ctx);
             }
 
             uint condLocalIp = (uint)module.Instructions.Count - codeOffset;
@@ -724,9 +1206,9 @@ namespace Era.M1.Compiler.Codegen
             alloc.ReleaseTo(condSaved);
 
             var targets = new LoopTargets();
-            loopStack.Push(targets);
-            EmitBlock(loopStmt.Body, alloc, module, codeOffset, loopStack);
-            loopStack.Pop();
+            ctx.LoopStack.Push(targets);
+            EmitBlock(loopStmt.Body, ctx);
+            ctx.LoopStack.Pop();
 
             uint continueLocalIp = (uint)module.Instructions.Count - codeOffset;
             for (int i = 0; i < targets.ContinueJumps.Count; i++)
@@ -736,7 +1218,7 @@ namespace Era.M1.Compiler.Codegen
 
             if (loopStmt.Update != null)
             {
-                EmitStatement(loopStmt.Update, alloc, module, codeOffset, loopStack);
+                EmitStatement(loopStmt.Update, ctx);
             }
 
             int jmpBackIdx = EmitJumpPlaceholder(Opcode.JMP, 0, module);
@@ -752,6 +1234,10 @@ namespace Era.M1.Compiler.Codegen
 
         private static ushort EmitExprToReg(ResolvedExpr expr, RegisterAllocator alloc, ErabModule module, uint codeOffset)
         {
+            if (expr is ResolvedRetagExpr)
+            {
+                return EmitExprToReg(((ResolvedRetagExpr)expr).Operand, alloc, module, codeOffset);
+            }
             if (expr is ResolvedVarExpr)
             {
                 var varExpr = (ResolvedVarExpr)expr;
@@ -778,7 +1264,7 @@ namespace Era.M1.Compiler.Codegen
             }
             ushort dblReg = alloc.AllocateTemp();
             ConvKind conv;
-            if (expr.Type == EraType.Int32) conv = ConvKind.I2D;
+            if (expr.Type.IsInt32Backed) conv = ConvKind.I2D;
             else if (expr.Type == EraType.Int64) conv = ConvKind.L2D;
             else conv = ConvKind.F2D;
             module.Instructions.Add(new Instruction(Opcode.CONV, (byte)conv, dblReg, srcReg, 0));
@@ -794,6 +1280,30 @@ namespace Era.M1.Compiler.Codegen
 
         private static void EmitExprInto(ResolvedExpr expr, ushort destReg, RegisterAllocator alloc, ErabModule module, uint codeOffset)
         {
+            if (expr is ResolvedByteExpr)
+            {
+                EmitLoadInt32(destReg, (int)((ResolvedByteExpr)expr).Value, module);
+                return;
+            }
+
+            if (expr is ResolvedShortExpr)
+            {
+                EmitLoadInt32(destReg, (int)((ResolvedShortExpr)expr).Value, module);
+                return;
+            }
+
+            if (expr is ResolvedCharExpr)
+            {
+                EmitLoadInt32(destReg, (int)((ResolvedCharExpr)expr).Value & 0xFFFF, module);
+                return;
+            }
+
+            if (expr is ResolvedRetagExpr)
+            {
+                EmitExprInto(((ResolvedRetagExpr)expr).Operand, destReg, alloc, module, codeOffset);
+                return;
+            }
+
             if (expr is ResolvedInt32Expr)
             {
                 EmitLoadInt32(destReg, ((ResolvedInt32Expr)expr).Value, module);
@@ -878,6 +1388,12 @@ namespace Era.M1.Compiler.Codegen
                 var nl = (ResolvedNewListExpr)expr;
                 byte elemKind = (byte)MapValueKind(nl.Type.ElementType);
                 module.Instructions.Add(new Instruction(Opcode.NEWLIST, elemKind, destReg, 0, 0));
+                return;
+            }
+
+            if (expr is ResolvedListLiteralExpr)
+            {
+                EmitListLiteral((ResolvedListLiteralExpr)expr, destReg, alloc, module, codeOffset);
                 return;
             }
 
@@ -1021,6 +1537,9 @@ namespace Era.M1.Compiler.Codegen
                     {
                         switch (unExpr.Type.Kind)
                         {
+                            case EraTypeKind.Byte:
+                            case EraTypeKind.Short:
+                            case EraTypeKind.Char:
                             case EraTypeKind.Int32: op = Opcode.NEGI; break;
                             case EraTypeKind.Int64: op = Opcode.NEGL; break;
                             case EraTypeKind.Float32: op = Opcode.NEGF; break;
@@ -1317,7 +1836,10 @@ namespace Era.M1.Compiler.Codegen
         private static Opcode MapBinaryOpcode(BinaryOp op, EraType operandType, SourceSpan span)
         {
             EraTypeKind kind = operandType != null ? operandType.Kind : EraTypeKind.Double;
-            if (kind == EraTypeKind.Int32)
+            if (kind == EraTypeKind.Int32 ||
+                kind == EraTypeKind.Byte ||
+                kind == EraTypeKind.Short ||
+                kind == EraTypeKind.Char)
             {
                 switch (op)
                 {
@@ -1550,6 +2072,37 @@ namespace Era.M1.Compiler.Codegen
             alloc.ReleaseTo(savedTop);
         }
 
+        private static void EmitListLiteral(
+            ResolvedListLiteralExpr ll,
+            ushort destReg,
+            RegisterAllocator alloc,
+            ErabModule module,
+            uint codeOffset)
+        {
+            byte elemKind = (byte)MapValueKind(ll.ElementType);
+            if (ll.Elements.Count == 0)
+            {
+                module.Instructions.Add(new Instruction(Opcode.NEWLIST, elemKind, destReg, 0, 0));
+                return;
+            }
+
+            int savedTop = alloc.CurrentTempTop;
+            ushort listReg = alloc.AllocateTemp();
+            module.Instructions.Add(new Instruction(Opcode.NEWLIST, elemKind, listReg, 0, 0));
+            for (int i = 0; i < ll.Elements.Count; i++)
+            {
+                int elemSaved = alloc.CurrentTempTop;
+                ushort itemReg = EmitExprToReg(ll.Elements[i], alloc, module, codeOffset);
+                module.Instructions.Add(new Instruction(Opcode.LISTADD, elemKind, listReg, itemReg, 0));
+                alloc.ReleaseTo(elemSaved);
+            }
+            if (destReg != listReg)
+            {
+                module.Instructions.Add(new Instruction(Opcode.MOVE, destReg, listReg));
+            }
+            alloc.ReleaseTo(savedTop);
+        }
+
         private static void EmitListSet(ResolvedListSetExpr listSet, RegisterAllocator alloc, ErabModule module, uint codeOffset)
         {
             int savedTop = alloc.CurrentTempTop;
@@ -1581,6 +2134,9 @@ namespace Era.M1.Compiler.Codegen
             if (type == null) return ReturnKind.Void;
             switch (type.Kind)
             {
+                case EraTypeKind.Byte:
+                case EraTypeKind.Short:
+                case EraTypeKind.Char:
                 case EraTypeKind.Int32: return ReturnKind.Int32;
                 case EraTypeKind.Int64: return ReturnKind.Int64;
                 case EraTypeKind.Float32: return ReturnKind.Float32;
@@ -1602,6 +2158,9 @@ namespace Era.M1.Compiler.Codegen
             if (type == null) return ErabValueKind.Void;
             switch (type.Kind)
             {
+                case EraTypeKind.Byte:
+                case EraTypeKind.Short:
+                case EraTypeKind.Char:
                 case EraTypeKind.Int32: return ErabValueKind.Int32;
                 case EraTypeKind.Int64: return ErabValueKind.Int64;
                 case EraTypeKind.Float32: return ErabValueKind.Float32;

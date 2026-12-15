@@ -280,10 +280,10 @@ namespace Era.M1.Tests
         [Test]
         public void Validator_CfgAdversarialRejections()
         {
-            // 1. Version 1.4 rejected vs 1.0/1.1/1.2/1.3 accepted
+            // 1. Version 1.6 rejected vs 1.0..1.5 accepted
             ErabModule badVer = new ErabModule();
             badVer.MajorVersion = 1;
-            badVer.MinorVersion = 4;
+            badVer.MinorVersion = 6;
             uint fnSym = badVer.InternSymbol("f");
             badVer.Functions.Add(new FunctionEntry(fnSym, 0, ReturnKind.Void, 0, 0, 1));
             badVer.Instructions.Add(new Instruction(Opcode.RET));

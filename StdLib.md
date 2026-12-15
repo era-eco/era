@@ -1,0 +1,190 @@
+# ERA Standard Library & Ecosystem Blueprint (`StdLib.md`)
+
+> **Status:** Planning Blueprint for ERA v0.4+ (Target: Public Beta Jan 1, 2027)  
+> **Decision Record:** [docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md)  
+> **Source Inventory:** [LIBARIES_PLANNED.md](LIBARIES_PLANNED.md) (read-only reference catalog of Java JDK modules, Python standard library, and Python AI/Data/ML libraries)  
+> **Rule of Separation:** This document clearly separates **Implemented Baseline (`preview-0.2` / `.erab v1.4`)** from **Planned Core `stdlib/` Waves and Modular Spaces**.
+
+---
+
+## 1. Vision & Design Principles
+
+ERA gives beginners and production engineers one cohesive, readable ecosystem—keeping the **core toolchain (`erac`, `era`, `stdlib/`, `era.base`) 100% pure ERA and lightweight**, while offloading heavy numerical, tabular, visualization, ML, DL, LLM/RAG, vision, audio, graph, geo, Bayesian, RL, and MLOps workloads into on-demand **Modular Spaces** (`era load <name> to Space`) with zero Python installation required for end users.
+
+1. **Readable ERA Idioms Everywhere:**
+   - **Lowercase primitives** (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`, `void`) and **capitalized non-primitives** (`String`, `Number`, `BigInt`, `BigDecimal`, `Error`, `Exception`, `SpaceError`, `List`, `Set`, `Map`, `Optional`, `Stream`, `NDArray`, `DataFrame`, etc.).
+   - Natural English-style signatures (`List of T`, `using ... and ...`, `returns ...`, `throws ...`, `try / catch / finally`), while staying compatible with parentheses and `<T>` generic calls.
+   - Explicit typed errors from `stdlib/errors/errors.era` (`InvalidArgumentError`, `ArithmeticError`, `IndexOutOfBoundsError`, `StateError`, `ParseError`, `IOError`, `NotFoundError`, `SpaceError`) instead of silent sentinel failures.
+2. **Core `stdlib/` vs. Modular Spaces (`era load <name> to Space`):**
+   - **Core `stdlib/` & `era.base`:** Small, pure-ERA modules auto-discovered via `use <Module>`.
+   - **Spaces (`%LOCALAPPDATA%\Era\spaces\` / `~/.era/spaces/`):** Versioned capability packs containing thin typed ERA facades (`facades/*.era`) backed by self-contained **`native_ffi`**, isolated **`local_runtime`** workers, or explicit **`service`** bridges over 6 generic `.erab v1.5` Space syscalls (`79..84`). Temporary local-worker bridges are restricted to explicitly flagged prototyping mode (`--experimental`) and rejected in production mode (`--no-experimental --frozen`).
+3. **Distribution & Production Reliability:**
+   - Install from local/offline directories or GitHub Releases in Space Phase 1, then connect the hosted catalog at `era.aisdop.tech/spaces/catalog.json`.
+   - Pin exact versions and SHA-256 digests in `era.space.json` + `era.space.lock` for deterministic `era space sync --frozen` builds.
+
+---
+
+## 2. Current Baseline (Implemented Today on `preview-0.2`)
+
+### 2.1 Existing `stdlib/` Modules (8 files, 36 `type` declarations)
+
+| Module File | `use` Import | Declared `type`s | Status |
+|---|---|---|---|
+| `stdlib/collections/collections.era` | `Collections` | `Optional<T>`, `Stack<T>`, `Queue<T>`, `Deque<T>`, `StringMapNode<V>`, `StringMap<V>`, `StringSet`, `Map<K, V>`, `Set<T>`, `Random`, `Collections` | Implemented |
+| `stdlib/errors/errors.era` | `Errors` (auto-loaded) | `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError` | Implemented |
+| `stdlib/io/io.era` | `Io` | `StringBuilder`, `Io`, `Scanner`, `File` | Implemented (includes `appendChar`, `printChar`) |
+| `stdlib/math/math.era` | `Math` | `Math` | Implemented |
+| `stdlib/stream/stream.era` | `Stream` (auto-loaded) | `Stream<T>` | Implemented |
+| `stdlib/system/system.era` | `System` | `System`, `Convert` | Implemented |
+| `stdlib/time/time.era` | `Time` | `Time`, `DateTime` | Implemented |
+| `stdlib/types/types.era` | `Types` (auto-loaded) | `Number`, `BigInt`, `BigDecimal` | Implemented |
+
+### 2.2 Existing `edk/modules/` Packages (5 modules, `edk/edk-release.json`)
+
+| EDK Package | Files | Declared `type`s |
+|---|---|---|
+| `era.base` | `collections.era`, `io.era`, `math.era`, `regex.era`, `stream.era`, `system.era`, `time.era` | Same as above (except `errors`/`types`), plus `Regex` (`regex.era`) |
+| `era.compiler` | `compiler.era` | `EraFileKind`, `SimpleEraFileObject`, `EraCompilerTool` |
+| `era.data` | `csv.era`, `json.era` | `Csv`, `JsonValue`, `JsonCursor`, `Json` |
+| `era.logging` | `logging.era` | `LogLevel`, `Logger` |
+| `era.security` | `security.era` | `Hash`, `Base64`, `Uuid`, `SecureRandom` |
+
+### 2.3 Compiler Built-in Wrapper & Value Helpers
+Implemented directly in `compiler/m1/sema/SemanticAnalyzer.Builtins.cs`:
+- Static constants & utility methods on **`Byte`**, **`Short`**, **`Integer`**, **`Long`**, **`Float`**, **`Double`**, **`Character`**, **`Boolean`**, and **`String`** (`MIN_VALUE`, `MAX_VALUE`, `SIZE`, `parse`/`parseInt`/etc., `toHexString`, `compare`, `isNaN`, `Character.isDigit`/`isLetter`/`isWhitespace`/`toUpperCase`, `String.fromChar`/`join`/`isNullOrEmpty`, etc.).
+
+### 2.4 Observed Gaps & Codebase Constraints to Respect
+1. **EDK `era.base` Drift:** `edk/modules/era.base/` does **not** yet contain `errors.era` or `types.era`, and `edk/modules/era.base/io.era` (11,900 bytes) lags behind `stdlib/io/io.era` (12,202 bytes). Wave 1 must sync `era.base` and update `edk/edk-release.json`.
+2. **`ModuleLoader.MapShortEdkAlias` `"random"` Alias:** `compiler/m1/sema/ModuleLoader.cs` currently maps short name `"random"` to `era.base/collections.era` (`type Random` already lives in `stdlib/collections/collections.era`). Therefore, enhanced PRNG/distributions must either extend `Random` inside `collections.era` or use non-colliding names such as `Rng` / `Distributions` / `Stats` in `stdlib/stats/stats.era`.
+3. **Reserved Future Keywords (23 active blockers):** `extends`, `interface`, `abstract`, `override`, `implements`, `enum`, `match`, `with`, `this`, `borrow`, `own`, `move`, `final`, `class`, `Class`, `public`, `private`, `protected`, `super`, `async`, `await`, `package`, `import` are currently **rejected by the lexer/parser**.
+   - **Rule for Waves 1–3:** Do **not** use any of those 23 words as type names, method names, parameter names, or local variables in `.era` files. Model contracts via concrete generic `type`s and composition until Wave 4 unreserves `extends` & `interface`.
+
+---
+
+## 3. Coverage Tiers for `LIBARIES_PLANNED.md`
+
+To build high-value libraries without drowning the runtime in obsolete APIs, `LIBARIES_PLANNED.md` is triaged into three tiers:
+
+- **Tier A — Core Standard Library (`stdlib/` + `era.base` — Pure ERA, Zero Bloat)**:
+  Lightweight language essentials (`java.lang` / `java.util` / `java.math` / `java.text` / `java.time` / `java.io` / Python `builtins` / `collections` / `itertools` / `functools` / `math` / `statistics` / `decimal` / `fractions` / `graphlib` / `heapq` / `bisect` / `re` / `pathlib` / `unittest` / `argparse` equivalents + `json`/`csv`/`toml`/`ini`/`xml` + `SpaceError`), written 100% in pure ERA.
+- **Tier B — On-Demand Modular Spaces (`era load <name> to Space`)**:
+  Heavy domain stacks packaged outside the core binary via thin typed ERA facades + self-contained `native_ffi` / `local_runtime` / `service` adapters: Numerical (`num.numpy`, `num.scipy`, `num.statsmodels`), Tabular/Lakehouse (`data.pandas`, `data.polars`, `data.duckdb`, `data.arrow`, `data.sql`, `data.http`, `data.scrape`, `data.validate`, `data.distributed`, `data.lakehouse`), Visualization (`viz.matplotlib`, `viz.seaborn`, `viz.plotly`, `viz.altair`, `viz.bokeh`, `viz.apps`), Classical ML (`ml.sklearn`, `ml.xgboost`, `ml.lightgbm`, `ml.catboost`, `ml.optuna`, `ml.explain`), Deep Learning (`dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.lightning`, `dl.onnx`), LLM/RAG (`llm.transformers`, `llm.tokenizers`, `llm.datasets`, `llm.peft`, `llm.nlp`, `llm.vector`, `llm.agents`, `llm.serving`, `llm.eval`), Vision (`vision.opencv`, `vision.pillow`, `vision.skimage`), Audio (`audio.librosa`, `audio.torchaudio`), Graph/Geo (`graph.networkx`, `geo.shapely`, `geo.geopandas`), Bayesian (`bayes.pymc`, `bayes.arviz`), RL (`rl.gymnasium`, `rl.sb3`), MLOps (`mlops.tracking`, `mlops.workflows`), Web/Test (`web.fastapi`, `test.pytest`), plus curated beginner bundles (`DataScience`, `DeepLearning`, `GenAI`).
+- **Tier C — Intentionally Excluded Legacy / Out-of-Scope Baggage**:
+  JDK desktop/legacy modules (`java.desktop` Swing/AWT, `java.rmi`, `java.smartcardio`, `java.management.rmi`, `java.scripting`/Nashorn, `java.xml.crypto`, `Pack200`, `CORBA`/`orb`, `jdk.editpad`) and Python runtime-specific internals (`pickle`, `marshal`, `tkinter`, `wsgiref`, `xmlrpc`, `ctypes`, `pdb`, `venv`, `ensurepip`).
+
+---
+
+## 4. Rollout Roadmap (`Space Phase 1 -> Wave 1 Core Stdlib -> Heavy Spaces & Systems`)
+
+Per [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md), implementation follows a clean foundation-first sequence:
+
+### Phase S1 — Space Subsystem Core *(Build FIRST — Next Swarm Target)*
+Minimal C# 5 toolchain foundation keeping `erac.exe`/`era.exe` lightweight:
+- **CLI & Manifest Engine (`vm/EraMain.cs`, `vm/SpaceCli.cs`, `vm/SpaceManager.cs`):** `era load <name>[@ver] to Space`, `era unload <name> from Space`, `era space list|search|info|update|sync|doctor|clean|init`; `era.space.json`, `era.space.lock`, `.era/space/index.json`, shared global cache (`%LOCALAPPDATA%\Era\spaces\` / `~/.era/spaces/`), SHA-256 verification, offline/local-folder + GitHub Releases installs.
+- **Compiler Module Loader Hook (`compiler/m1/sema/ModuleLoader.cs`):** `ProbeSpaceModules(...)` + missing-Space compile hint (`Load it first with: era load ... to Space`).
+- **6 Generic Space Syscalls (`bytecode/`, `loader/`, `vm/`, `gc/`):** `.erab v1.5` syscalls `79..84` (`SpaceOpen`, `SpaceCall`, `SpaceCallBin`, `SpaceClose`, `SpaceInfo`, `SpaceAvailable`), `vm/SpaceBridge.cs` (`LocalRuntimeAdapter`, `ServiceAdapter`, `NativeFfiAdapter` skeleton), `GcHeap` external handle finalization, and `SpaceError` in `stdlib/errors/errors.era`.
+- **Self-Test Verification:** Reference Space + M1 end-to-end tests (`era load ... to Space`, `era space sync --frozen`, `era space doctor --json`, error handling via `catch SpaceError`).
+
+### Wave 1 — Pure ERA Core Standard Library & Formats *(Build SECOND — Right After Space Phase 1)*
+Zero core binary bloat; pure `.era` libraries with full `throws`/`Error` integration and M1 tests:
+
+| Area | Files (`use` Name) | Planned Types & Key Capabilities | Maps From (`LIBARIES_PLANNED.md`) |
+|---|---|---|---|
+| **Collections & Priority Structures** | `stdlib/collections/collections.era` (`Collections`) | Add `PriorityQueue<T>` (min/max binary heap), `OrderedMap<K, V>`, `Counter<T>`, `DefaultMap<K, V>`, `Collections.binarySearch` / `sortDesc` / `reverse` / `shuffle` / `chunk` / `zip` / `flatten`, `Random` seeded helpers (`nextGaussian`, `choice`, `sample`) | `java.util`, `collections`, `heapq`, `bisect`, `random` |
+| **Graphs & DAGs** | `stdlib/graph/graph.era` (`Graph`) | `Graph<T>`, `DiGraph<T>`, `WeightedEdge<T>`, BFS, DFS, shortest path (Dijkstra / Bellman-Ford), topological sort (`TopologicalSorter`), cycle detection (`CycleError` / `StateError`), connected components, MST | `graphlib`, `networkx`, `scipy.sparse.csgraph` |
+| **Iterators & Functional Helpers** | `stdlib/itertools/itertools.era` (`IterTools`) | `IterTools`: `rangeStep`, `enumerate`, `zipLists`, `chain`, `chunked`, `windowed`, `pairwise`, `takeWhile`, `dropWhile`, `combinations`, `permutations`, `product`, `accumulate`, `groupByKey`, `frequencies` | `itertools`, `functools`, `operator` |
+| **Math, Rational, Complex & Big Numbers** | `stdlib/math/math.era` (`Math`), `stdlib/types/types.era` (`Types`) | `Math`: `gcd`, `lcm`, `comb`, `perm`, `factorial`, `isqrt`, `isPrime`, `hypot`, `expm1`, `log1p`, `erf`, `gamma`, `atan2`, `sinh`, `cosh`, `tanh`, `lerp`, `clampInt`/`clampDouble`. `Types`: `Fraction` (`numerator`, `denominator`, exact `+ - * /`, `reduce`), `Complex` (`real`, `imag`, polar, `+ - * /`, `abs`, `pow`), `BigInt.sqrt` & `BigDecimal.sqrt` | `java.math`, `math`, `cmath`, `fractions`, `numbers` |
+| **Statistics & Distributions** | `stdlib/stats/stats.era` (`Stats`) | `Stats`: `mean`, `median`, `mode`, `variance`, `stdev`, `pvariance`, `pstdev`, `quantiles`, `percentile`, `iqr`, `covariance`, `correlation`, `linearRegression`, `zScores`, `minMaxScale`; `NormalDist` (`pdf`, `cdf`, `zScore`); `Rng` (seeded Xorshift/LCG utilities) | `statistics`, `scipy.stats` (core) |
+| **Text, Formatting & String Utils** | `stdlib/text/text.era` (`Text`) | `Text`: `format` (`{}` positional templates), `padLeft`, `padRight`, `center`, `titleCase`, `capitalize`, `wrap`, `dedent`, `indent`, `truncate`, `levenshtein`, `similarity`, `startsWithAny`, `countOccurrences`, `isBlank`, `lines`, `words` | `java.text`, `textwrap`, `difflib`, Python `str` & `string` helpers |
+| **Paths, Temp & Tree Ops** | `stdlib/path/path.era` (`Paths`) | `PathInfo`: `join`, `normalize`, `basename`, `dirname`, `stem`, `extension`, `withExtension`, `isAbsolute`, `parts`, `asPosix`; `Paths`: glob pattern match (`fnmatch`), safe path join, temp file naming helpers | `java.nio.file.Path`, `pathlib`, `fnmatch`, `os.path` |
+| **Time Extensions (`Duration`, `Stopwatch`, `LocalDate`, `LocalTime`)** | `stdlib/time/time.era` (`Time`) | Extend `Time` / add `Duration` (`ofMillis`/`ofSeconds`/`ofMinutes`/`ofHours`/`totalSeconds`/`add`/`compareTo`), `Stopwatch` (`start`/`stop`/`elapsedMs`/`reset`), `LocalDate` (`isLeapYear`, `daysInMonth`, `dayOfWeek`, `plusDays`, `toIso`), `LocalTime` (`toIso`, `plusSeconds`) | `java.time` (`Duration`, `LocalDate`, `LocalTime`), `datetime`, `calendar` |
+| **Config & Structured Data** | `edk/modules/era.data/toml.era` (`era.data.toml`), `ini.era` (`era.data.ini`), `xml.era` (`era.data.xml`) | Pure-ERA parsers/serializers: `Toml.parse`/`stringify`, `Ini.parse`/`stringify`, `XmlNode` + `Xml.parse`/`stringify` (throwing `ParseError` on malformed input) | `tomllib`, `configparser`, `xml.etree.ElementTree`, `java.util.Properties` |
+| **Native Unit Testing** | `stdlib/test/test.era` (`Test`) | `TestSuite`, `Assertions` (`assertEqual`, `assertNotEqual`, `assertTrue`, `assertFalse`, `assertApprox`, `assertContains`, `assertThrowsMessage`, `failTest`), `TestReport` summary printer | `unittest`, `pytest` (core) |
+| **CLI Arg Parser & Validation** | `stdlib/cli/cli.era` (`Cli`), `stdlib/validate/validate.era` (`Validate`) | `CliParser` (`addFlag`, `addOption`, `addPositional`, `parse`, `helpText`), `CliArgs`; `Validator` (`requireNotBlank`, `requireRange`, `requireMinLength`, `isEmail`, `isUrl`, `isNumeric`, returning structured error list or throwing `InvalidArgumentError`) | `argparse`, `pydantic` (core field validation) |
+
+---
+
+### Wave 2 / Space Phase 2 — Flagship Data, Numerical & Visualization Spaces (`era load ... to Space`)
+Delivered as Spaces (thin ERA facades + self-contained `native_ffi` / `local_runtime` adapters, **not** bundled into core `era.exe`), plus optional pure-ERA lightweight matrix/table helpers if desired:
+- `num.numpy`, `num.scipy`, `num.statsmodels` (`NDArray`, `LinAlg`, `Fft`, `Optimize`, `Signal`, `OLS`/`ARIMA`).
+- `data.pandas`, `data.polars`, `data.duckdb`, `data.arrow` (`Series`, `DataFrame`, `LazyFrame`, SQL analytics, Parquet/IPC).
+- `viz.matplotlib`, `viz.seaborn`, `viz.plotly`, `viz.altair` (SVG/PNG/HTML figure & interactive chart generation).
+
+---
+
+### Wave 3 / Space Phase 3 — Classical ML & Inference Spaces
+Thin ERA facades backed by self-contained native engines (`native_ffi` / `local_runtime` + zero-copy `SpaceCallBin`):
+- `ml.sklearn` (`StandardScaler`, `MinMaxScaler`, `OneHotEncoder`, linear/tree/forest/clustering/PCA/metrics, `Pipeline`).
+- `ml.lightgbm`, `ml.xgboost`, `ml.catboost`, `ml.optuna`, `ml.explain` (`SHAP`/`LIME`), and `dl.onnx` (ONNX Runtime inference).
+
+---
+
+### Wave 4 — Language Polymorphism, OS Systems & Hosted Space Catalog
+Requires **compiler & VM upgrades** (separate Architecture Proposal required per `AGENTS.md`):
+1. **Language Upgrades:** Unreserve `interface`, `extends`, `abstract`, `override`, `enum`, `async`, `await` -> enables polymorphic `Comparable`, `Iterable`, `AutoCloseable`, `Stream` / `Channel` / `Estimator` interfaces across `stdlib/` and Space facades.
+2. **Core Networking / Concurrency / Compression / Crypto:** Fixed `ByteBuffer` + OS syscalls for `era.net` (`HttpClient`, `HttpServer`, `WebSocket`, TLS), `era.compress` (`gzip`/`zip`), `era.sql` (`Connection`/`PreparedStatement`/`ResultSet`), `era.concurrent` (`Future<T>`, pools, locks), and `era.crypto`.
+3. **Hosted Catalog:** Connect `era load <name> to Space` to `era.aisdop.tech/spaces/catalog.json` alongside GitHub Releases & offline mirrors.
+
+---
+
+### Wave 5 / Space Phase 4–5 — Deep Learning, Vision, Audio, Geo, GenAI/LLM, Bayesian, RL & MLOps Spaces
+- **Deep Learning & Multimodal Spaces:** `dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.lightning`, `vision.opencv`, `vision.pillow`, `vision.skimage`, `audio.librosa`, `audio.torchaudio`, `geo.shapely`, `geo.geopandas`, `graph.networkx`.
+- **LLM/RAG, Bayesian, RL & MLOps Spaces:** `llm.transformers`, `llm.tokenizers`, `llm.datasets`, `llm.peft`, `llm.nlp`, `llm.vector` (FAISS/Qdrant/Chroma), `llm.agents`, `llm.serving` (vLLM/Ollama HTTP), `llm.eval`, `bayes.pymc`, `bayes.arviz`, `rl.gymnasium`, `rl.sb3`, `mlops.tracking` (`mlflow`/`wandb`), `mlops.workflows`.
+
+---
+
+### Wave 6 — Optional Native Acceleration & `EraBackendFramework`
+- **Unified Native/GPU Acceleration** across Spaces (while core `erac`/`era` always preserve the independent toolchain).
+- **`EraBackendFramework`** (Spring Boot / FastAPI equivalent for ERA): DI container, declarative HTTP routing (`web.fastapi`-style ergonomics), middleware, config binding, ORM/SQL repositories, JWT security, OpenAPI spec generation, and test client built cleanly on core `stdlib/` + Wave 4 systems + Spaces.
+
+---
+
+## 5. Execution Blueprints (`Phase S1 First -> Wave 1 Second`)
+
+### 5.1 Step A — Space Phase 1 Swarm Scope *(Build First)*
+Implement the core Space subsystem in one disjoint `/swarm` (before Wave 1 `stdlib/`):
+1. **`@space-abi-loader`** (`bytecode/`, `loader/`, `compiler/m1/sema/ModuleLoader.cs`): Add `.erab v1.5` 6 generic Space syscalls (`79..84`), `ErabValidator` checks (preserving `v1.0`–`v1.4` unchanged), and `ModuleLoader.ProbeSpaceModules(...)` + missing-Space diagnostics.
+2. **`@space-vm-runtime`** (`vm/SpaceBridge.cs`, `vm/VirtualMachine.cs`, `gc/GcHeap.cs`, `stdlib/errors/errors.era`, `edk/modules/era.base/errors.era`): Implement `ISpaceAdapter` (`LocalRuntimeAdapter`, `ServiceAdapter`, `NativeFfiAdapter` skeleton), timeouts, `SpaceError`, and `GcHeap` external handle finalization.
+3. **`@space-cli-manager`** (`vm/EraMain.cs`, `vm/SpaceCli.cs`, `vm/SpaceManager.cs`): Implement `era load <name> to Space`, `era unload <name> from Space`, `era space list|search|info|update|sync|doctor|clean|init`, alias normalization, SHA-256 verification, atomic staging, `era.space.json` / `era.space.lock` / `.era/space/index.json`, and local + GitHub Release archive resolution.
+4. **`@space-tests-demo`** (`tests/m1/`, `examples/`): Add a self-contained reference test Space, M1 unit/E2E tests (`SpaceTests.cs`, `--frozen`, `--no-experimental`, `doctor --json`, `catch SpaceError`), and run the 4 sequential verification gates (`build.ps1`, `run_tests.ps1`, `run_ude_tests.ps1`, `dotnet build Era.sln --configuration Release -m:1 --disable-build-servers`).
+
+---
+
+### 5.2 Step B — Wave 1 Core `stdlib/` Swarm Blueprint *(Build Second)*
+
+Once Space Phase 1 is verified green, run this `/swarm` configuration to implement **all of Wave 1 pure-ERA core `stdlib/`** in parallel with zero merge conflicts.
+
+#### Pre-Flight Model & Quota Check
+- Requested models: **`Claude Opus 5.5 (High)`** (`claude-opus-5-5-high`) + **`Gemini 4 Neon (High)`** (`gemini-4-neon-high`).
+- *Note:* If `claude-opus-5-5-high` reports third-party `RESOURCE_EXHAUSTED (429)` at launch time, wait for the 5-hour quota reset before running, or fall back to `gemini-4-neon-xhigh`.
+
+#### Disjoint Worker Ownership & Model Assignment
+
+| Worker Name (`<= 24 chars`) | Model | Strictly Owned Paths (No Overlaps) | Scope |
+|---|---|---|---|
+| `lib-collections-graph` | `claude-opus-5-5-high` | `stdlib/collections/`, `stdlib/graph/`, `stdlib/itertools/` | `PriorityQueue<T>`, `OrderedMap<K,V>`, `Counter<T>`, `DefaultMap<K,V>`, `Collections` sort/search/chunk/zip helpers, `Random` extras; new `Graph`/`DiGraph` + Dijkstra/toposort/cycles; new `IterTools` |
+| `lib-math-stats` | `claude-opus-5-5-high` | `stdlib/math/`, `stdlib/types/`, `stdlib/stats/` | Extended `Math` (`gcd`, `lcm`, `comb`, `perm`, `factorial`, `isqrt`, `isPrime`, `hypot`, `erf`, `gamma`, hyperbolic trig, `lerp`); `Fraction` & `Complex` + `BigInt.sqrt`/`BigDecimal.sqrt` in `types.era`; new `stdlib/stats/stats.era` (`Stats`, `NormalDist`, `Rng`) |
+| `lib-text-data-tools` | `gemini-4-neon-high` | `stdlib/text/`, `stdlib/path/`, `stdlib/time/`, `stdlib/test/`, `stdlib/cli/`, `stdlib/validate/`, `edk/modules/era.data/toml.era`, `edk/modules/era.data/ini.era`, `edk/modules/era.data/xml.era` | New `Text`, `Paths`/`PathInfo`, extended `Time`/`Duration`/`Stopwatch`/`LocalDate`/`LocalTime`, new `Test` assertions/suite, new `Cli`/`CliParser`, new `Validate`/`Validator`, plus `Toml`, `Ini`, `Xml` (`era.data.*` — leave `json.era` and `csv.era` untouched) |
+| `lib-edk-tests` | `gemini-4-neon-high` | `edk/modules/era.base/`, `edk/edk-release.json`, `tests/m1/`, `examples/` | Sync `edk/modules/era.base/` (copy `errors.era`, `types.era`, updated `io.era`, `collections.era`, `math.era`, `time.era`), update `edk/edk-release.json` for new Wave 1 modules, write `tests/m1/Wave1StdlibTests.cs` + `examples/wave1_showcase.era`, and run **all 4 sequential verification gates** after peers post ready |
+| `monitor-7` | default | Read-only board monitor | Stall monitor (`swarm_monitor` skill) |
+
+#### Mandatory Wave 1 Coding Guardrails
+1. **No Reserved Keywords:** Never use any of the 23 reserved keywords (`borrow`, `match`, `with`, `this`, `final`, `own`, `move`, `extends`, `implements`, `interface`, `abstract`, `override`, `enum`, `class`, `Class`, `public`, `private`, `protected`, `super`, `async`, `await`, `package`, `import`) as variable, field, param, or method names in `.era` files.
+2. **`ModuleLoader` Alias Safety:** Do **not** add `stdlib/random/` or name a standalone module `Random` because `MapShortEdkAlias` maps `"random"` -> `era.base/collections.era` (`Random` lives in `collections.era`; statistical RNG helpers belong in `Random` there or `Rng` in `stdlib/stats/stats.era`). Also verify `ModuleLoader.cs` resolution for new `stdlib/<name>/<name>.era` (`use Graph`, `use IterTools`, `use Stats`, `use Text`, `use Paths`, `use Test`, `use Cli`, `use Validate` — folder + lowercase file name matches `ProbeDir` convention cleanly!).
+3. **Preserve Backward Compatibility:** Keep every existing type and method signature in `collections.era`, `math.era`, `time.era`, `types.era`, `errors.era`, `io.era`, `json.era`, `csv.era` intact so all `128` existing M1 tests and `13` UDE tests remain green.
+4. **Strict C# 5 in `tests/m1/`:** No `$"..."`, `?.`, `nameof()`, `=>`, or unused variables in `.cs` test files (`LangVersion=5`, `/warn:4 /warnaserror+`).
+5. **Single Build Runner Rule:** Only `@lib-edk-tests` runs `compiler\m1\build.ps1`, `tests\m1\run_tests.ps1`, `ude\tests\run_ude_tests.ps1`, and `dotnet build Era.sln --configuration Release -m:1 --disable-build-servers` sequentially after all 3 library workers post `[*-ready]`.
+6. **Frozen Paths Untouched:** Never touch `AGENTS.md`, `SYNTAX_FREEZ.md`, `LIBARIES_PLANNED.md`, `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`, `sources/`, `website/`, `ude/`, `compiler/`, `vm/`, `loader/`, `bytecode/`, or `gc/`.
+
+#### Copy-Paste `/swarm` Launch Prompt for Wave 1 (After Space Phase 1)
+```text
+/swarm Read StdLib.md Section 5.2 ("Step B — Wave 1 Core stdlib/ Swarm Blueprint") and implement all Wave 1 pure-ERA standard libraries cleanly with workspace:"inherit".
+
+Spawn 4 workers + stall monitor:
+1. @lib-collections-graph (model: claude-opus-5-5-high) — owns stdlib/collections/, stdlib/graph/, stdlib/itertools/
+2. @lib-math-stats (model: claude-opus-5-5-high) — owns stdlib/math/, stdlib/types/, stdlib/stats/
+3. @lib-text-data-tools (model: gemini-4-neon-high) — owns stdlib/text/, stdlib/path/, stdlib/time/, stdlib/test/, stdlib/cli/, stdlib/validate/, and NEW files edk/modules/era.data/toml.era, ini.era, xml.era
+4. @lib-edk-tests (model: gemini-4-neon-high) — owns edk/modules/era.base/, edk/edk-release.json, tests/m1/, examples/
+
+Rules: Follow Section 5.2 guardrails strictly (no 23 reserved keywords in .era, keep all existing APIs intact, strict C# 5 in tests/m1/, single sequential build runner = @lib-edk-tests, never touch compiler/, vm/, loader/, bytecode/, gc/, website/, ude/, or frozen files). Verify build.ps1, run_tests.ps1, run_ude_tests.ps1, and dotnet build Era.sln --configuration Release pass with 0 warnings/errors.
+```
