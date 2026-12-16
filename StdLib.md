@@ -174,7 +174,7 @@ Once Space Phase 1 is verified green, run this `/swarm` configuration to impleme
 3. **Preserve Backward Compatibility:** Keep every existing type and method signature in `collections.era`, `math.era`, `time.era`, `types.era`, `errors.era`, `io.era`, `json.era`, `csv.era` intact so all `128` existing M1 tests and `13` UDE tests remain green.
 4. **Strict C# 5 in `tests/m1/`:** No `$"..."`, `?.`, `nameof()`, `=>`, or unused variables in `.cs` test files (`LangVersion=5`, `/warn:4 /warnaserror+`).
 5. **Single Build Runner Rule:** Only `@lib-edk-tests` runs `compiler\m1\build.ps1`, `tests\m1\run_tests.ps1`, `ude\tests\run_ude_tests.ps1`, and `dotnet build Era.sln --configuration Release -m:1 --disable-build-servers` sequentially after all 3 library workers post `[*-ready]`.
-6. **Frozen Paths Untouched:** Never touch `AGENTS.md`, `SYNTAX_FREEZ.md`, `LIBARIES_PLANNED.md`, `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`, `sources/`, `website/`, `ude/`, `compiler/`, `vm/`, `loader/`, `bytecode/`, or `gc/`.
+6. **Frozen Paths Untouched:** Never touch `AGENTS.md`, `docs/decisions/SYNTAX_FREEZE_0.1_2026-12-12.md`, `LIBARIES_PLANNED.md`, `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`, `sources/`, `website/`, `ude/`, `compiler/`, `vm/`, `loader/`, `bytecode/`, or `gc/`.
 
 #### Copy-Paste `/swarm` Launch Prompt for Wave 1 (After Space Phase 1)
 ```text

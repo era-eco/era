@@ -14,6 +14,8 @@ ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.e
 > - **[Standard Library & Built-In Reference (`docs/STDLIB_REFERENCE.md`)](docs/STDLIB_REFERENCE.md)** — Complete built-in `.era` standard library API reference + data/AI roadmap
 > - **[Architecture Inch-by-Inch (`docs/ARCHITECTURE_INCH_BY_INCH.md`)](docs/ARCHITECTURE_INCH_BY_INCH.md)** — Deep trace from `.era` source text through `.erab v1.3` to `stdout`
 
+> **Unreleased work on this branch:** `preview-0.2` also contains changes committed after `v0.3.0` that are not in any release. These are structured error handling (`try`/`catch`/`finally`/`throw`/`throws`), `byte`/`short`/`char` primitives, `BigInt`/`BigDecimal`, `.erab v1.4`/`v1.5`, and the Space subsystem (`era load <name> to Space`, `era space ...`). The CLIs still report `0.3.0`. See [CHANGELOG.md](CHANGELOG.md#unreleased) for details and verification status.
+
 ---
 
 ## What's New & Architecture in `v0.3.0`
@@ -38,7 +40,7 @@ ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.e
   - Windows WPF desktop IDE (`ude.cmd` / `ude/desktop/`) featuring Light & Dark UI modes, 4 syntax themes (`EraNeon`, `MonokaiShrimp`, `NordFrost`, `CleanDaylight`), starter templates (`EnterpriseTemplates`), recent files, `.erab` bytecode disassembly, and an **EDK Modules** explorer tab.
   - Dependency-free stdio JSON-RPC 2.0 Language Server (`ude/lsp/` / `ude/era-lsp.ps1`), VS Code extension (`ude/vscode/`) with ERA `.era` file icons (`assets/icons/`), and JetBrains TextMate bundle (`tools/jetbrains-era-bundle/`).
 - **Deferred Roadmap & Frozen Prototypes:**
-  - **Deferred Features:** `try`/`catch`/`finally`/`throw` (reserved keywords), inheritance (`extends` / `implements`), `with` deterministic cleanup, `Http`/`Ai`/`Vector`/`Matrix`/`Table`, `era serve`, and optional native/ONNX modules remain deferred until explicit capability/design approval.
+  - **Deferred Features:** `try`/`catch`/`finally`/`throw` (reserved keywords in `v0.3.0`; implemented on `preview-0.2` but unreleased, see [CHANGELOG.md](CHANGELOG.md#unreleased)), inheritance (`extends` / `implements`), `with` deterministic cleanup, `Http`/`Ai`/`Vector`/`Matrix`/`Table`, `era serve`, and optional native/ONNX modules remain deferred until explicit capability/design approval.
   - **Frozen Native Prototype:** Legacy Windows x64 AOT prototype directories (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) are kept frozen for reference; EVM is the active `0.x` runtime, and Pass 4D (native/JIT backend) remains gated on architecture approval.
 
 ---
@@ -176,8 +178,9 @@ Recorded in [benchmarks/results/BASELINE_2026-12-12.md](benchmarks/results/BASEL
 | `bytecode/`, `loader/`, `gc/`, `vm/` | `.erab` format, validator, Mark-and-Sweep GC, and EVM runtime (`era`) |
 | `compiler/m1/` | C# 5 compiler (`erac`: lexer, parser, semantic analyzer, module loader, register allocator, optimizer, emitter) |
 | `edk/` | Core EDK `v0.3.0` modules (`era.base`, `era.logging`, `era.data`, `era.security`, `era.compiler`) & manifest |
-| `stdlib/` | Pure-ERA standard library (`system`, `math`, `io`, `collections`, `stream`, `time`) |
-| `examples/` | Runnable examples (`edk_showcase.era`, `hello_era.era`, `program.era`, `stdlib_showcase.era`; archived `stage0` samples in `examples/legacy/`) |
+| `stdlib/` | Pure-ERA standard library (`system`, `math`, `io`, `collections`, `stream`, `time`; unreleased: `errors`, `types`) |
+| `spaces/` | Unreleased Space packages: `space.echo` (reference Space) and pure-ERA `num.numpy`, `data.pandas`, `viz.matplotlib` facades (ERA reimplementations; they do not wrap NumPy, pandas, or matplotlib) |
+| `examples/` | Runnable examples (`edk_showcase.era`, `hello_era.era`, `program.era`, `stdlib_showcase.era`; unreleased: `types_and_errors.era`, `big_numbers.era`, `space_echo_demo.era`, `space_datascience_demo.era`; archived `stage0` samples in `examples/legacy/`) |
 | `tests/m1/` | Core compiler, loader, validator, GC, stdlib, EDK, optimizer, and CLI E2E test suite |
 | `ude/` | Windows WPF desktop IDE (`ude.cmd`), stdio LSP server, VS Code extension, and UDE tests |
 | `tools/jetbrains-era-bundle/` | JetBrains TextMate syntax & language configuration bundle |
@@ -195,10 +198,11 @@ Recorded in [benchmarks/results/BASELINE_2026-12-12.md](benchmarks/results/BASEL
 - [docs/STDLIB_REFERENCE.md](docs/STDLIB_REFERENCE.md) — Built-in standard library reference + pure-ERA data/AI roadmap
 - [docs/ARCHITECTURE_INCH_BY_INCH.md](docs/ARCHITECTURE_INCH_BY_INCH.md) — Step-by-step trace from `.era` source to `stdout`
 - [AGENTS.md](AGENTS.md) — Engineering governance and product constraints
-- [SYNTAX_FREEZ.md](SYNTAX_FREEZ.md) — Syntax freeze record for the `0.x` series
+- [SYNTAX_FREEZE_0.1_2026-12-12.md](docs/decisions/SYNTAX_FREEZE_0.1_2026-12-12.md) — Syntax freeze record for the `0.x` series
 - [CHANGELOG.md](CHANGELOG.md) — Release history starting at `v0.1.0`
 - [docs/RELEASE_v0.1.0.md](docs/RELEASE_v0.1.0.md) — `v0.1.0` release notes, compatibility, and verification template
 - [docs/decisions/LANGUAGE_V0_2_DECISION_2026-12-13.md](docs/decisions/LANGUAGE_V0_2_DECISION_2026-12-13.md) — Accepted `v0.2.0` language, `.erab v1.3`, and library decisions
+- [docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) — Accepted Space subsystem and core-vs-Space library boundary
 - [docs/decisions/DECISIONS.md](docs/decisions/DECISIONS.md) — Accepted architectural and milestone decisions
 - [LICENSE](LICENSE) — Apache License, Version 2.0
 - [era.aisdop.tech](https://era.aisdop.tech) · [aisdop.tech](https://aisdop.tech) · [github.com/era-eco/era](https://github.com/era-eco/era)

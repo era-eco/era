@@ -78,7 +78,7 @@ Measured on `AMD Ryzen 7 7730U` (Windows 11, `.NET SDK 10.0.405`, `erac.cmd` / `
 
 ### Language Compatibility & Upcoming `v0.2` Breaking Type Freeze
 - **`v0.1.0` Syntax:** Programs in `v0.1.0` use the M0/M4 EVM types: `number`, `boolean`, `string`, `List<T>`, and `void`.
-- **Upcoming `v0.2` Migration ([SYNTAX_FREEZ.md](../SYNTAX_FREEZ.md)):** Future `v0.2` will introduce the accepted syntax-freeze breaking changes:
+- **Upcoming `v0.2` Migration ([SYNTAX_FREEZE_0.1_2026-12-12.md](decisions/SYNTAX_FREEZE_0.1_2026-12-12.md)):** Future `v0.2` will introduce the accepted syntax-freeze breaking changes:
   - Primitive rename: `number` / `boolean` / `string` -> `int` (32-bit signed), `long` (64-bit signed, `42L`), `float` (32-bit IEEE, `3.5f`), `double` (64-bit IEEE), `bool`, and `String`.
   - `.erab` `v1.3` typed arithmetic/comparison opcodes and true 64-bit integer value representation in `EraValue` and `VirtualMachine`.
   - Migration notes and updated `stdlib/` / `examples/` / `benchmarks/` will ship with `v0.2`.

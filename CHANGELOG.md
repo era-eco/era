@@ -4,6 +4,33 @@ All notable changes to ERA are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and ERA `0.x` preview releases follow semantic versioning with breaking language changes explicitly called out between `0.x` milestones.
 
+## [Unreleased]
+
+Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`, 2026-12-15). The commit messages call this `v0.4`, but no release has been cut: `erac --version`, `era --version`, and `edk/edk-release.json` still report `0.3.0`. The release version number is a pending product-owner decision.
+
+### Added
+- **Structured error handling:** `try`/`catch`/`finally`, `throw`, and `throws` clauses (previously reserved keywords), with typed catch matching, nested unwinding, and a clean diagnostic plus non-zero exit for uncaught exceptions. `fail` is also a keyword.
+- **Error hierarchy (`stdlib/errors/errors.era`, mirrored in `edk/modules/era.base/errors.era`):** `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError`, and `SpaceError`.
+- **Types:** `byte`, `short`, and `char` primitives (with char literals) alongside the existing `int`, `long`, `float`, `double`, `bool`, and `void`; `Number`, `BigInt`, and `BigDecimal` in `stdlib/types/types.era`.
+- **`.erab v1.4` and `v1.5`:** reader, writer, and validator support for the new type/error constructs (`v1.4`) and Space syscalls (`v1.5`); `v1.0`–`v1.3` modules remain loadable.
+- **Space subsystem, Phase 1** (per [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md)): `era load <name> to Space`, `era unload <name> from Space`, and `era space list|search|info|update|sync|doctor|clean|init`; `era.space.json` manifests and `era.space.lock` lockfiles with SHA-256 verification; `ModuleLoader` resolution of Space exports; Space syscalls `79..84`; `GcHeap` external-handle finalization; and the `space.echo` reference Space. Implementation lives in `loader/SpaceCli.cs`, `loader/SpaceManager.cs`, `loader/SpaceManifest.cs`, and `loader/SpaceBridge.cs`.
+- **Space Phase 2 Spaces** (`spaces/num.numpy`, `spaces/data.pandas`, `spaces/viz.matplotlib`): pure-ERA facades using the in-process `inproc_reference` adapter. They are ERA reimplementations of a small subset of array, table, and plotting functionality; they do not wrap or depend on NumPy, pandas, or matplotlib.
+- **Planning documents:** `StdLib.md` (standard library and Space blueprint) and `LIBARIES_PLANNED.md` (planned library catalogue). These are plans, not implemented features.
+- **Examples:** `examples/types_and_errors.era`, `examples/big_numbers.era`, `examples/space_echo_demo.era`, and `examples/space_datascience_demo.era`.
+- **Tests:** `tests/m1/TypesAndErrorsTests.cs`, `tests/m1/SpaceTests.cs`, and `tests/m1/SpacePhase2Tests.cs`.
+
+### Fixed
+- `ModuleLoader` now resolves transitive `use` imports from Space facades.
+
+### Verification
+- `tests\m1\run_tests.ps1` on Windows (PowerShell `Add-Type` route), 2026-12-15: **139 passed, 0 failed, 139 total**.
+- `dotnet build Era.sln --configuration Release`, 2026-12-15: `0 Warning(s), 0 Error(s)`.
+- Not verified for this work: UDE tests, Linux CI, and release packaging.
+
+### Known limitations
+- Runtime errors do not report source line numbers (for example `era: runtime error: List index out of bounds.`); source maps remain deferred.
+- Inheritance (`extends`/`implements`), `interface`, `enum`, `match`, `async`/`await`, and `with` remain reserved future keywords.
+
 ## [0.3.0] - 2026-12-14
 
 Core ERA Development Kit (`EDK 0.3.0`), natural-English generics, bare single-argument method calls, Enterprise WPF Desktop UDE & LSP integration, JDK-style EDK install docs & packaging, and public static landing site (`121/121` M1 tests, `11/11` UDE tests).

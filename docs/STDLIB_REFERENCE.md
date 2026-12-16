@@ -396,4 +396,4 @@ ERA's product direction pairs a readable Java-like core with a **Python-like dat
 | `Http` | Python `requests` | Host capability-gated HTTP client (`IVmHost` / host module registry) | Proposed (requires host capability approval) |
 | `Ai` | `openai` / `litellm` | Provider-neutral chat & embeddings client built on `Http` + `Json` in pure ERA | Proposed (depends on `Http` & `Json`) |
 
-> **Engineering governance note:** Per [SYNTAX_FREEZ.md](../SYNTAX_FREEZ.md) and [AGENTS.md](../AGENTS.md), new host network capabilities (`Http`/`Ai`) and any native tensor/SIMD host modules require explicit Product Owner capability and security review before implementation.
+> **Engineering governance note:** Per [SYNTAX_FREEZE_0.1_2026-12-12.md](decisions/SYNTAX_FREEZE_0.1_2026-12-12.md) and [AGENTS.md](../AGENTS.md), new host network capabilities (`Http`/`Ai`) and any native tensor/SIMD host modules require explicit Product Owner capability and security review before implementation.

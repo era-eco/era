@@ -1,18 +1,25 @@
 # ERA Current Plan
 
-**Current direction:** AOT-native language and ERA-owned ecosystem  
-**Updated:** 2026-11-25
+**Updated:** 2026-12-15
 
-Use these as the current planning documents:
+## Current state (summary)
 
-- [AOT ecosystem master-plan revision](MASTER_PLAN_AOT_REVISION_2026-11-25.md)
-- [Compiler and runtime architecture direction](docs/compiler-architecture/AOT_ECOSYSTEM_DIRECTION_2026-11-25.md)
-- [Business viability assessment](docs/product/ERA_BUSINESS_VIABILITY_2026-11-25.md)
-- [AOT ecosystem roadmap](project-management/ROADMAP_AOT_2026-11-25.md)
+- **Active runtime:** `.erab` bytecode compiled by `erac` and executed by the ERA Virtual Machine (`era` / EVM), per [MILESTONE_2_AND_TOOLCHAIN_DECISION_2026-12-12.md](docs/decisions/MILESTONE_2_AND_TOOLCHAIN_DECISION_2026-12-12.md). This superseded the `.ern`/ERE native execution track from the 2026-12-11 pivot.
+- **Native backend:** A native machine-code JIT/AOT backend (`Pass 4D`) is an **open decision** ([DECISIONS.md](docs/decisions/DECISIONS.md), "Explicitly open"). The Windows x64 AOT prototype (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) is frozen for reference.
+- **Latest release:** `v0.3.0` ([CHANGELOG.md](CHANGELOG.md)).
+- **Unreleased on `preview-0.2`:** structured error handling, extra primitive and big-number types, `.erab v1.4`/`v1.5`, and Space Phases 1–2 (see [CHANGELOG.md](CHANGELOG.md#unreleased)). The version number for the next release has not been decided.
+- **Latest verification (2026-12-15):** `dotnet build Era.sln --configuration Release` had 0 warnings and 0 errors; `tests\m1\run_tests.ps1` passed 139 of 139. UDE tests, Linux CI, and packaging were not re-run for the unreleased work.
+- **Beta target:** January 1, 2027 (target, not a promise).
 
-Earlier planning files are preserved as historical drafts. Where they describe a Linux-only native compiler or a static concept showcase as the immediate engineering priority, this dated revision records the latest discussion and should be used for current direction.
+Decision records in [docs/decisions/](docs/decisions/) are the source of truth for accepted direction. The dated sections below form an append-only history; the earliest ones describe a native AOT direction that is no longer the active runtime.
 
-No compiler implementation is included in this revision.
+## Historical planning documents (2026-11-25)
+
+The AOT-native planning documents from 2026-11-25 and 2026-11-30 (master plans, roadmaps, the readable-AOT implementation plan, and `docs/compiler-architecture/`) were removed on 2026-12-16 as outdated; they remain in git history. The related decision records stay in [docs/decisions/](docs/decisions/). The sections below still name some of those files as they stood at the time.
+
+- [Business viability assessment](docs/product/ERA_BUSINESS_VIABILITY_2026-11-25.md) (still present; review pending)
+
+The 2026-11-25 revision included no compiler implementation.
 
 ## Implementation update — 2026-11-30
 
@@ -73,3 +80,12 @@ Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX
   - `dotnet build Era.sln --configuration Release`: `0 Warning(s), 0 Error(s)` across all 6 `net10.0` projects.
   - `scripts\package.ps1` standalone bundle outside `E:\Era`: `examples\program.era` (`Gokulprasath 10`), `examples\hello_era.era`, and `examples\stdlib_showcase.era` all exit `0`.
   - Linux CI execution remains unverified locally until pushed to GitHub Actions.
+
+## Types, error handling & Space subsystem (unreleased) — 2026-12-14 to 2026-12-15
+
+- **Accepted decision:** [docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md). Order: Space Phase 1 first, then Wave 1 of the pure-ERA `stdlib/` ([StdLib.md](StdLib.md)).
+- **Landed (commit `0639ef6`):** `try`/`catch`/`finally`/`throw`/`throws`, the `stdlib/errors/` hierarchy, `byte`/`short`/`char`, `Number`/`BigInt`/`BigDecimal` (`stdlib/types/`), `.erab v1.4`/`v1.5`, Space Phase 1 (CLI, manifests, lockfiles, Space syscalls `79..84`, `space.echo`), plus the `StdLib.md` and `LIBARIES_PLANNED.md` plans.
+- **Landed (commit `af1a5cc`):** Space Phase 2 pure-ERA facades `num.numpy`, `data.pandas`, `viz.matplotlib` (in-process reference adapter; no dependency on the Python libraries) and a transitive `use` fix in `ModuleLoader`.
+- **Verification (2026-12-15):** `dotnet build Era.sln --configuration Release` had 0 warnings and 0 errors; `tests\m1\run_tests.ps1` passed 139 of 139.
+- **Not yet done:** Wave 1 `stdlib/` expansion, line numbers in runtime errors, UDE test re-run, Linux CI run, and a release.
+- **Note:** The Space decision record names `vm/SpaceCli.cs` and `vm/SpaceManager.cs`; the implementation lives in `loader/SpaceCli.cs` and `loader/SpaceManager.cs`.

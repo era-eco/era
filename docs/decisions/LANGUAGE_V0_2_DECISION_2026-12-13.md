@@ -3,11 +3,11 @@
 **Status:** Accepted (Product Owner, 2026-12-13)  
 **Date:** 2026-12-13  
 **Approver:** Product Owner  
-**Extends:** [SYNTAX_FREEZ.md](../../SYNTAX_FREEZ.md) and [MILESTONE_4_DECISION_2026-12-12.md](MILESTONE_4_DECISION_2026-12-12.md)
+**Extends:** [SYNTAX_FREEZE_0.1_2026-12-12.md](SYNTAX_FREEZE_0.1_2026-12-12.md) and [MILESTONE_4_DECISION_2026-12-12.md](MILESTONE_4_DECISION_2026-12-12.md)
 
 ## Context
 
-Following the `v0.1.0` syntax freeze in [SYNTAX_FREEZ.md](../../SYNTAX_FREEZ.md), the `v0.2.0` release implements the Java-width primitive type system, beginner-friendly natural-language ergonomics, typed `.erab v1.3` VM execution, and an expanded pure-ERA standard library with Java parity and a pure-ERA roadmap for Python-inspired data/AI libraries.
+Following the `v0.1.0` syntax freeze in [SYNTAX_FREEZE_0.1_2026-12-12.md](SYNTAX_FREEZE_0.1_2026-12-12.md), the `v0.2.0` release implements the Java-width primitive type system, beginner-friendly natural-language ergonomics, typed `.erab v1.3` VM execution, and an expanded pure-ERA standard library with Java parity and a pure-ERA roadmap for Python-inspired data/AI libraries.
 
 ## Accepted Decisions (`v0.2.0`)
 
