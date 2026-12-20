@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Download ERA</title>
+  <meta name="description" content="Download the ERA Development Kit (EDK) for Windows, Linux, or macOS, verify it, and set it up.">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/era-logo-32.png">
+  <link rel="apple-touch-icon" href="assets/era-logo-128.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/era-logo-48.png" alt="" width="36" height="36">
+        <span class="brand-name">ERA</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="index.html">Home</a>
+        <a href="download.html" aria-current="page">Download</a>
+        <a href="learn.html">Learn</a>
+        <a href="https://github.com/era-eco/era/tree/main/docs">Docs</a>
+        <a href="https://github.com/era-eco/era">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container" style="padding-top:48px;padding-bottom:48px">
+        <h1>Download the ERA Development Kit</h1>
+        <p class="lead">Everything you need to write and run ERA programs: the compiler, the ERA virtual machine, the standard library, and examples. Nothing else to install.</p>
+        <a class="btn btn-primary" href="https://github.com/era-eco/era/releases/latest">Go to the latest release</a>
+        <p class="hero-meta">Version 0.3.0 preview &middot; Released December 14, 2026 (Windows, Linux, macOS)</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2>Choose your platform</h2>
+        <p class="intro">Download the archive for your computer from the release page, along with <code>checksums-sha256.txt</code>.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Platform</th><th scope="col">File</th><th scope="col">Install to</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Windows (64-bit)</td><td><code>era-0.3.0-win-x64.zip</code></td><td><code>C:\Era\edk</code></td></tr>
+              <tr><td>Linux (64-bit)</td><td><code>era-0.3.0-linux-x64.tar.gz</code></td><td><code>/opt/era</code></td></tr>
+              <tr><td>macOS (Apple silicon)</td><td><code>era-0.3.0-osx-arm64.tar.gz</code></td><td><code>/opt/era</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <h2>Install in four steps</h2>
+        <ol class="steps">
+          <li>
+            <strong>Check the download.</strong> Compare its SHA-256 hash with the matching line in <code>checksums-sha256.txt</code>.
+            <pre><code><span class="c"># Windows (PowerShell)</span>
+Get-FileHash -Algorithm SHA256 .\era-0.3.0-win-x64.zip
+
+<span class="c"># Linux and macOS</span>
+sha256sum -c checksums-sha256.txt --ignore-missing</code></pre>
+          </li>
+          <li>
+            <strong>Extract the archive</strong> to the install folder for your platform shown above.
+          </li>
+          <li>
+            <strong>Set up your environment.</strong> Point <code>ERA_EDK_DIR</code> at the <code>edk</code> folder and add <code>bin</code> to your <code>PATH</code>.
+            <pre><code><span class="c"># Windows (PowerShell), then open a new terminal</span>
+[Environment]::SetEnvironmentVariable(<span class="s">"ERA_EDK_DIR"</span>, <span class="s">"C:\Era\edk\edk"</span>, <span class="s">"User"</span>)
+$userPath = [Environment]::GetEnvironmentVariable(<span class="s">"PATH"</span>, <span class="s">"User"</span>)
+[Environment]::SetEnvironmentVariable(<span class="s">"PATH"</span>, <span class="s">"$userPath;C:\Era\edk\bin"</span>, <span class="s">"User"</span>)
+
+<span class="c"># Linux and macOS (add to ~/.bashrc or ~/.zshrc)</span>
+export ERA_EDK_DIR=/opt/era/edk
+export PATH=<span class="s">"/opt/era/bin:$PATH"</span></code></pre>
+          </li>
+          <li>
+            <strong>Check that it works,</strong> then run your first program.
+            <pre><code>era --version          <span class="c"># prints: era 0.3.0</span>
+<span class="c"># Windows</span>
+era run C:\Era\edk\examples\edk_showcase.era
+<span class="c"># Linux and macOS</span>
+era run /opt/era/examples/edk_showcase.era</code></pre>
+          </li>
+        </ol>
+        <p>Full details, including macOS security prompts, are in the <a href="https://github.com/era-eco/era/blob/main/docs/INSTALL_EDK.md">installation guide</a>.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2>Build from source</h2>
+        <p class="intro">Developers can build ERA with the .NET 10 SDK on any platform.</p>
+        <pre><code>git clone https://github.com/era-eco/era.git
+cd era
+dotnet build Era.sln --configuration Release</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h4>ERA</h4>
+          <ul>
+            <li><a href="download.html">Download</a></li>
+            <li><a href="learn.html">Learn</a></li>
+            <li><a href="https://github.com/era-eco/era/releases">Release notes</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Documentation</h4>
+          <ul>
+            <li><a href="https://github.com/era-eco/era/blob/main/docs/INSTALL_EDK.md">Installation guide</a></li>
+            <li><a href="https://github.com/era-eco/era/blob/main/docs/BEGINNERS_GUIDE.md">Beginner's guide</a></li>
+            <li><a href="https://github.com/era-eco/era/blob/main/docs/STDLIB_REFERENCE.md">Standard library</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Community</h4>
+          <ul>
+            <li><a href="https://github.com/era-eco/era">GitHub</a></li>
+            <li><a href="https://github.com/era-eco/era/issues">Report an issue</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>AISDOP</h4>
+          <ul>
+            <li><a href="https://aisdop.tech">aisdop.tech</a></li>
+            <li><a href="https://github.com/era-eco/era/blob/main/LICENSE">Apache License 2.0</a></li>
+          </ul>
+        </div>
+      </div>
+      <p class="footer-bottom">&copy; 2026 AISDOP. ERA is a preview release; features and dates may change.</p>
+    </div>
+  </footer>
+</body>
+</html>

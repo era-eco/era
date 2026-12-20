@@ -738,7 +738,7 @@ namespace Era.M1.Tests
                 "    List of int sqA = Stream.range(1 to 10).filter(x => x % 2 == 0).map(x => x * x).toList;\n" +
                 "    print sqA.size, sqA[0], sqA[1], sqA[2], sqA[3];\n" +
                 "\n" +
-                "    List of int sqIdx = Stream.range(0 to nums.size).map of int (it * it).toList;\n" +
+                "    List of int sqIdx = Stream.range(0 until nums.size).map of int (it * it).toList;\n" +
                 "    print sqIdx.size, sqIdx[0], sqIdx[1], sqIdx[8];\n" +
                 "\n" +
                 "    int it = 100;\n" +
@@ -753,9 +753,9 @@ namespace Era.M1.Tests
                 "2 Coupe 1 era\n" +
                 "4 4 16 36 64\n" +
                 "4 4 64\n" +
-                "4 4 16 36 64\n" +
+                "5 4 16 36 64\n" +   // 'to' includes 10 (LOOP_SYNTAX_DECISION_2026-12-16)
                 "9 0 1 64\n" +
-                "3 101 102 103\n";
+                "4 101 102 103\n";   // range(1 to 4) is 1, 2, 3, 4
 
             Assert.Equal(expected, CompileViaLoaderAndExecute(src, "streams_and_lists_e2e.era"), "Bracket list literals and stream Option A/B pipelines");
 

@@ -440,7 +440,153 @@ namespace Era.Ude.Desktop
                 return HighlightCategory.Function;
             }
 
+            if (string.Equals(ident, "to", StringComparison.Ordinal) &&
+                IsContextualRangeTo(sourceText, endPos - ident.Length, endPos))
+            {
+                return HighlightCategory.Keyword;
+            }
+
+            if (string.Equals(ident, "it", StringComparison.Ordinal) &&
+                IsContextualImplicitIt(sourceText, endPos - ident.Length, endPos))
+            {
+                return HighlightCategory.Keyword;
+            }
+
             return HighlightCategory.Plain;
+        }
+
+        private static bool IsContextualRangeTo(string sourceText, int identStart, int endPos)
+        {
+            int leftIdx = identStart - 1;
+            int leftSpaces = 0;
+            while (leftIdx >= 0 && (sourceText[leftIdx] == ' ' || sourceText[leftIdx] == '\t'))
+            {
+                leftIdx--;
+                leftSpaces++;
+            }
+
+            if (leftSpaces == 0 || leftIdx < 0)
+            {
+                return false;
+            }
+
+            char leftCh = sourceText[leftIdx];
+            if (!IsDigit(leftCh) && !IsIdentPart(leftCh) && leftCh != ')' && leftCh != ']')
+            {
+                return false;
+            }
+
+            if (IsIdentPart(leftCh))
+            {
+                int wStart = leftIdx;
+                while (wStart > 0 && IsIdentPart(sourceText[wStart - 1]))
+                {
+                    wStart--;
+                }
+                string prevWord = sourceText.Substring(wStart, leftIdx - wStart + 1);
+                if (StrictKeywords.Contains(prevWord) ||
+                    string.Equals(prevWord, "of", StringComparison.Ordinal) ||
+                    string.Equals(prevWord, "String", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            int len = sourceText.Length;
+            int rightIdx = endPos;
+            int rightSpaces = 0;
+            while (rightIdx < len && (sourceText[rightIdx] == ' ' || sourceText[rightIdx] == '\t'))
+            {
+                rightIdx++;
+                rightSpaces++;
+            }
+
+            if (rightSpaces == 0 || rightIdx >= len)
+            {
+                return false;
+            }
+
+            char rightCh = sourceText[rightIdx];
+            if (IsDigit(rightCh) || rightCh == '(' || rightCh == '"' || rightCh == '-' || rightCh == '!' || rightCh == '[')
+            {
+                return true;
+            }
+
+            if (IsIdentStart(rightCh))
+            {
+                int wEnd = rightIdx + 1;
+                while (wEnd < len && IsIdentPart(sourceText[wEnd]))
+                {
+                    wEnd++;
+                }
+                string nextWord = sourceText.Substring(rightIdx, wEnd - rightIdx);
+                if (string.Equals(nextWord, "and", StringComparison.Ordinal) ||
+                    string.Equals(nextWord, "returns", StringComparison.Ordinal) ||
+                    string.Equals(nextWord, "using", StringComparison.Ordinal) ||
+                    string.Equals(nextWord, "else", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsContextualImplicitIt(string sourceText, int identStart, int endPos)
+        {
+            if (identStart > 0 && sourceText[identStart - 1] == '.')
+            {
+                return false;
+            }
+
+            int leftIdx = identStart - 1;
+            while (leftIdx >= 0 && (sourceText[leftIdx] == ' ' || sourceText[leftIdx] == '\t'))
+            {
+                leftIdx--;
+            }
+
+            if (leftIdx >= 0 && IsIdentPart(sourceText[leftIdx]))
+            {
+                int wStart = leftIdx;
+                while (wStart > 0 && IsIdentPart(sourceText[wStart - 1]))
+                {
+                    wStart--;
+                }
+                string prevWord = sourceText.Substring(wStart, leftIdx - wStart + 1);
+                if (StrictKeywords.Contains(prevWord) ||
+                    string.Equals(prevWord, "of", StringComparison.Ordinal) ||
+                    string.Equals(prevWord, "String", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            int len = sourceText.Length;
+            int rightIdx = endPos;
+            while (rightIdx < len && (sourceText[rightIdx] == ' ' || sourceText[rightIdx] == '\t'))
+            {
+                rightIdx++;
+            }
+
+            if (rightIdx < len)
+            {
+                char rightCh = sourceText[rightIdx];
+                if (rightCh == '(')
+                {
+                    return false;
+                }
+                if (rightCh == '=')
+                {
+                    char afterEq = (rightIdx + 1 < len) ? sourceText[rightIdx + 1] : '\0';
+                    if (afterEq != '=' && afterEq != '>')
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
 
         private static bool IsBareMemberCall(string sourceText, int identStart, int pos)

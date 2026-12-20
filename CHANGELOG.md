@@ -18,12 +18,19 @@ Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`,
 - **Planning documents:** `StdLib.md` (standard library and Space blueprint) and `LIBARIES_PLANNED.md` (planned library catalogue). These are plans, not implemented features.
 - **Examples:** `examples/types_and_errors.era`, `examples/big_numbers.era`, `examples/space_echo_demo.era`, and `examples/space_datascience_demo.era`.
 - **Tests:** `tests/m1/TypesAndErrorsTests.cs`, `tests/m1/SpaceTests.cs`, and `tests/m1/SpacePhase2Tests.cs`.
+- **Beginner loop forms** (per [LOOP_SYNTAX_DECISION_2026-12-16.md](docs/decisions/LOOP_SYNTAX_DECISION_2026-12-16.md)): counting loops `loop [int] i from a to|until b [step s]` and `loop from [int] i = a to|until b [step s]`; `loop each [Type] x in list`; `loop while cond`; `while cond`; and `for` with or without parentheses. All forms are lowered in the parser to the existing loop, so bytecode and the VM are unchanged. Tests: `tests/m1/LoopSyntaxTests.cs`.
+
+### Changed
+- **Breaking:** `for` and `while` are now reserved keywords and can no longer be variable or function names.
+- **Breaking:** in range arguments such as `Stream.range(1 to 10)`, `to` now includes the end (1..10). Use `until` for the old behaviour (`Stream.range(0 until list.size)`).
+- **Website:** replaced the dark landing page with a clean, light, plain HTML/CSS site: `website/index.html`, `download.html`, `learn.html`, and `styles.css`, with no build step and no external requests. The earlier Vite/React work is kept on the `website-react-wip` branch.
 
 ### Fixed
 - `ModuleLoader` now resolves transitive `use` imports from Space facades.
 
 ### Verification
 - `tests\m1\run_tests.ps1` on Windows (PowerShell `Add-Type` route), 2026-12-15: **139 passed, 0 failed, 139 total**.
+- After the loop-syntax work, 2026-12-20: `tests\m1\run_tests.ps1` **144 passed, 0 failed, 144 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**.
 - `dotnet build Era.sln --configuration Release`, 2026-12-15: `0 Warning(s), 0 Error(s)`.
 - Not verified for this work: UDE tests, Linux CI, and release packaging.
 

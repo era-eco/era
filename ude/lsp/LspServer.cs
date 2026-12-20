@@ -13,7 +13,7 @@ namespace Era.Ude.Lsp
         private static readonly string[] EraKeywords = new string[]
         {
             "function", "using", "and", "returns", "return", "print", "end",
-            "if", "else", "loop", "break", "continue",
+            "if", "else", "loop", "for", "while", "break", "continue",
             "type", "set", "new", "null", "true", "false",
             "use", "static", "const", "of"
         };

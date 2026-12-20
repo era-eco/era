@@ -20,6 +20,8 @@ namespace Era.M1.Compiler.Parser
         private readonly List<Token> _tokens;
         private int _index;
         private int _parenDepth;
+        private int _loopHeaderDepth;
+        private int _loopTempCounter;
         private int _usingArgDepth;
         private readonly SourceSpan _fallbackSpan;
         private readonly HashSet<string> _declaredTypeNames;
@@ -1298,6 +1300,16 @@ namespace Era.M1.Compiler.Parser
                 return ParseLoopStatement();
             }
 
+            if (tok.Kind == TokenKind.KwFor)
+            {
+                return ParseForStatement();
+            }
+
+            if (tok.Kind == TokenKind.KwWhile)
+            {
+                return ParseWhileStatement();
+            }
+
             if (tok.Kind == TokenKind.KwTry)
             {
                 return ParseTryStatement();
@@ -1463,56 +1475,461 @@ namespace Era.M1.Compiler.Parser
             return new IfStmt(condition, thenBody, elseBody, ifTok.Span);
         }
 
-        private LoopStmt ParseLoopStatement()
+        // Loop forms (see docs/decisions/LOOP_SYNTAX_DECISION_2026-12-16.md):
+        //   loop cond { }                         loop while cond { }
+        //   loop int i = 0; i < n; i++ { }        loop each [Type] name in list { }
+        //   loop [int] i from a to|until b [step s] { }
+        //   loop from [int] i = a to|until b [step s] { }
+        // Every form is lowered to LoopStmt, so the semantic analyzer and emitter are unchanged.
+        private StmtNode ParseLoopStatement()
         {
             Token loopTok = Expect(TokenKind.KwLoop, "Expected 'loop'");
             SkipNewlines();
+
+            Token first = Peek();
+
+            if (first.Kind == TokenKind.KwWhile)
+            {
+                Advance(); // 'while'
+                SkipNewlines();
+                ExprNode whileCond = ParseLoopHeaderExpr();
+                SkipNewlines();
+                return new LoopStmt(null, whileCond, null, ParseBracedBody(), loopTok.Span);
+            }
+
+            if (IsContextualWord(first, "each") && HeaderContainsWordBeforeBrace(1, "in"))
+            {
+                return ParseEachLoop(loopTok);
+            }
+
+            if (IsContextualWord(first, "from") && HeaderContainsWordBeforeBrace(1, "="))
+            {
+                Advance(); // 'from'
+                SkipNewlines();
+                TypeRefNode fromType = null;
+                if (IsLoopCounterTypeKind(Peek().Kind))
+                {
+                    fromType = ParseTypeRef(false);
+                    SkipNewlines();
+                }
+                Token fromName = ExpectIdentDecl("Expected loop variable name after 'from'");
+                SkipNewlines();
+                Expect(TokenKind.Equals, "Expected '=' after the loop variable in 'loop from i = start to end'");
+                SkipNewlines();
+                ExprNode fromStart = ParseLoopHeaderExpr();
+                return ParseRangeLoopRest(loopTok, fromType, fromName, fromStart);
+            }
+
+            int nameOffset = IsLoopCounterTypeKind(first.Kind) ? 1 : 0;
+            if (PeekRawAt(nameOffset).Kind == TokenKind.Ident && IsContextualWord(PeekRawAt(nameOffset + 1), "from"))
+            {
+                TypeRefNode counterType = nameOffset == 1 ? ParseTypeRef(false) : null;
+                SkipNewlines();
+                Token counterName = ExpectIdentDecl("Expected loop variable name");
+                SkipNewlines();
+                Advance(); // 'from'
+                SkipNewlines();
+                ExprNode counterStart = ParseLoopHeaderExpr();
+                return ParseRangeLoopRest(loopTok, counterType, counterName, counterStart);
+            }
 
             StmtNode init = null;
             ExprNode condition;
             StmtNode update = null;
 
-            Token first = Peek();
             bool isTypedInit = IsTypedPrefixAtCurrent();
             bool isThreePart = isTypedInit
                 || (first.Kind == TokenKind.Ident && PeekRawAt(1).Kind == TokenKind.Equals);
 
             if (isThreePart)
             {
-                init = isTypedInit
-                    ? ParseTypedAssignStatement(false)
-                    : ParseSimpleAssignStatement(false);
-                SkipNewlines();
-                Expect(TokenKind.Semicolon, "Expected ';' after loop initializer");
-                SkipNewlines();
-                condition = ParseExpr();
-                SkipNewlines();
-                Expect(TokenKind.Semicolon, "Expected ';' after loop condition");
-                SkipNewlines();
-
-                Token updTok = Peek();
-                if (updTok.Kind == TokenKind.Ident &&
-                    (PeekRawAt(1).Kind == TokenKind.PlusPlus || PeekRawAt(1).Kind == TokenKind.MinusMinus))
-                {
-                    update = ParseIncDecStatement();
-                }
-                else if (updTok.Kind == TokenKind.Ident && PeekRawAt(1).Kind == TokenKind.Equals)
-                {
-                    update = ParseSimpleAssignStatement(false);
-                }
-                else
-                {
-                    throw new ParseException("Expected loop update assignment or '++'/'--'", updTok.Span);
-                }
+                ParseThreePartLoopHeader(isTypedInit, "loop", out init, out condition, out update);
             }
             else
             {
-                condition = ParseExpr();
+                condition = ParseLoopHeaderExpr();
             }
 
             SkipNewlines();
             List<StmtNode> body = ParseBracedBody();
             return new LoopStmt(init, condition, update, body, loopTok.Span);
+        }
+
+        // for int i = 0; i < n; i++ { }   and   for (int i = 0; i < n; i++) { }
+        private StmtNode ParseForStatement()
+        {
+            Token forTok = Expect(TokenKind.KwFor, "Expected 'for'");
+            SkipNewlines();
+
+            bool hasParen = false;
+            if (Peek().Kind == TokenKind.LParen)
+            {
+                Advance(); // '('
+                _parenDepth++;
+                hasParen = true;
+                SkipNewlines();
+            }
+
+            Token first = Peek();
+            bool isTypedInit = IsTypedPrefixAtCurrent();
+            bool isThreePart = isTypedInit
+                || (first.Kind == TokenKind.Ident && PeekRawAt(1).Kind == TokenKind.Equals);
+            if (!isThreePart)
+            {
+                throw new ParseException(
+                    "A 'for' loop needs three parts, like 'for int i = 0; i < n; i++ { }'. To repeat while a condition is true, use 'while cond { }'; to visit each item, use 'loop each item in list { }'",
+                    first.Span);
+            }
+
+            StmtNode init;
+            ExprNode condition;
+            StmtNode update;
+            ParseThreePartLoopHeader(isTypedInit, "for", out init, out condition, out update);
+
+            if (hasParen)
+            {
+                SkipNewlines();
+                Expect(TokenKind.RParen, "Expected ')' after the 'for' loop header");
+                _parenDepth--;
+            }
+
+            SkipNewlines();
+            List<StmtNode> body = ParseBracedBody();
+            return new LoopStmt(init, condition, update, body, forTok.Span);
+        }
+
+        // while cond { }
+        private StmtNode ParseWhileStatement()
+        {
+            Token whileTok = Expect(TokenKind.KwWhile, "Expected 'while'");
+            SkipNewlines();
+            ExprNode condition = ParseLoopHeaderExpr();
+            SkipNewlines();
+            return new LoopStmt(null, condition, null, ParseBracedBody(), whileTok.Span);
+        }
+
+        private void ParseThreePartLoopHeader(bool isTypedInit, string keyword, out StmtNode init, out ExprNode condition, out StmtNode update)
+        {
+            init = isTypedInit
+                ? ParseTypedAssignStatement(false)
+                : ParseSimpleAssignStatement(false);
+            SkipNewlines();
+
+            Token afterInit = Peek();
+            if (IsContextualWord(afterInit, "to") || IsContextualWord(afterInit, "until"))
+            {
+                var initAssign = (VarAssignStmt)init;
+                string typePart = initAssign.IsTypedDeclaration ? initAssign.TypeName + " " : string.Empty;
+                throw new ParseException(
+                    string.Format(
+                        "To count with '{0}', write 'loop {1}{2} from <start> {0} <end>' or 'loop from {1}{2} = <start> {0} <end>'",
+                        afterInit.Lexeme, typePart, initAssign.Name),
+                    afterInit.Span);
+            }
+
+            Expect(TokenKind.Semicolon, "Expected ';' after " + keyword + " initializer");
+            SkipNewlines();
+            condition = ParseExpr();
+            SkipNewlines();
+            Expect(TokenKind.Semicolon, "Expected ';' after " + keyword + " condition");
+            SkipNewlines();
+
+            Token updTok = Peek();
+            if (updTok.Kind == TokenKind.Ident &&
+                (PeekRawAt(1).Kind == TokenKind.PlusPlus || PeekRawAt(1).Kind == TokenKind.MinusMinus))
+            {
+                update = ParseIncDecStatement();
+            }
+            else if (updTok.Kind == TokenKind.Ident && PeekRawAt(1).Kind == TokenKind.Equals)
+            {
+                update = ParseSimpleAssignStatement(false);
+            }
+            else
+            {
+                throw new ParseException("Expected " + keyword + " update assignment or '++'/'--'", updTok.Span);
+            }
+        }
+
+        private StmtNode ParseRangeLoopRest(Token loopTok, TypeRefNode counterType, Token counterName, ExprNode start)
+        {
+            SkipNewlines();
+            Token rangeTok = Peek();
+            bool inclusive;
+            if (IsContextualWord(rangeTok, "to"))
+            {
+                inclusive = true;
+            }
+            else if (IsContextualWord(rangeTok, "until"))
+            {
+                inclusive = false;
+            }
+            else
+            {
+                throw new ParseException(
+                    string.Format("Expected 'to' (includes the end) or 'until' (stops before the end) after the loop start value, found '{0}'", DescribeToken(rangeTok)),
+                    rangeTok.Span);
+            }
+            Advance(); // 'to' / 'until'
+            SkipNewlines();
+            ExprNode end = ParseLoopHeaderExpr();
+            SkipNewlines();
+
+            ExprNode step = null;
+            if (IsContextualWord(Peek(), "step"))
+            {
+                Advance(); // 'step'
+                SkipNewlines();
+                step = ParseLoopHeaderExpr();
+                SkipNewlines();
+            }
+
+            List<StmtNode> body = ParseBracedBody();
+            return BuildRangeLoop(loopTok.Span, counterType, counterName, start, inclusive, end, step, body);
+        }
+
+        private StmtNode BuildRangeLoop(SourceSpan span, TypeRefNode counterType, Token counterName, ExprNode start, bool inclusive, ExprNode end, ExprNode step, List<StmtNode> body)
+        {
+            int stepSign = 1;
+            if (step != null)
+            {
+                long stepValue;
+                if (TryGetIntegerLiteral(step, out stepValue))
+                {
+                    if (stepValue == 0)
+                    {
+                        throw new ParseException("Loop 'step' cannot be 0", step.Span);
+                    }
+                    stepSign = stepValue > 0 ? 1 : -1;
+                }
+                else
+                {
+                    stepSign = 0; // decided at run time
+                }
+            }
+
+            long startValue;
+            long endValue;
+            if (step == null && TryGetIntegerLiteral(start, out startValue) && TryGetIntegerLiteral(end, out endValue) && startValue > endValue)
+            {
+                throw new ParseException(
+                    string.Format("This loop counts down from {0} to {1}; add 'step -1' to count down", startValue, endValue),
+                    end.Span);
+            }
+
+            var outer = new List<StmtNode>();
+
+            // End and step are evaluated once, before the loop starts.
+            string endName = null;
+            long ignored;
+            if (!TryGetIntegerLiteral(end, out ignored))
+            {
+                endName = NextLoopTempName("end");
+                outer.Add(new VarAssignStmt(endName, false, (TypeRefNode)null, end, end.Span));
+            }
+            string stepName = null;
+            if (step != null && stepSign == 0)
+            {
+                stepName = NextLoopTempName("step");
+                outer.Add(new VarAssignStmt(stepName, false, (TypeRefNode)null, step, step.Span));
+            }
+
+            string name = counterName.Lexeme;
+            var init = new VarAssignStmt(name, counterType != null, counterType, start, counterName.Span);
+
+            BinaryOp upOp = inclusive ? BinaryOp.Le : BinaryOp.Lt;
+            BinaryOp downOp = inclusive ? BinaryOp.Ge : BinaryOp.Gt;
+            ExprNode condition;
+            if (stepSign > 0)
+            {
+                condition = new BinaryExpr(upOp, new IdentExpr(name, span), LoopBound(end, endName, span), span);
+            }
+            else if (stepSign < 0)
+            {
+                condition = new BinaryExpr(downOp, new IdentExpr(name, span), LoopBound(end, endName, span), span);
+            }
+            else
+            {
+                // (step > 0 && i <= end) || (step < 0 && i >= end)
+                condition = new BinaryExpr(
+                    BinaryOp.Or,
+                    new BinaryExpr(
+                        BinaryOp.And,
+                        new BinaryExpr(BinaryOp.Gt, new IdentExpr(stepName, span), new IntLiteralExpr(0, "0", span), span),
+                        new BinaryExpr(upOp, new IdentExpr(name, span), LoopBound(end, endName, span), span),
+                        span),
+                    new BinaryExpr(
+                        BinaryOp.And,
+                        new BinaryExpr(BinaryOp.Lt, new IdentExpr(stepName, span), new IntLiteralExpr(0, "0", span), span),
+                        new BinaryExpr(downOp, new IdentExpr(name, span), LoopBound(end, endName, span), span),
+                        span),
+                    span);
+            }
+
+            StmtNode update;
+            if (step == null)
+            {
+                update = new IncDecStmt(name, true, span);
+            }
+            else
+            {
+                ExprNode stepExpr = stepName != null ? (ExprNode)new IdentExpr(stepName, span) : step;
+                update = new VarAssignStmt(name, false, (TypeRefNode)null,
+                    new BinaryExpr(BinaryOp.Add, new IdentExpr(name, span), stepExpr, span), span);
+            }
+
+            var loop = new LoopStmt(init, condition, update, body, span);
+            if (outer.Count == 0)
+            {
+                return loop;
+            }
+            outer.Add(loop);
+            return new IfStmt(new BoolLiteralExpr(true, span), outer, null, span);
+        }
+
+        private StmtNode ParseEachLoop(Token loopTok)
+        {
+            Advance(); // 'each'
+            SkipNewlines();
+
+            TypeRefNode itemType = null;
+            if (!(Peek().Kind == TokenKind.Ident && IsContextualWord(PeekRawAt(1), "in")))
+            {
+                itemType = ParseTypeRef(false);
+                SkipNewlines();
+            }
+            Token itemName = ExpectIdentDecl("Expected item name in 'loop each item in list'");
+            SkipNewlines();
+            Token inTok = Peek();
+            if (!IsContextualWord(inTok, "in"))
+            {
+                throw new ParseException(
+                    string.Format("Expected 'in' after the item name in 'loop each {0} in list', found '{1}'", itemName.Lexeme, DescribeToken(inTok)),
+                    inTok.Span);
+            }
+            Advance(); // 'in'
+            SkipNewlines();
+            ExprNode source = ParseLoopHeaderExpr();
+            SkipNewlines();
+            List<StmtNode> body = ParseBracedBody();
+
+            SourceSpan span = loopTok.Span;
+            string listName = NextLoopTempName("list");
+            string indexName = NextLoopTempName("index");
+
+            var outer = new List<StmtNode>();
+            outer.Add(new VarAssignStmt(listName, false, (TypeRefNode)null, source, source.Span));
+
+            var init = new VarAssignStmt(indexName, true, TypeRefNode.FromStringName("int", span), new IntLiteralExpr(0, "0", span), span);
+            var condition = new BinaryExpr(
+                BinaryOp.Lt,
+                new IdentExpr(indexName, span),
+                new MemberAccessExpr(new IdentExpr(listName, span), "size", span),
+                span);
+            var update = new IncDecStmt(indexName, true, span);
+
+            var getArgs = new List<ExprNode>(1);
+            getArgs.Add(new IdentExpr(indexName, span));
+            var fullBody = new List<StmtNode>(body.Count + 1);
+            fullBody.Add(new VarAssignStmt(
+                itemName.Lexeme,
+                itemType != null,
+                itemType,
+                new MethodCallExpr(new IdentExpr(listName, span), "get", getArgs, itemName.Span),
+                itemName.Span));
+            fullBody.AddRange(body);
+
+            outer.Add(new LoopStmt(init, condition, update, fullBody, span));
+            return new IfStmt(new BoolLiteralExpr(true, span), outer, null, span);
+        }
+
+        private ExprNode ParseLoopHeaderExpr()
+        {
+            _loopHeaderDepth++;
+            try
+            {
+                return ParseExpr();
+            }
+            finally
+            {
+                _loopHeaderDepth--;
+            }
+        }
+
+        private static ExprNode LoopBound(ExprNode end, string endName, SourceSpan span)
+        {
+            return endName != null ? (ExprNode)new IdentExpr(endName, span) : end;
+        }
+
+        private string NextLoopTempName(string role)
+        {
+            _loopTempCounter++;
+            // '$' cannot appear in source identifiers, so these names never clash with user code.
+            return "$loop_" + role + "_" + _loopTempCounter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        private static bool TryGetIntegerLiteral(ExprNode expr, out long value)
+        {
+            if (expr is IntLiteralExpr)
+            {
+                value = ((IntLiteralExpr)expr).Value;
+                return true;
+            }
+            if (expr is LongLiteralExpr)
+            {
+                value = ((LongLiteralExpr)expr).Value;
+                return true;
+            }
+            if (expr is UnaryExpr && ((UnaryExpr)expr).Op == UnaryOp.Minus)
+            {
+                long inner;
+                if (TryGetIntegerLiteral(((UnaryExpr)expr).Operand, out inner))
+                {
+                    value = -inner;
+                    return true;
+                }
+            }
+            value = 0;
+            return false;
+        }
+
+        private static bool IsContextualWord(Token tok, string word)
+        {
+            return tok.Kind == TokenKind.Ident && string.Equals(tok.Lexeme, word, StringComparison.Ordinal);
+        }
+
+        private static bool IsLoopCounterTypeKind(TokenKind kind)
+        {
+            return kind == TokenKind.KwInt
+                || kind == TokenKind.KwLong
+                || kind == TokenKind.KwFloat
+                || kind == TokenKind.KwDouble;
+        }
+
+        // Words that end an expression inside a loop header instead of being read as a bare call argument.
+        private static bool IsLoopHeaderStopWord(Token tok)
+        {
+            return IsContextualWord(tok, "to")
+                || IsContextualWord(tok, "until")
+                || IsContextualWord(tok, "step")
+                || IsContextualWord(tok, "in");
+        }
+
+        // Looks ahead on the current line (up to '{') for a contextual word, or '=' when word is "=".
+        private bool HeaderContainsWordBeforeBrace(int startOffset, string word)
+        {
+            int line = Peek().Span.Line;
+            for (int offset = startOffset; ; offset++)
+            {
+                Token t = PeekRawAt(offset);
+                if (t.Kind == TokenKind.Eof || t.Kind == TokenKind.LBrace || t.Kind == TokenKind.Newline || t.Span.Line != line)
+                {
+                    return false;
+                }
+                if (word == "=" ? t.Kind == TokenKind.Equals : IsContextualWord(t, word))
+                {
+                    return true;
+                }
+            }
         }
 
         private TryStmt ParseTryStatement()
@@ -2008,7 +2425,7 @@ namespace Era.M1.Compiler.Parser
                         List<ExprNode> args = ParseUsingArgs();
                         expr = new MethodCallExpr(expr, memberTok.Lexeme, methodTypeArgs, args, memberTok.Span);
                     }
-                    else if (IsBareSingleArgStart(memberTok, after))
+                    else if (IsBareSingleArgStart(memberTok, after) && !(_loopHeaderDepth > 0 && IsLoopHeaderStopWord(after)))
                     {
                         ExprNode singleArg = ParsePostfix();
                         var args = new List<ExprNode>(1);
@@ -2119,14 +2536,22 @@ namespace Era.M1.Compiler.Parser
             args.Add(ParseExpr());
             Token prev = PreviousToken();
             Token next = Peek();
-            if (next.Kind == TokenKind.Ident &&
-                string.Equals(next.Lexeme, "to", StringComparison.Ordinal) &&
+            // 'a to b' includes b; 'a until b' stops before b (LOOP_SYNTAX_DECISION_2026-12-16).
+            // Range calls take an exclusive end, so 'to' passes b + 1.
+            bool isTo = next.Kind == TokenKind.Ident && string.Equals(next.Lexeme, "to", StringComparison.Ordinal);
+            bool isUntil = next.Kind == TokenKind.Ident && string.Equals(next.Lexeme, "until", StringComparison.Ordinal);
+            if ((isTo || isUntil) &&
                 next.Span.Line == prev.Span.Line &&
                 CanStartExpr(PeekNonNewlineAtOffset(1)))
             {
-                Advance(); // 'to'
+                Advance(); // 'to' / 'until'
                 SkipNewlines();
-                args.Add(ParseExpr());
+                ExprNode end = ParseExpr();
+                if (isTo)
+                {
+                    end = new BinaryExpr(BinaryOp.Add, end, new IntLiteralExpr(1, "1", next.Span), next.Span);
+                }
+                args.Add(end);
             }
         }
 

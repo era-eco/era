@@ -30,7 +30,9 @@ namespace Era.Ude.Tests
                 new KeyValuePair<string, TestAction>("LspServer_EndToEndProtocolFlow", LspServer_EndToEndProtocolFlow),
                 new KeyValuePair<string, TestAction>("ExternalLibraries_Scan_And_LspDefinition_IntoEdk", ExternalLibraries_Scan_And_LspDefinition_IntoEdk),
                 new KeyValuePair<string, TestAction>("Desktop_Themes_Tabs_EdkDock_And_Logos_OnSta", Desktop_Themes_Tabs_EdkDock_And_Logos_OnSta),
-                new KeyValuePair<string, TestAction>("Enterprise_SyntaxOverlay_And_MenuActions_OnSta", Enterprise_SyntaxOverlay_And_MenuActions_OnSta)
+                new KeyValuePair<string, TestAction>("Enterprise_SyntaxOverlay_And_MenuActions_OnSta", Enterprise_SyntaxOverlay_And_MenuActions_OnSta),
+                new KeyValuePair<string, TestAction>("CleanShell_Rail_CollapsibleDock_Find_And_QuickPalette_OnSta", CleanShell_Rail_CollapsibleDock_Find_And_QuickPalette_OnSta),
+                new KeyValuePair<string, TestAction>("HoverMenu_And_SmartBraceIndent_WorkCleanly_OnSta", HoverMenu_And_SmartBraceIndent_WorkCleanly_OnSta)
             };
 
             int passed = 0;
@@ -738,6 +740,183 @@ namespace Era.Ude.Tests
             if (threadEx != null)
             {
                 throw new Exception("STA enterprise syntax/menu test failed: " + threadEx.Message, threadEx);
+            }
+        }
+
+        private static void CleanShell_Rail_CollapsibleDock_Find_And_QuickPalette_OnSta()
+        {
+            Exception threadEx = null;
+            var thread = new Thread(delegate()
+            {
+                try
+                {
+                    string repoRoot = Environment.GetEnvironmentVariable("ERA_ROOT");
+                    string oldEdkEnv = Environment.GetEnvironmentVariable("ERA_EDK_DIR");
+                    if (!string.IsNullOrEmpty(repoRoot) && Directory.Exists(Path.Combine(repoRoot, "edk")))
+                    {
+                        Environment.SetEnvironmentVariable("ERA_EDK_DIR", Path.Combine(repoRoot, "edk"));
+                    }
+
+                    string dir = Path.Combine(Path.GetTempPath(), "era_ude_clean_shell_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(dir);
+                    try
+                    {
+                        File.WriteAllText(Path.Combine(dir, "main.era"), EditorHelper.DefaultSampleCode, new UTF8Encoding(false));
+
+                        var win = new EraIdeWindow(dir);
+                        try
+                        {
+                            // 1. Bottom dock defaults collapsed on launch, auto-opens on RunProgram / SelectDockTab
+                            AssertTrue(!win.IsDockOpen, "Bottom dock starts collapsed on launch");
+                            win.RunProgram();
+                            AssertTrue(win.IsDockOpen, "RunProgram auto-opens bottom dock");
+                            win.SetDockOpen(false);
+                            AssertTrue(!win.IsDockOpen, "SetDockOpen(false) collapses bottom dock");
+                            win.SelectDockTab(2);
+                            AssertTrue(win.IsDockOpen, "SelectDockTab auto-opens bottom dock");
+                            AssertEqual(2, win.SelectedDockTabIndex, "SelectDockTab selects requested tab");
+                            win.SetDockOpen(false);
+                            AssertTrue(!win.IsDockOpen, "Bottom dock collapses cleanly again");
+
+                            // 2. Activity Rail panel switching & sidebar collapse/toggle
+                            AssertTrue(win.IsSidebarOpen, "Sidebar starts open on launch");
+                            AssertEqual(SidebarPanelKind.Explorer, win.ActiveSidebarPanel, "Default sidebar panel is Explorer");
+                            win.SelectSidebarPanel(SidebarPanelKind.Outline);
+                            AssertEqual(SidebarPanelKind.Outline, win.ActiveSidebarPanel, "Switched sidebar to Outline");
+                            win.SelectSidebarPanel(SidebarPanelKind.Edk);
+                            AssertEqual(SidebarPanelKind.Edk, win.ActiveSidebarPanel, "Switched sidebar to Edk");
+                            win.SelectSidebarPanel(SidebarPanelKind.Templates);
+                            AssertEqual(SidebarPanelKind.Templates, win.ActiveSidebarPanel, "Switched sidebar to Templates");
+                            win.SelectSidebarPanel(SidebarPanelKind.Explorer);
+                            AssertEqual(SidebarPanelKind.Explorer, win.ActiveSidebarPanel, "Switched sidebar back to Explorer");
+
+                            win.SetSidebarOpen(false);
+                            AssertTrue(!win.IsSidebarOpen, "SetSidebarOpen(false) collapses sidebar");
+                            win.ToggleSidebar();
+                            AssertTrue(win.IsSidebarOpen, "ToggleSidebar restores sidebar");
+
+                            // 3. Inline Find moves caret/selection cleanly
+                            win.OpenFindBar();
+                            AssertTrue(win.IsFindBarOpen, "OpenFindBar sets IsFindBarOpen");
+                            bool found = win.FindTextInEditor("add");
+                            AssertTrue(found, "FindTextInEditor locates 'add' in sample code");
+                            AssertTrue(win.CaretIndex > 0, "FindTextInEditor moves CaretIndex > 0");
+                            win.CloseFindBar();
+                            AssertTrue(!win.IsFindBarOpen, "CloseFindBar hides find bar");
+
+                            // 4. Quick Switcher search returns matching templates & EDK entries
+                            IList<string> edkMatches = win.SearchQuickItems("edk");
+                            AssertTrue(edkMatches != null && edkMatches.Count >= 2, "SearchQuickItems('edk') returns matching EDK & template items");
+                            bool hasEdkOrTemplate = false;
+                            for (int i = 0; i < edkMatches.Count; i++)
+                            {
+                                if (edkMatches[i].IndexOf("EDK", StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    hasEdkOrTemplate = true;
+                                    break;
+                                }
+                            }
+                            AssertTrue(hasEdkOrTemplate, "SearchQuickItems('edk') includes EDK matches");
+                        }
+                        finally
+                        {
+                            win.Close();
+                        }
+                    }
+                    finally
+                    {
+                        Environment.SetEnvironmentVariable("ERA_EDK_DIR", oldEdkEnv);
+                        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    threadEx = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+
+            if (threadEx != null)
+            {
+                throw new Exception("STA clean shell test failed: " + threadEx.Message, threadEx);
+            }
+        }
+
+        private static void HoverMenu_And_SmartBraceIndent_WorkCleanly_OnSta()
+        {
+            // 1. Unit-test EditorHelper smart '{' pair, Enter block indent, 4-space Tab / Shift+Tab, and Backspace
+            EditorEditResult openBrace = EditorHelper.ComputeBraceInputEdit("function main ", 14, 0, '{');
+            AssertTrue(openBrace.Handled, "{ auto-pairs into {}");
+            AssertEqual("function main {}", openBrace.Text, "Auto-paired brace text");
+            AssertEqual(15, openBrace.CaretIndex, "Caret placed inside {}");
+
+            EditorEditResult enterBlock = EditorHelper.ComputeEnterEdit(openBrace.Text, openBrace.CaretIndex, 0);
+            AssertTrue(enterBlock.Handled, "Enter inside {} expands cleanly");
+            AssertEqual("function main {\r\n    \r\n}", enterBlock.Text, "Expanded brace block uses 4-space indent");
+            AssertEqual(21, enterBlock.CaretIndex, "Caret placed on indented inner line");
+
+            EditorEditResult tabAdd = EditorHelper.ComputeTabEdit("    x = 1;", 10, 0, false);
+            AssertEqual("    x = 1;    ", tabAdd.Text, "Tab inserts 4 spaces at caret");
+            EditorEditResult shiftTab = EditorHelper.ComputeTabEdit("    x = 1;", 6, 0, true);
+            AssertEqual("x = 1;", shiftTab.Text, "Shift+Tab unindents 4 spaces cleanly");
+
+            EditorEditResult skipClose = EditorHelper.ComputeBraceInputEdit("function main {}", 15, 0, '}');
+            AssertTrue(skipClose.Handled, "} skips over auto-closed brace");
+            AssertEqual(16, skipClose.CaretIndex, "Caret advances past }");
+
+            EditorEditResult pairDel = EditorHelper.ComputePairBackspaceEdit("function main {}", 15, 0);
+            AssertTrue(pairDel.Handled, "Backspace inside empty {} removes both braces");
+            AssertEqual("function main ", pairDel.Text, "Both braces removed");
+
+            // 2. STA window test for hover-expanded horizontal menu strip & smart editor commands
+            Exception threadEx = null;
+            var thread = new Thread(delegate()
+            {
+                try
+                {
+                    string dir = Path.Combine(Path.GetTempPath(), "era_ude_hover_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(dir);
+                    try
+                    {
+                        var win = new EraIdeWindow(dir);
+                        try
+                        {
+                            AssertTrue(!win.IsHeaderMenuExpanded, "Header menu strip starts collapsed");
+                            win.ExpandHeaderMenu(true);
+                            AssertTrue(win.IsHeaderMenuExpanded, "ExpandHeaderMenu(true) reveals inline top menu strip");
+                            AssertEqual(5, win.MenuCount, "Header menu strip exposes 5 menus");
+                            win.ExpandHeaderMenu(false);
+                            AssertTrue(!win.IsHeaderMenuExpanded, "ExpandHeaderMenu(false) collapses back to clean header");
+
+                            win.CreateNewUntitledFile();
+                            win.HandleTabInEditor(false);
+                            AssertTrue(win.EditorText.Contains("    "), "Tab inserts 4 spaces in editor");
+                            win.HandleTabInEditor(true);
+                        }
+                        finally
+                        {
+                            win.Close();
+                        }
+                    }
+                    finally
+                    {
+                        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    threadEx = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+
+            if (threadEx != null)
+            {
+                throw new Exception("STA hover-menu/indent test failed: " + threadEx.Message, threadEx);
             }
         }
 

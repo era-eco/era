@@ -29,7 +29,7 @@
       "patterns": [
         {
           "name": "keyword.control.era",
-          "match": "\\b(function|using|and|returns|return|print|end|if|else|loop|break|continue|use|type|set|new|of|static|const|true|false|null)\\b"
+          "match": "\\b(function|using|and|returns|return|print|end|if|else|loop|for|while|break|continue|use|type|set|new|of|static|const|true|false|null)\\b"
         }
       ]
     },

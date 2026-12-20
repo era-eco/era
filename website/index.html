@@ -3,980 +3,181 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="ERA v0.3.0 — Readable Programming Language, Independent Register EVM, Core EDK, and Enterprise UDE by AISDOP (aisdop.tech / era.aisdop.tech).">
-  <title>ERA Programming Language v0.3.0 — era.aisdop.tech</title>
+  <title>ERA Programming Language</title>
+  <meta name="description" content="ERA is a readable, statically typed programming language by AISDOP. Learn to program with clear English-like syntax that maps to Java, C, Python, and JavaScript.">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/era-logo-32.png">
-  <link rel="shortcut icon" href="assets/era-file.ico">
   <link rel="apple-touch-icon" href="assets/era-logo-128.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <!-- Sticky Top Navigation Bar -->
+  <a class="skip-link" href="#main">Skip to content</a>
+
   <header class="site-header">
     <div class="container header-inner">
-      <a href="#top" class="brand-link" aria-label="ERA Programming Language Home">
-        <img src="assets/era-logo-32.png" alt="ERA Logo" width="32" height="32">
+      <a class="brand" href="index.html">
+        <img src="assets/era-logo-48.png" alt="" width="36" height="36">
         <span class="brand-name">ERA</span>
-        <span class="badge badge-primary" role="status">v0.3.0 Core EDK</span>
       </a>
-
-      <nav class="nav-links" aria-label="Primary navigation">
-        <a href="#download" class="nav-link">Download EDK</a>
-        <a href="#syntax" class="nav-link">Syntax</a>
-        <a href="#edk" class="nav-link">Core EDK</a>
-        <a href="#architecture" class="nav-link">Architecture</a>
-        <a href="#roadmap" class="nav-link">Roadmap</a>
-        <a href="ude-stitch.html" class="nav-link nav-link-accent">UDE Preview</a>
-      </nav>
-
-      <div class="header-actions">
-        <a href="#download" class="btn btn-secondary btn-sm">
-          <span aria-hidden="true">&#8595;</span>
-          <span>Download <span class="header-cta-label">EDK 0.3.0</span></span>
-        </a>
-        <button type="button" id="mobile-menu-toggle" class="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-nav-drawer" aria-label="Toggle navigation menu">
-          &#9776;
-        </button>
-      </div>
-    </div>
-
-    <div id="mobile-nav-drawer" class="mobile-drawer" hidden>
-      <nav class="mobile-drawer-links" aria-label="Mobile navigation">
-        <a href="#download">Download &amp; Configure EDK</a>
-        <a href="#syntax">Syntax Spotlight</a>
-        <a href="#edk">5 Core EDK Modules</a>
-        <a href="#architecture">Compiler &amp; Register EVM</a>
-        <a href="#roadmap">Roadmap</a>
-        <a href="ude-stitch.html">Launch UDE Preview</a>
-        <a href="https://github.com/era-eco/era" target="_blank" rel="noopener">GitHub (era-eco/era)</a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="index.html" aria-current="page">Home</a>
+        <a href="download.html">Download</a>
+        <a href="learn.html">Learn</a>
+        <a href="https://github.com/era-eco/era/tree/main/docs">Docs</a>
+        <a href="https://github.com/era-eco/era">GitHub</a>
       </nav>
     </div>
   </header>
 
-  <main id="top">
-    <!-- 1. Hero Section -->
-    <section class="hero-section">
-      <div class="container hero-grid">
-        <!-- Hero Left Column -->
-        <div class="hero-copy">
-          <div class="eyebrow">
-            <img src="assets/era-logo-16.png" alt="" width="16" height="16">
-            <span>AISDOP • era.aisdop.tech • Apache-2.0 Open Source</span>
-          </div>
-
-          <h1 class="hero-headline">
-            Code that reads like English. <span class="hero-gradient">Runs on its own Register VM.</span>
-          </h1>
-
-          <p class="hero-lead">
-            <strong>ERA v0.3.0</strong> delivers a complete independent toolchain —
-            <strong>Readable Language + Register EVM + Core EDK + Enterprise UDE</strong> — compiling
-            clean <code class="text-primary">.era</code> source directly to portable
-            <code class="text-secondary">.erab v1.3</code> bytecode with zero LLVM dependency.
-          </p>
-
-          <div class="pillars-row" aria-label="ERA v0.3.0 Core Pillars">
-            <span class="pillar-chip"><strong>1.</strong> Readable Language</span>
-            <span class="pillar-chip"><strong>2.</strong> Register EVM + GC</span>
-            <span class="pillar-chip"><strong>3.</strong> 5 Core EDK Modules</span>
-            <span class="pillar-chip"><strong>4.</strong> Enterprise UDE</span>
-          </div>
-
-          <div class="hero-ctas">
-            <a id="hero-download-cta" href="#download" class="btn btn-primary">
-              <span aria-hidden="true">&#8595;</span>
-              <span class="cta-stack">
-                <span>Download EDK 0.3.0</span>
-                <span id="hero-os-label" class="cta-sub">win-x64 • linux-x64 • osx-arm64</span>
-              </span>
-            </a>
-
-            <a href="ude-stitch.html" class="btn btn-secondary">
-              <span aria-hidden="true">&#9654;</span>
-              <span>Launch UDE Preview</span>
-            </a>
-
-            <a href="https://github.com/era-eco/era" target="_blank" rel="noopener" class="btn btn-outline">
-              <span>GitHub</span>
-              <span aria-hidden="true">&#8599;</span>
-            </a>
-          </div>
-
-          <div class="cmd-strip" aria-label="Quick run command">
-            <div class="cmd-strip-code">
-              <span class="cmd-prompt">$</span>
-              <code>era run examples/edk_showcase.era</code>
-            </div>
-            <button type="button" class="copy-btn" data-copy="era run examples/edk_showcase.era" aria-label="Copy command era run examples/edk_showcase.era">
-              <span class="copy-label">Copy</span>
-            </button>
-          </div>
+  <main id="main">
+    <section class="hero">
+      <div class="container hero-inner">
+        <div>
+          <h1>Your first programming language, written to be read</h1>
+          <p class="lead">ERA is a readable, statically typed language. Learn with clear, English-like code, then carry what you know straight into Java, C, Python, and JavaScript.</p>
+          <a class="btn btn-primary" href="download.html">Download ERA</a>
+          <a class="btn-link" href="learn.html">Start learning</a>
+          <p class="hero-meta">Version 0.3.0 preview &middot; Windows, Linux, and macOS &middot; Apache 2.0</p>
         </div>
+        <img class="hero-logo" src="assets/era-logo-256.png" alt="The ERA logo, an orange shrimp" width="200" height="200">
+      </div>
+    </section>
 
-        <!-- Hero Right Column: Official Mascot + 30-Second Working Snippet -->
-        <div class="hero-visual">
-          <div class="mascot-card">
-            <div class="mascot-left">
-              <div class="mascot-art-wrap">
-                <img src="assets/era-logo-256.png" alt="ERA Programming Language Mascot" width="256" height="256" class="mascot-art">
-              </div>
-              <div class="mascot-meta">
-                <span class="badge badge-secondary" style="width: fit-content;">v0.3.0 Core EDK</span>
-                <h2 class="mascot-title">ERA Toolchain &amp; Register EVM</h2>
-                <p class="mascot-desc">
-                  Natural-English generics, bare single-arg calls, compact <code class="text-secondary">.erab v1.3</code> bytecode, and built-in <code class="text-primary">era.*</code> modules.
-                </p>
-              </div>
-            </div>
-            <div class="emblem-stage">
-              <canvas id="hero-3d-canvas" width="96" height="72" aria-label="Interactive 3D ERA crystal emblem"></canvas>
-              <button type="button" id="hero-spin-boost" class="copy-btn">Spin 3D</button>
-            </div>
-          </div>
+    <section class="section">
+      <div class="container">
+        <h2>Get started</h2>
+        <p class="intro">Install the ERA Development Kit, write your first program, and set up your editor.</p>
+        <div class="cards">
+          <article class="card">
+            <h3>Download the EDK</h3>
+            <p>The compiler (<code>erac</code>), the ERA virtual machine (<code>era</code>), the standard library, and examples in one archive.</p>
+            <a class="more" href="download.html">Download and install</a>
+          </article>
+          <article class="card">
+            <h3>Learn the basics</h3>
+            <p>Variables, types, decisions, loops, and your own types, explained step by step for complete beginners.</p>
+            <a class="more" href="learn.html">Start learning</a>
+          </article>
+          <article class="card">
+            <span class="tag">Coming soon</span>
+            <h3>VS Code extension</h3>
+            <p>Syntax highlighting, live error checking, and one-click run for <code>.era</code> files, on the Visual Studio Code Marketplace.</p>
+            <a class="more" href="https://github.com/era-eco/era/tree/main/ude/vscode">See the source</a>
+          </article>
+        </div>
+      </div>
+    </section>
 
-          <!-- 30-Second Working ERA Snippet -->
-          <div class="code-window">
-            <div class="code-window-bar">
-              <div class="window-title">
-                <span class="win-dots" aria-hidden="true">
-                  <span class="win-dot win-dot-orange"></span>
-                  <span class="win-dot win-dot-muted"></span>
-                  <span class="win-dot win-dot-cyan"></span>
-                </span>
-                <img src="assets/era-logo-16.png" alt="" width="16" height="16">
-                <span>Main.era</span>
-                <span class="badge badge-neutral">30-Second Preview</span>
-              </div>
-              <button type="button" class="copy-btn" data-copy="use era.base.*&#10;use era.logging&#10;use era.security&#10;&#10;type Main {&#10;    function main {&#10;        List of String tags = new List;&#10;        tags.add &quot;Language&quot;;&#10;        tags.add using &quot;ERA&quot;;&#10;        tags.add(&quot;ERAC&quot;);&#10;&#10;        Logger log = Logger.getLogger(&quot;demo&quot;);&#10;        log.info(&quot;Primary: &quot; + tags.get 0);&#10;        print tags.get 0, Hash.sha256(&quot;era-0.3.0&quot;);&#10;    }&#10;}" aria-label="Copy Main.era snippet">
-                <span class="copy-label">Copy</span>
-              </button>
-            </div>
+    <section class="section section-alt">
+      <div class="container">
+        <h2>Readable from the first line</h2>
+        <p class="intro">An ERA program says what it does. Types are explicit, so mistakes are caught before your program runs.</p>
+        <pre><code><span class="k">type</span> Student {
+    String name;
+    <span class="k">int</span> score;
 
-            <div class="code-body">
-              <pre><code><span class="tok-kw">use</span> era.base.*
-<span class="tok-kw">use</span> era.logging
-<span class="tok-kw">use</span> era.security
+    Student <span class="k">using</span> String name <span class="k">and</span> <span class="k">int</span> score {
+        <span class="k">set</span> name = name;
+        <span class="k">set</span> score = score;
+    }
+}
 
-<span class="tok-kw">type</span> <span class="tok-type">Main</span> {
-    <span class="tok-kw">function</span> <span class="tok-fn">main</span> {
-        <span class="tok-type">List</span> <span class="tok-kw">of</span> <span class="tok-type">String</span> tags = <span class="tok-kw">new</span> <span class="tok-type">List</span>;
-        tags.<span class="tok-fn">add</span> <span class="tok-str">"Language"</span>;
-        tags.<span class="tok-fn">add</span> <span class="tok-kw">using</span> <span class="tok-str">"ERA"</span>;
-        tags.<span class="tok-fn">add</span>(<span class="tok-str">"ERAC"</span>);
-
-        <span class="tok-type">Logger</span> log = <span class="tok-type">Logger</span>.<span class="tok-fn">getLogger</span>(<span class="tok-str">"demo"</span>);
-        log.<span class="tok-fn">info</span>(<span class="tok-str">"Primary: "</span> + tags.<span class="tok-fn">get</span> <span class="tok-num">0</span>);
-        <span class="tok-kw">print</span> tags.<span class="tok-fn">get</span> <span class="tok-num">0</span>, <span class="tok-type">Hash</span>.<span class="tok-fn">sha256</span>(<span class="tok-str">"era-0.3.0"</span>);
+<span class="k">type</span> Main {
+    <span class="k">function</span> main {
+        Student ada = <span class="k">new</span> Student <span class="k">using</span> <span class="s">"Ada"</span> <span class="k">and</span> <span class="n">92</span>;
+        <span class="k">print</span> ada.name, ada.score;
     }
 }</code></pre>
-            </div>
-
-            <div class="code-footer">
-              <div>
-                <span class="text-muted">STDOUT:</span>
-                <span class="text-primary">Language</span>
-                <span class="text-muted">b2f4416ac42682c5...</span>
-              </div>
-              <span class="badge badge-success">&#10003; Compiled to .erab v1.3 • 0 warnings</span>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
 
-    <!-- 2. Java-JDK-Style "Download & Configure EDK" Section -->
-    <section id="download" class="section section-alt">
+    <section class="section">
       <div class="container">
-        <div class="section-header">
+        <h2>Learn once, read every language</h2>
+        <p class="intro">ERA gives you an English-style form to start with and the classic form used everywhere else. Both work, so moving to another language feels familiar.</p>
+        <p class="note"><strong>Coming in the next preview release.</strong> The loop forms below are built and tested on the development branch; version 0.3.0 supports <code>loop</code> with a condition and the C-style form.</p>
+        <div class="compare">
           <div>
-            <h2 class="section-title">Download &amp; Configure EDK 0.3.0</h2>
-            <p class="section-subtitle">
-              Java-JDK-style self-contained bundles — extract once, set <code class="text-primary">ERA_EDK_DIR</code>, add <code class="text-primary">bin</code> to <code class="text-primary">PATH</code>, and run <code class="text-primary">era</code> from any terminal.
-            </p>
+            <p class="code-label">ERA, English style</p>
+            <pre><code><span class="k">loop</span> i <span class="k">from</span> <span class="n">1</span> <span class="k">to</span> <span class="n">5</span> {
+    <span class="k">print</span> i;
+}
+
+<span class="k">loop each</span> name <span class="k">in</span> names {
+    <span class="k">print</span> name;
+}</code></pre>
           </div>
-          <a href="https://github.com/era-eco/era/releases/latest" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
-            <span>GitHub Releases (Latest)</span>
-            <span aria-hidden="true">&#8599;</span>
-          </a>
-        </div>
-
-        <!-- 3 Official Release Bundles -->
-        <div class="grid-3">
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h3 class="card-title">Windows x64</h3>
-                <span class="mono text-primary" style="font-size: 12.5px;">win-x64 • .zip</span>
-              </div>
-              <span class="badge badge-primary">Recommended</span>
-            </div>
-            <div class="archive-chip">era-0.3.0-win-x64.zip</div>
-            <p class="card-text">
-              Includes <code class="mono">era.cmd</code>, <code class="mono">erac.cmd</code>, Windows WPF Enterprise Desktop UDE (<code class="mono">ude.cmd</code>), <code class="mono">edk/</code>, <code class="mono">stdlib/</code>, <code class="mono">examples/</code>, and offline <code class="mono">docs/</code>.
-            </p>
-            <div class="card-footer">
-              <a href="https://github.com/era-eco/era/releases/latest" target="_blank" rel="noopener" class="btn btn-primary btn-block">
-                <span aria-hidden="true">&#8595;</span>
-                <span>Download era-0.3.0-win-x64.zip</span>
-              </a>
-            </div>
-          </article>
-
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h3 class="card-title">Linux x64</h3>
-                <span class="mono text-primary" style="font-size: 12.5px;">linux-x64 • .tar.gz</span>
-              </div>
-              <span class="badge badge-neutral">CLI + EDK</span>
-            </div>
-            <div class="archive-chip">era-0.3.0-linux-x64.tar.gz</div>
-            <p class="card-text">
-              Self-contained compiler &amp; Register EVM binaries (<code class="mono">era</code>, <code class="mono">erac</code>) with full <code class="mono">edk/</code>, <code class="mono">stdlib/</code>, and container-ready CLI layout.
-            </p>
-            <div class="card-footer">
-              <a href="https://github.com/era-eco/era/releases/latest" target="_blank" rel="noopener" class="btn btn-outline btn-block">
-                <span aria-hidden="true">&#8595;</span>
-                <span>Download era-0.3.0-linux-x64.tar.gz</span>
-              </a>
-            </div>
-          </article>
-
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h3 class="card-title">macOS Apple Silicon</h3>
-                <span class="mono text-primary" style="font-size: 12.5px;">osx-arm64 • .tar.gz</span>
-              </div>
-              <span class="badge badge-neutral">ARM64</span>
-            </div>
-            <div class="archive-chip">era-0.3.0-osx-arm64.tar.gz</div>
-            <p class="card-text">
-              Native Apple Silicon toolchain archive bundling <code class="mono">era</code>, <code class="mono">erac</code>, all 5 Core EDK modules (<code class="mono">edk/</code>), <code class="mono">stdlib/</code>, and examples.
-            </p>
-            <div class="card-footer">
-              <a href="https://github.com/era-eco/era/releases/latest" target="_blank" rel="noopener" class="btn btn-outline btn-block">
-                <span aria-hidden="true">&#8595;</span>
-                <span>Download era-0.3.0-osx-arm64.tar.gz</span>
-              </a>
-            </div>
-          </article>
-        </div>
-
-        <!-- Interactive OS Configuration Walkthrough -->
-        <div class="edk-config-box">
-          <div class="edk-config-head">
-            <div>
-              <h3 class="card-title" style="margin-bottom: 4px;">Step-by-Step EDK Environment Setup</h3>
-              <p class="step-note">Select your operating system to copy extract, <code class="text-primary">ERA_EDK_DIR</code>, <code class="text-primary">PATH</code>, and verification commands.</p>
-            </div>
-            <div role="tablist" aria-label="EDK setup operating system" class="tablist">
-              <button type="button" role="tab" id="edk-tab-win" class="tab-btn edk-os-tab" aria-selected="true" aria-controls="edk-panel-win" data-edk-os="win">
-                Windows x64 (.zip)
-              </button>
-              <button type="button" role="tab" id="edk-tab-unix" class="tab-btn edk-os-tab" aria-selected="false" aria-controls="edk-panel-unix" data-edk-os="unix">
-                Linux x64 / macOS arm64 (.tar.gz)
-              </button>
-            </div>
-          </div>
-
-          <!-- Windows x64 Panel -->
-          <div role="tabpanel" id="edk-panel-win" aria-labelledby="edk-tab-win" class="edk-os-panel">
-            <div class="steps-grid">
-              <div class="step-card">
-                <div class="step-header">
-                  <h4 class="step-title"><span class="step-num">1</span> Extract to <code>C:\Era\edk</code></h4>
-                  <button type="button" class="copy-btn" data-copy="Expand-Archive -Path .\era-0.3.0-win-x64.zip -DestinationPath $env:TEMP\era-unpack -Force&#10;New-Item -ItemType Directory -Path C:\Era -Force | Out-Null&#10;Move-Item -Path $env:TEMP\era-unpack\era-0.3.0-win-x64 -Destination C:\Era\edk" aria-label="Copy Windows extract command">
-                    <span class="copy-label">Copy</span>
-                  </button>
-                </div>
-                <p class="step-note">Download <code>era-0.3.0-win-x64.zip</code> from Releases, verify SHA-256 against <code>checksums-sha256.txt</code>, and extract directly into <code>C:\Era\edk</code>:</p>
-                <pre class="cmd-block">Expand-Archive -Path .\era-0.3.0-win-x64.zip -DestinationPath $env:TEMP\era-unpack -Force
-New-Item -ItemType Directory -Path C:\Era -Force | Out-Null
-Move-Item -Path $env:TEMP\era-unpack\era-0.3.0-win-x64 -Destination C:\Era\edk</pre>
-              </div>
-
-              <div class="step-card">
-                <div class="step-header">
-                  <h4 class="step-title"><span class="step-num">2</span> Set <code>ERA_EDK_DIR</code> &amp; <code>PATH</code></h4>
-                  <button type="button" class="copy-btn" data-copy="[Environment]::SetEnvironmentVariable('ERA_EDK_DIR', 'C:\Era\edk\edk', 'User')&#10;$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')&#10;if ($userPath -notlike '*C:\Era\edk\bin*') { [Environment]::SetEnvironmentVariable('Path', &quot;$userPath;C:\Era\edk\bin&quot;, 'User') }" aria-label="Copy Windows environment variable commands">
-                    <span class="copy-label">Copy</span>
-                  </button>
-                </div>
-                <p class="step-note">Persist user environment variables in PowerShell (re-open terminal after setting):</p>
-                <pre class="cmd-block">[Environment]::SetEnvironmentVariable('ERA_EDK_DIR', 'C:\Era\edk\edk', 'User')
-$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-if ($userPath -notlike '*C:\Era\edk\bin*') { [Environment]::SetEnvironmentVariable('Path', "$userPath;C:\Era\edk\bin", 'User') }</pre>
-              </div>
-
-              <div class="step-card">
-                <div class="step-header">
-                  <h4 class="step-title"><span class="step-num">3</span> Current Shell Quick Test</h4>
-                  <button type="button" class="copy-btn" data-copy="$env:ERA_EDK_DIR = 'C:\Era\edk\edk'&#10;$env:PATH = &quot;C:\Era\edk\bin;$env:PATH&quot;" aria-label="Copy Windows session env export">
-                    <span class="copy-label">Copy</span>
-                  </button>
-                </div>
-                <p class="step-note">Or test immediately in the active PowerShell window before opening a new shell:</p>
-                <pre class="cmd-block">$env:ERA_EDK_DIR = 'C:\Era\edk\edk'
-$env:PATH = "C:\Era\edk\bin;$env:PATH"</pre>
-              </div>
-
-              <div class="step-card">
-                <div class="step-header">
-                  <h4 class="step-title"><span class="step-num">4</span> Verify Installation &amp; Run Showcase</h4>
-                  <button type="button" class="copy-btn" data-copy="era --version&#10;erac --version&#10;era sdk&#10;era run C:\Era\edk\examples\edk_showcase.era" aria-label="Copy Windows verification commands">
-                    <span class="copy-label">Copy</span>
-                  </button>
-                </div>
-                <p class="step-note">Expected output: <code>era 0.3.0</code>, <code>erac 0.3.0</code>, 5 EDK modules listed, and live showcase execution (or run <code>era run examples/edk_showcase.era</code> inside <code>C:\Era\edk</code>):</p>
-                <pre class="cmd-block">era --version
-erac --version
-era sdk
-era run C:\Era\edk\examples\edk_showcase.era</pre>
-              </div>
-            </div>
-          </div>
-
-          <!-- Linux x64 / macOS arm64 Panel -->
-          <div role="tabpanel" id="edk-panel-unix" aria-labelledby="edk-tab-unix" class="edk-os-panel" hidden>
-            <div class="steps-grid">
-              <div class="step-card">
-                <div class="step-header">
-                  <h4 class="step-title"><span class="step-num">1</span> Extract to <code>/opt/era</code></h4>
-                  <button type="button" class="copy-btn" data-copy="sudo mkdir -p /opt/era &amp;&amp; sudo tar -xzf era-0.3.0-linux-x64.tar.gz -C /opt/era --strip-components=1" aria-label="Copy Linux/macOS extract command">
-                    <span class="copy-label">Copy</span>
-                  </button>
-                </div>
-                <p class="step-note">Use <code>era-0.3.0-linux-x64.tar.gz</code> on Linux x64 or <code>era-0.3.0-osx-arm64.tar.gz</code> on macOS arm64:</p>
-                <pre class="cmd-block">sudo mkdir -p /opt/era &amp;&amp; sudo tar -xzf era-0.3.0-linux-x64.tar.gz -C /opt/era --strip-components=1</pre>
-              </div>
-
-              <div class="step-card">
-                <div class="step-header">
-                  <h4 class="step-title"><span class="step-num">2</span> Verify SHA-256 Checksum</h4>
-                  <button type="button" class="copy-btn" data-copy="sha256sum -c --ignore-missing checksums-sha256.txt" aria-label="Copy checksum command">
-                    <span class="copy-label">Copy</span>
-                  </button>
-                </div>
-                <p class="step-note">Download <code>checksums-sha256.txt</code> from GitHub Releases (on macOS use <code>shasum -a 256 -c checksums-sha256.txt</code>):</p>
-                <pre class="cmd-block">sha256sum -c --ignore-missing checksums-sha256.txt</pre>
-              </div>
-
-              <div class="step-card">
-                <div class="step-header">
-                  <h4 class="step-title"><span class="step-num">3</span> Export <code>ERA_EDK_DIR</code> &amp; <code>PATH</code></h4>
-                  <button type="button" class="copy-btn" data-copy="export ERA_EDK_DIR=&quot;/opt/era/edk&quot;&#10;export PATH=&quot;/opt/era/bin:$PATH&quot;" aria-label="Copy bash/zsh export commands">
-                    <span class="copy-label">Copy</span>
-                  </button>
-                </div>
-                <p class="step-note">Add both lines to <code>~/.bashrc</code> or <code>~/.zshrc</code>, then reload your shell:</p>
-                <pre class="cmd-block">export ERA_EDK_DIR="/opt/era/edk"
-export PATH="/opt/era/bin:$PATH"</pre>
-              </div>
-
-              <div class="step-card">
-                <div class="step-header">
-                  <h4 class="step-title"><span class="step-num">4</span> Verify Installation &amp; Run Showcase</h4>
-                  <button type="button" class="copy-btn" data-copy="era --version&#10;erac --version&#10;era sdk&#10;era run /opt/era/examples/edk_showcase.era" aria-label="Copy Linux/macOS verify commands">
-                    <span class="copy-label">Copy</span>
-                  </button>
-                </div>
-                <p class="step-note">Prints <code>era 0.3.0</code>, <code>erac 0.3.0</code>, lists Core EDK modules, and executes the showcase (or run <code>era run examples/edk_showcase.era</code> inside <code>/opt/era</code>):</p>
-                <pre class="cmd-block">era --version
-erac --version
-era sdk
-era run /opt/era/examples/edk_showcase.era</pre>
-              </div>
-            </div>
-          </div>
-
-          <div class="verify-bar">
-            <div class="verify-links">
-              <span class="badge badge-success">&#10003; SHA-256 Verified</span>
-              <a href="https://github.com/era-eco/era/releases/latest" target="_blank" rel="noopener" class="text-link">checksums-sha256.txt &#8599;</a>
-              <a href="https://github.com/era-eco/era/blob/main/docs/INSTALL_EDK.md" target="_blank" rel="noopener" class="text-link">Full docs/INSTALL_EDK.md &#8599;</a>
-            </div>
-            <div class="mono text-muted">
-              Verify: <code class="text-primary">era --version</code> &#8594; <code class="text-success">era 0.3.0</code> &#183; <code class="text-primary">era sdk</code> &#183; <code class="text-primary">era run examples/edk_showcase.era</code>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. Beginner-Friendly Syntax Spotlight -->
-    <section id="syntax" class="section">
-      <div class="container">
-        <div class="section-header">
           <div>
-            <h2 class="section-title">Readable Syntax, Strict Static Types</h2>
-            <p class="section-subtitle">
-              Expressive English phrasing — natural generics, bare single-arg method calls, and clean constructors — checked ahead of execution.
-            </p>
-          </div>
-          <div role="tablist" aria-label="ERA syntax examples" class="tablist">
-            <button type="button" role="tab" id="tab-generics" class="tab-btn syntax-tab" aria-selected="true" aria-controls="panel-generics">
-              Generics &amp; Calls
-            </button>
-            <button type="button" role="tab" id="tab-using" class="tab-btn syntax-tab" aria-selected="false" aria-controls="panel-using">
-              Constructors &amp; using
-            </button>
-            <button type="button" role="tab" id="tab-streams" class="tab-btn syntax-tab" aria-selected="false" aria-controls="panel-streams">
-              Streams &amp; Print
-            </button>
-            <button type="button" role="tab" id="tab-primitives" class="tab-btn syntax-tab" aria-selected="false" aria-controls="panel-primitives">
-              Primitives &amp; Types
-            </button>
-          </div>
-        </div>
+            <p class="code-label">ERA, classic style</p>
+            <pre><code><span class="k">for</span> (<span class="k">int</span> i = <span class="n">1</span>; i &lt;= <span class="n">5</span>; i++) {
+    <span class="k">print</span> i;
+}
 
-        <div role="tabpanel" id="panel-generics" aria-labelledby="tab-generics" class="spotlight-panel syntax-panel">
-          <div>
-            <h3 class="card-title" style="margin-bottom: 10px;">Natural-English Generics &amp; Flexible Calls</h3>
-            <p class="card-text" style="margin-bottom: 14px;">
-              Write <code class="text-primary">List of String</code> or optional <code class="text-secondary">&lt;String&gt;</code>, and invoke single-argument methods in whichever style reads clearest: bare argument (<code class="text-primary">tags.add "Language"</code>), explicit <code class="text-secondary">using</code>, or parentheses.
-            </p>
-            <div class="pillars-row">
-              <span class="badge badge-primary">List of String</span>
-              <span class="badge badge-secondary">tags.add "Language"</span>
-              <span class="badge badge-neutral">tags.get 0</span>
-            </div>
-          </div>
-          <div class="spotlight-code-box">
-            <pre><code><span class="tok-type">List</span> <span class="tok-kw">of</span> <span class="tok-type">String</span> tags = <span class="tok-kw">new</span> <span class="tok-type">List</span>;
-tags.<span class="tok-fn">add</span> <span class="tok-str">"Language"</span>;          <span class="tok-cmt">// bare single-arg call</span>
-tags.<span class="tok-fn">add</span> <span class="tok-kw">using</span> <span class="tok-str">"ERA"</span>;         <span class="tok-cmt">// English 'using' call</span>
-tags.<span class="tok-fn">add</span>(<span class="tok-str">"ERAC"</span>);             <span class="tok-cmt">// classic parenthesized call</span>
-
-<span class="tok-kw">print</span> tags.<span class="tok-fn">get</span> <span class="tok-num">0</span>, tags.<span class="tok-fn">get</span>(<span class="tok-num">2</span>);
-<span class="tok-type">Collections</span> map = <span class="tok-kw">new</span> <span class="tok-type">Map</span> <span class="tok-kw">of</span> <span class="tok-type">Integer</span> <span class="tok-kw">and</span> <span class="tok-type">String</span>;</code></pre>
-          </div>
-        </div>
-
-        <div role="tabpanel" id="panel-using" aria-labelledby="tab-using" class="spotlight-panel syntax-panel" hidden>
-          <div>
-            <h3 class="card-title" style="margin-bottom: 10px;">Explicit Constructors &amp; Type Entrypoints</h3>
-            <p class="card-text">
-              Construct objects with <code class="text-secondary">using</code> and <code class="text-secondary">and</code>, bind fields unambiguously via <code class="text-primary">set</code>, and place <code class="text-primary">function main</code> inside any <code class="text-secondary">type</code>.
-            </p>
-          </div>
-          <div class="spotlight-code-box">
-            <pre><code><span class="tok-kw">type</span> <span class="tok-type">Student</span> {
-    <span class="tok-type">String</span> name;
-    <span class="tok-type">int</span> number;
-
-    <span class="tok-type">Student</span> <span class="tok-kw">using</span> name <span class="tok-kw">and</span> number {
-        <span class="tok-kw">set</span> name = name;
-        <span class="tok-kw">set</span> number = number;
-    }
-
-    <span class="tok-kw">function</span> <span class="tok-fn">main</span> {
-        <span class="tok-type">Student</span> st = <span class="tok-kw">new</span> <span class="tok-type">Student</span> <span class="tok-kw">using</span> <span class="tok-str">"Gokul"</span> <span class="tok-kw">and</span> <span class="tok-num">10</span>;
-        <span class="tok-kw">print</span> st.name, st.number;
-    }
+<span class="k">while</span> count &lt; <span class="n">10</span> {
+    count++;
 }</code></pre>
           </div>
         </div>
-
-        <div role="tabpanel" id="panel-streams" aria-labelledby="tab-streams" class="spotlight-panel syntax-panel" hidden>
-          <div>
-            <h3 class="card-title" style="margin-bottom: 10px;">Fluent Streams &amp; Multi-Argument Print</h3>
-            <p class="card-text">
-              Compose collection transforms with <code class="text-primary">Stream.range</code>, <code class="text-primary">filter</code>, and <code class="text-primary">map</code>, and output comma-separated values cleanly with <code class="text-secondary">print</code>.
-            </p>
-          </div>
-          <div class="spotlight-code-box">
-            <pre><code><span class="tok-type">List</span> <span class="tok-kw">of</span> <span class="tok-type">int</span> evenSquares = <span class="tok-type">Stream</span>.<span class="tok-fn">range</span>(<span class="tok-num">1</span>, <span class="tok-num">11</span>)
-    .<span class="tok-fn">filter</span>((n) =&gt; n % <span class="tok-num">2</span> == <span class="tok-num">0</span>)
-    .<span class="tok-fn">map</span>&lt;<span class="tok-type">int</span>&gt;((n) =&gt; n * n)
-    .<span class="tok-fn">toList</span>();
-
-<span class="tok-kw">print</span> <span class="tok-str">"Filtered count:"</span>, evenSquares.size;</code></pre>
-          </div>
-        </div>
-
-        <div role="tabpanel" id="panel-primitives" aria-labelledby="tab-primitives" class="spotlight-panel syntax-panel" hidden>
-          <div>
-            <h3 class="card-title" style="margin-bottom: 10px;">Strict Primitives &amp; Checked Semantics</h3>
-            <p class="card-text">
-              Clear numeric widths (<code class="text-secondary">L</code> for 64-bit longs, <code class="text-secondary">f</code> for 32-bit floats) paired with boxed <code class="text-primary">Integer</code>, <code class="text-primary">String</code>, and polymorphic <code class="text-primary">Collections</code>.
-            </p>
-          </div>
-          <div class="spotlight-code-box">
-            <pre><code><span class="tok-type">int</span> count = <span class="tok-num">42</span>;
-<span class="tok-type">long</span> bytes = <span class="tok-num">1048576L</span>;
-<span class="tok-type">float</span> ratio = <span class="tok-num">0.75f</span>;
-<span class="tok-type">double</span> precision = <span class="tok-num">3.14159265</span>;
-<span class="tok-type">bool</span> ready = <span class="tok-kw">true</span>;
-<span class="tok-type">Integer</span> boxed = count;</code></pre>
-          </div>
-        </div>
+        <p style="margin-top:20px"><a href="learn.html#loops">See every loop form and its match in other languages</a></p>
       </div>
     </section>
 
-    <!-- 4. Five Core EDK Modules Showcase -->
-    <section id="edk" class="section section-alt">
+    <section class="section section-alt">
       <div class="container">
-        <div class="section-header">
-          <div>
-            <h2 class="section-title">5 Core EDK Modules (<span class="mono text-primary">v0.3.0</span>)</h2>
-            <p class="section-subtitle">
-              Shipped inside every ERA distribution under <code class="text-primary">edk/modules/</code> and inspectable via <code class="text-primary">era sdk</code> or read-only inside the UDE.
-            </p>
-          </div>
-          <a href="ude-stitch.html" class="btn btn-secondary btn-sm">
-            <span>Browse EDK in UDE Preview</span>
-            <span aria-hidden="true">&#8594;</span>
-          </a>
-        </div>
-
-        <div class="grid-3">
+        <h2>What is ERA?</h2>
+        <div class="cards">
           <article class="card">
-            <div class="card-head">
-              <h3 class="card-title mono">era.base</h3>
-              <span class="badge badge-primary">7 modules</span>
-            </div>
-            <p class="card-text">
-              Core runtime <code class="mono">System</code>, generic <code class="mono">Collections</code> (<code class="mono">List</code>, <code class="mono">Map</code>, <code class="mono">Set</code>, <code class="mono">Optional</code>), <code class="mono">Stream</code>, <code class="mono">Math</code>, <code class="mono">Io</code>, <code class="mono">Time</code>, and <code class="mono">Regex</code>.
-            </p>
+            <h3>A complete toolchain</h3>
+            <p>ERA compiles your code to verified bytecode and runs it on the ERA virtual machine, with its own standard library. It does not depend on LLVM.</p>
           </article>
-
           <article class="card">
-            <div class="card-head">
-              <h3 class="card-title mono">era.compiler</h3>
-              <span class="badge badge-primary">Tooling API</span>
-            </div>
-            <p class="card-text">
-              Programmatic source abstractions via <code class="mono">SimpleEraFileObject.fromSource</code>, <code class="mono">fromFile</code>, <code class="mono">EraFileKind</code>, and <code class="mono">lineCount()</code>.
-            </p>
+            <h3>Built for beginners</h3>
+            <p>Compiler errors point to the exact line and column, and often suggest a fix, so you learn from every mistake.</p>
           </article>
-
           <article class="card">
-            <div class="card-head">
-              <h3 class="card-title mono">era.data</h3>
-              <span class="badge badge-primary">JSON &amp; CSV</span>
-            </div>
-            <p class="card-text">
-              Pure-ERA recursive-descent <code class="mono">Json.parse</code> / <code class="mono">Json.stringify</code> (<code class="mono">JsonValue</code>) plus RFC-4180 <code class="mono">Csv.parse</code> and <code class="mono">Csv.stringify</code>.
-            </p>
-          </article>
-
-          <article class="card">
-            <div class="card-head">
-              <h3 class="card-title mono">era.logging</h3>
-              <span class="badge badge-primary">Logger API</span>
-            </div>
-            <p class="card-text">
-              Structured <code class="mono">Logger.getLogger</code> and <code class="mono">LogLevel</code> (<code class="mono">DEBUG</code> / <code class="mono">INFO</code> / <code class="mono">WARN</code> / <code class="mono">ERROR</code>) with UTC ISO-8601 timestamps and file sinks.
-            </p>
-          </article>
-
-          <article class="card">
-            <div class="card-head">
-              <h3 class="card-title mono">era.security</h3>
-              <span class="badge badge-primary">Crypto &amp; UUID</span>
-            </div>
-            <p class="card-text">
-              Built-in <code class="mono">Hash.sha256</code>, <code class="mono">Hash.sha512</code>, <code class="mono">Hash.hmacSha256</code>, <code class="mono">Base64</code> codecs, <code class="mono">Uuid.randomV4</code>, and <code class="mono">SecureRandom</code>.
-            </p>
-          </article>
-
-          <article class="card card-accent">
-            <div class="card-head">
-              <h3 class="card-title">Enterprise UDE Preview</h3>
-              <span class="badge badge-secondary">Light / Dark</span>
-            </div>
-            <p class="card-text">
-              Explore all 5 Core EDK modules in read-only mode, switch 4 syntax themes (<code class="mono">ERA Neon</code>, <code class="mono">Monokai Shrimp</code>, <code class="mono">Nord Frost</code>, <code class="mono">Clean Daylight</code>), and inspect <code class="mono">.erab</code> bytecode.
-            </p>
-            <div class="card-footer">
-              <a href="ude-stitch.html" class="btn btn-primary btn-block">
-                <span aria-hidden="true">&#9654;</span>
-                <span>Launch UDE Preview</span>
-              </a>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5. Architecture Pipeline & Enterprise UDE -->
-    <section id="architecture" class="section">
-      <div class="container">
-        <div class="section-header">
-          <div>
-            <h2 class="section-title">Independent Compiler &amp; Register EVM Architecture</h2>
-            <p class="section-subtitle">
-              Six inspectable stages from UTF-8 source scanning to mark-and-sweep garbage collection — zero LLVM dependency required.
-            </p>
-          </div>
-          <a href="https://github.com/era-eco/era/blob/main/docs/ARCHITECTURE_INCH_BY_INCH.md" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
-            <span>Architecture Doc &#8599;</span>
-          </a>
-        </div>
-
-        <div class="grid-6">
-          <div class="stage-card">
-            <span class="stage-tag">STAGE 1</span>
-            <h3 class="stage-title">Lexer</h3>
-            <p class="stage-sub">.era tokens</p>
-          </div>
-          <div class="stage-card">
-            <span class="stage-tag">STAGE 2</span>
-            <h3 class="stage-title">Parser</h3>
-            <p class="stage-sub">Typed AST</p>
-          </div>
-          <div class="stage-card">
-            <span class="stage-tag">STAGE 3</span>
-            <h3 class="stage-title">Type Checker</h3>
-            <p class="stage-sub">Static sema pass</p>
-          </div>
-          <div class="stage-card stage-card-primary">
-            <span class="stage-tag">ARTIFACT</span>
-            <h3 class="stage-title">.erab v1.3</h3>
-            <p class="stage-sub text-primary">Portable bytecode</p>
-          </div>
-          <div class="stage-card">
-            <span class="stage-tag">STAGE 5</span>
-            <h3 class="stage-title">Loader &amp; Verifier</h3>
-            <p class="stage-sub">Bounds &amp; symbols</p>
-          </div>
-          <div class="stage-card stage-card-success">
-            <span class="stage-tag">EXECUTION</span>
-            <h3 class="stage-title">Register EVM + GC</h3>
-            <p class="stage-sub">Mark-Sweep heap</p>
-          </div>
-        </div>
-
-        <div class="ude-feature-box">
-          <div style="display: flex; flex-direction: column; gap: 14px;">
-            <div class="pillars-row">
-              <span class="badge badge-secondary">ude.cmd (Windows WPF)</span>
-              <span class="badge badge-primary">Live Syntax Highlighting</span>
-              <span class="badge badge-neutral">VS Code LSP Extension</span>
-            </div>
-            <h3 class="card-title" style="font-size: 22px;">
-              Enterprise Desktop UDE &amp; Interactive Browser Workbench
-            </h3>
-            <p class="card-text">
-              Run <code class="mono">ude.cmd</code> from your extracted Windows EDK for an enterprise desktop workbench with starter templates, workspace explorer, live syntax highlighting, Light/Dark modes, 4 syntax themes, and an integrated compiler console — or open the interactive static preview right now.
-            </p>
-            <div class="hero-ctas">
-              <a href="ude-stitch.html" class="btn btn-primary">
-                <span aria-hidden="true">&#9654;</span>
-                <span>Open Interactive UDE Preview</span>
-              </a>
-              <a href="https://github.com/era-eco/era/blob/main/docs/BEGINNERS_GUIDE.md" target="_blank" rel="noopener" class="btn btn-outline">
-                <span>Beginner&#39;s Guide &#8599;</span>
-              </a>
-            </div>
-          </div>
-
-          <div class="disasm-box">
-            <div class="disasm-head">
-              <span>erac --disasm Main.erab</span>
-              <span class="text-success">.erab v1.3</span>
-            </div>
-            <div><span class="text-muted">0000:</span> LOAD_STR    r0, "Language"</div>
-            <div><span class="text-muted">0004:</span> CALL        r1, List.add(r0)</div>
-            <div><span class="text-muted">0008:</span> CALL        r2, Logger.getLogger("demo")</div>
-            <div><span class="text-muted">000C:</span> SYSCALL     Hash.sha256("era-0.3.0") -&gt; r3</div>
-            <div class="text-primary"><span class="text-muted">0010:</span> HALT        0</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 6. Roadmap Teaser -->
-    <section id="roadmap" class="section section-alt">
-      <div class="container">
-        <div class="section-header">
-          <div>
-            <h2 class="section-title">Roadmap Toward Public Beta</h2>
-            <p class="section-subtitle">
-              Planned milestones building on the <code class="text-primary">v0.3.0 Core EDK</code> foundation toward our January 1, 2027 public beta target.
-            </p>
-          </div>
-          <span class="badge badge-secondary">Public Beta Target: Jan 1, 2027</span>
-        </div>
-
-        <div class="roadmap-grid">
-          <article class="roadmap-item">
-            <span class="badge badge-neutral" style="width: fit-content;">Planned • Exceptions</span>
-            <h3><code class="text-primary">try</code> / <code class="text-primary">catch</code> / <code class="text-primary">throw</code></h3>
-            <p>
-              Structured typed exception handling across compiler codegen and Register EVM call-frame unwinding.
-            </p>
-          </article>
-
-          <article class="roadmap-item">
-            <span class="badge badge-neutral" style="width: fit-content;">Planned • OOP</span>
-            <h3><code class="text-primary">extends</code> &amp; <code class="text-primary">interface</code></h3>
-            <p>
-              Type inheritance, interface contracts, virtual dispatch tables, and reusable enterprise module abstractions.
-            </p>
-          </article>
-
-          <article class="roadmap-item">
-            <span class="badge badge-neutral" style="width: fit-content;">Planned • Ecosystem</span>
-            <h3>HTTP &amp; AI Ecosystem</h3>
-            <p>
-              First-class networking modules, TLS HTTP client/server APIs, and structured AI integration toolkits.
-            </p>
-          </article>
-
-          <article class="roadmap-item">
-            <span class="badge badge-neutral" style="width: fit-content;">Planned • Backend</span>
-            <h3><code class="text-secondary">EraBackendFramework</code></h3>
-            <p>
-              Batteries-included Dockerized backend framework built natively on ERA, Core EDK, and the Register EVM.
-            </p>
+            <h3>Open source</h3>
+            <p>ERA is an AISDOP product, released under the Apache License 2.0. The public beta is targeted for January 1, 2027.</p>
           </article>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- 7. Professional Footer -->
-  <footer id="docs" class="site-footer">
+  <footer class="site-footer">
     <div class="container">
-      <div class="footer-top">
-        <div class="footer-brand">
-          <img src="assets/era-logo-32.png" alt="ERA Logo" width="28" height="28">
-          <span class="brand-name" style="font-size: 17px;">ERA Programming Language</span>
-          <span class="badge badge-neutral">era.aisdop.tech</span>
+      <div class="footer-grid">
+        <div>
+          <h4>ERA</h4>
+          <ul>
+            <li><a href="download.html">Download</a></li>
+            <li><a href="learn.html">Learn</a></li>
+            <li><a href="https://github.com/era-eco/era/releases">Release notes</a></li>
+          </ul>
         </div>
-
-        <nav class="footer-nav" aria-label="Footer documentation and repository links">
-          <a href="https://github.com/era-eco/era/blob/main/docs/INSTALL_EDK.md" target="_blank" rel="noopener">docs/INSTALL_EDK.md</a>
-          <a href="https://github.com/era-eco/era/blob/main/docs/BEGINNERS_GUIDE.md" target="_blank" rel="noopener">Beginner&#39;s Guide</a>
-          <a href="https://github.com/era-eco/era/blob/main/docs/STDLIB_REFERENCE.md" target="_blank" rel="noopener">Stdlib Reference</a>
-          <a href="https://github.com/era-eco/era/releases/latest" target="_blank" rel="noopener">Releases</a>
-          <a href="https://github.com/era-eco" target="_blank" rel="noopener">era-eco GitHub Org</a>
-          <a href="https://github.com/era-eco/era/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0 License</a>
-        </nav>
+        <div>
+          <h4>Documentation</h4>
+          <ul>
+            <li><a href="https://github.com/era-eco/era/blob/main/docs/INSTALL_EDK.md">Installation guide</a></li>
+            <li><a href="https://github.com/era-eco/era/blob/main/docs/BEGINNERS_GUIDE.md">Beginner's guide</a></li>
+            <li><a href="https://github.com/era-eco/era/blob/main/docs/STDLIB_REFERENCE.md">Standard library</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Community</h4>
+          <ul>
+            <li><a href="https://github.com/era-eco/era">GitHub</a></li>
+            <li><a href="https://github.com/era-eco/era/issues">Report an issue</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>AISDOP</h4>
+          <ul>
+            <li><a href="https://aisdop.tech">aisdop.tech</a></li>
+            <li><a href="https://github.com/era-eco/era/blob/main/LICENSE">Apache License 2.0</a></li>
+          </ul>
+        </div>
       </div>
-
-      <div class="footer-bottom">
-        <p class="mono" style="margin: 0;">
-          ERA v0.3.0 Core EDK • Public Beta Target: Jan 1, 2027 • AISDOP (<a href="https://aisdop.tech" target="_blank" rel="noopener" class="text-primary">aisdop.tech</a> / <a href="https://era.aisdop.tech" target="_blank" rel="noopener" class="text-primary">era.aisdop.tech</a>)
-        </p>
-        <p style="margin: 0;">
-          Independent compiler, <code class="mono">.erab</code> bytecode format, Register EVM, and Enterprise UDE.
-        </p>
-      </div>
+      <p class="footer-bottom">&copy; 2026 AISDOP. ERA is a preview release; features and dates may change.</p>
     </div>
   </footer>
-
-  <script>
-    (function () {
-      /* 1. Mobile Navigation Toggle */
-      var menuBtn = document.getElementById('mobile-menu-toggle');
-      var menuDrawer = document.getElementById('mobile-nav-drawer');
-      if (menuBtn && menuDrawer) {
-        menuBtn.addEventListener('click', function () {
-          var expanded = menuBtn.getAttribute('aria-expanded') === 'true';
-          menuBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-          if (expanded) {
-            menuDrawer.setAttribute('hidden', '');
-          } else {
-            menuDrawer.removeAttribute('hidden');
-          }
-        });
-        menuDrawer.querySelectorAll('a').forEach(function (link) {
-          link.addEventListener('click', function () {
-            menuBtn.setAttribute('aria-expanded', 'false');
-            menuDrawer.setAttribute('hidden', '');
-          });
-        });
-      }
-
-      /* 2. OS Auto-Detection for Hero CTA & Default EDK Setup Tab */
-      var osLabel = document.getElementById('hero-os-label');
-      var ua = navigator.userAgent || '';
-      var detectedOs = 'win';
-      if (ua.indexOf('Mac') !== -1) {
-        detectedOs = 'unix';
-        if (osLabel) osLabel.textContent = 'Detected: macOS (osx-arm64)';
-      } else if (ua.indexOf('Linux') !== -1 && ua.indexOf('Android') === -1) {
-        detectedOs = 'unix';
-        if (osLabel) osLabel.textContent = 'Detected: Linux (linux-x64)';
-      } else if (ua.indexOf('Win') !== -1) {
-        detectedOs = 'win';
-        if (osLabel) osLabel.textContent = 'Detected: Windows (win-x64)';
-      }
-
-      /* 3. Interactive EDK Setup OS Tabs (Windows x64 vs Linux/macOS) */
-      var edkTabs = document.querySelectorAll('.edk-os-tab');
-      var edkPanels = document.querySelectorAll('.edk-os-panel');
-      function selectEdkOs(osKey) {
-        edkTabs.forEach(function (tab) {
-          var active = tab.getAttribute('data-edk-os') === osKey;
-          tab.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        edkPanels.forEach(function (panel) {
-          if (panel.id === 'edk-panel-' + osKey) {
-            panel.removeAttribute('hidden');
-          } else {
-            panel.setAttribute('hidden', '');
-          }
-        });
-      }
-      edkTabs.forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          selectEdkOs(tab.getAttribute('data-edk-os'));
-        });
-      });
-      selectEdkOs(detectedOs);
-
-      /* 4. Syntax Spotlight Tabs */
-      var syntaxTabs = document.querySelectorAll('.syntax-tab');
-      var syntaxPanels = document.querySelectorAll('.syntax-panel');
-      syntaxTabs.forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          var targetId = tab.getAttribute('aria-controls');
-          syntaxTabs.forEach(function (t) {
-            t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
-          });
-          syntaxPanels.forEach(function (panel) {
-            if (panel.id === targetId) {
-              panel.removeAttribute('hidden');
-            } else {
-              panel.setAttribute('hidden', '');
-            }
-          });
-        });
-      });
-
-      /* 5. Copy-to-Clipboard with Safe Fallback */
-      function copyTextToClipboard(text, onDone) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(onDone, function () {
-            fallbackCopy(text, onDone);
-          });
-        } else {
-          fallbackCopy(text, onDone);
-        }
-      }
-      function fallbackCopy(text, onDone) {
-        var ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch (err) {}
-        document.body.removeChild(ta);
-        if (onDone) onDone();
-      }
-      document.querySelectorAll('.copy-btn[data-copy]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var text = btn.getAttribute('data-copy') || '';
-          var label = btn.querySelector('.copy-label');
-          copyTextToClipboard(text, function () {
-            btn.classList.add('copied');
-            if (label) {
-              var prev = label.textContent;
-              label.textContent = 'Copied!';
-              setTimeout(function () {
-                label.textContent = prev;
-                btn.classList.remove('copied');
-              }, 1600);
-            }
-          });
-        });
-      });
-
-      /* 6. Interactive 3D Faceted Crystal Emblem (Zero Dependencies) */
-      var heroCanvas = document.getElementById('hero-3d-canvas');
-      var spinBtn = document.getElementById('hero-spin-boost');
-      if (heroCanvas && heroCanvas.getContext) {
-        var verts = [
-          [ 0.05, -0.78,  0.34], [ 0.48, -0.45,  0.08], [-0.38, -0.35,  0.10],
-          [ 0.10, -0.18,  0.42], [ 0.60,  0.04, -0.05], [-0.44,  0.14,  0.05],
-          [ 0.16,  0.26,  0.36], [ 0.45,  0.42,  0.00], [-0.24,  0.54,  0.16],
-          [ 0.04,  0.80,  0.22], [ 0.48,  0.90, -0.10], [-0.40,  0.88, -0.08],
-          [ 0.08,  0.05, -0.38], [ 0.10,  0.48, -0.34], [-0.64, -0.04, -0.12]
-        ];
-        var faces = [
-          { idx: [0, 1, 3], color: [255, 140, 92] }, { idx: [0, 3, 2], color: [242, 101, 34] },
-          { idx: [1, 4, 3], color: [242, 101, 34] }, { idx: [3, 4, 6], color: [207, 76, 2] },
-          { idx: [2, 3, 5], color: [207, 76, 2] },   { idx: [3, 6, 5], color: [242, 101, 34] },
-          { idx: [2, 5, 14], color: [255, 140, 92] },{ idx: [4, 7, 6], color: [185, 65, 4] },
-          { idx: [5, 6, 8], color: [255, 140, 92] }, { idx: [6, 7, 9], color: [242, 101, 34] },
-          { idx: [6, 9, 8], color: [207, 76, 2] },   { idx: [8, 9, 11], color: [255, 140, 92] },
-          { idx: [9, 10, 7], color: [166, 59, 0] },  { idx: [1, 12, 4], color: [140, 46, 0] },
-          { idx: [4, 12, 13], color: [120, 38, 0] }, { idx: [4, 13, 7], color: [155, 52, 0] },
-          { idx: [2, 14, 12], color: [160, 56, 2] }
-        ];
-        function rot(p, rx, ry) {
-          var cy = Math.cos(ry), sy = Math.sin(ry);
-          var x1 = p[0] * cy - p[2] * sy;
-          var z1 = p[0] * sy + p[2] * cy;
-          var cx = Math.cos(rx), sx = Math.sin(rx);
-          return [x1, p[1] * cx - z1 * sx, p[1] * sx + z1 * cx];
-        }
-        var angleY = 0.25, targetX = 0, targetY = 0, impulse = 0;
-        window.addEventListener('pointermove', function (e) {
-          targetY = ((e.clientX / window.innerWidth) - 0.5) * 0.85;
-          targetX = ((e.clientY / window.innerHeight) - 0.5) * 0.4;
-        });
-        if (spinBtn) {
-          spinBtn.addEventListener('click', function () { impulse = 0.28; });
-        }
-        function drawEmblem() {
-          var ctx = heroCanvas.getContext('2d');
-          var w = heroCanvas.width, h = heroCanvas.height;
-          ctx.clearRect(0, 0, w, h);
-          angleY += 0.011 + impulse;
-          impulse *= 0.94;
-          var rx = targetX + Math.sin(angleY * 0.7) * 0.08;
-          var ry = angleY + targetY * 0.5;
-          var scalePx = 27, fov = 400, cx = w * 0.5, cy = h * 0.52;
-          var tris = [];
-          for (var i = 0; i < faces.length; i++) {
-            var f = faces[i];
-            var a = rot(verts[f.idx[0]], rx, ry);
-            var b = rot(verts[f.idx[1]], rx, ry);
-            var c = rot(verts[f.idx[2]], rx, ry);
-            var pts = [a, b, c].map(function (pt) {
-              var pz = pt[2] * scalePx;
-              var d = fov / (fov + pz);
-              return { x: cx + pt[0] * scalePx * d, y: cy + pt[1] * scalePx * d, z: pz };
-            });
-            var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-            var vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-            var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-            var len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-            var shade = 0.56 + 0.48 * Math.max(-0.2, (nx * -0.4 + ny * -0.5 + nz * 0.75) / len);
-            tris.push({
-              pts: pts,
-              avgZ: (pts[0].z + pts[1].z + pts[2].z) / 3,
-              r: Math.min(255, Math.round(f.color[0] * shade)),
-              g: Math.min(255, Math.round(f.color[1] * shade)),
-              b: Math.min(255, Math.round(f.color[2] * shade))
-            });
-          }
-          tris.sort(function (m, n) { return n.avgZ - m.avgZ; });
-          for (var j = 0; j < tris.length; j++) {
-            var t = tris[j];
-            ctx.beginPath();
-            ctx.moveTo(t.pts[0].x, t.pts[0].y);
-            ctx.lineTo(t.pts[1].x, t.pts[1].y);
-            ctx.lineTo(t.pts[2].x, t.pts[2].y);
-            ctx.closePath();
-            ctx.fillStyle = 'rgb(' + t.r + ',' + t.g + ',' + t.b + ')';
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(99, 229, 218, 0.28)';
-            ctx.lineWidth = 0.85;
-            ctx.stroke();
-          }
-          requestAnimationFrame(drawEmblem);
-        }
-        requestAnimationFrame(drawEmblem);
-      }
-    })();
-  </script>
 </body>
 </html>

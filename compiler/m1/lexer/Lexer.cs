@@ -36,6 +36,8 @@ namespace Era.M1.Compiler.Lexer
             { "if", TokenKind.KwIf },
             { "else", TokenKind.KwElse },
             { "loop", TokenKind.KwLoop },
+            { "for", TokenKind.KwFor },
+            { "while", TokenKind.KwWhile },
             { "break", TokenKind.KwBreak },
             { "continue", TokenKind.KwContinue },
             { "List", TokenKind.KwList },

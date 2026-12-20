@@ -6,6 +6,20 @@ using System.Text;
 
 namespace Era.Ude.Desktop
 {
+    public sealed class EditorEditResult
+    {
+        public bool Handled { get; private set; }
+        public string Text { get; private set; }
+        public int CaretIndex { get; private set; }
+
+        public EditorEditResult(bool handled, string text, int caretIndex)
+        {
+            Handled = handled;
+            Text = text ?? string.Empty;
+            CaretIndex = caretIndex;
+        }
+    }
+
     // Pure helpers for line-number gutter text, cursor coordinates, breadcrumbs, status text, and sample snippets.
     public static class EditorHelper
     {
@@ -247,6 +261,312 @@ namespace Era.Ude.Desktop
                     column++;
                 }
             }
+        }
+
+        public static EditorEditResult ComputeTabEdit(string text, int selectionStart, int selectionLength, bool unindent)
+        {
+            string source = text ?? string.Empty;
+            int start = Math.Max(0, Math.Min(selectionStart, source.Length));
+            int len = Math.Max(0, Math.Min(selectionLength, source.Length - start));
+            const string TabSpaces = "    ";
+
+            if (len == 0 && !unindent)
+            {
+                string updated = source.Substring(0, start) + TabSpaces + source.Substring(start);
+                return new EditorEditResult(true, updated, start + TabSpaces.Length);
+            }
+
+            if (len == 0 && unindent)
+            {
+                int lineStart = FindLineStart(source, start);
+                int removeCount = CountIndentToRemove(source, lineStart);
+                if (removeCount == 0)
+                {
+                    return new EditorEditResult(true, source, start);
+                }
+                string updated = source.Substring(0, lineStart) + source.Substring(lineStart + removeCount);
+                int newCaret = Math.Max(lineStart, start - removeCount);
+                return new EditorEditResult(true, updated, newCaret);
+            }
+
+            int blockStart = FindLineStart(source, start);
+            int endIdx = start + len;
+            int blockEnd = endIdx;
+            if (endIdx > blockStart && source[endIdx - 1] == '\n')
+            {
+                blockEnd = endIdx - 1;
+            }
+            blockEnd = FindLineEnd(source, blockEnd);
+
+            string slice = source.Substring(blockStart, blockEnd - blockStart);
+            var sb = new StringBuilder(slice.Length + 32);
+            int pos = 0;
+            int caretDelta = 0;
+            int lineNum = 0;
+            while (pos <= slice.Length)
+            {
+                int nlPos = slice.IndexOf('\n', pos);
+                int segEnd = nlPos >= 0 ? nlPos : slice.Length;
+                string lineContent = slice.Substring(pos, segEnd - pos);
+
+                if (!unindent)
+                {
+                    if (lineContent.Length > 0 || segEnd > pos || lineNum == 0)
+                    {
+                        sb.Append(TabSpaces);
+                        sb.Append(lineContent);
+                        caretDelta += TabSpaces.Length;
+                    }
+                    else
+                    {
+                        sb.Append(lineContent);
+                    }
+                }
+                else
+                {
+                    int rm = CountIndentToRemove(lineContent, 0);
+                    sb.Append(lineContent.Substring(rm));
+                    caretDelta -= rm;
+                }
+
+                if (nlPos < 0)
+                {
+                    break;
+                }
+                sb.Append('\n');
+                pos = nlPos + 1;
+                lineNum++;
+            }
+
+            string resultText = source.Substring(0, blockStart) + sb.ToString() + source.Substring(blockEnd);
+            int nextCaret = Math.Max(blockStart, Math.Min(resultText.Length, endIdx + caretDelta));
+            return new EditorEditResult(true, resultText, nextCaret);
+        }
+
+        public static EditorEditResult ComputeEnterEdit(string text, int selectionStart, int selectionLength)
+        {
+            string source = text ?? string.Empty;
+            int start = Math.Max(0, Math.Min(selectionStart, source.Length));
+            int len = Math.Max(0, Math.Min(selectionLength, source.Length - start));
+            int afterStart = start + len;
+
+            string nl = source.IndexOf('\n') >= 0 && source.IndexOf("\r\n", StringComparison.Ordinal) < 0 ? "\n" : "\r\n";
+            int lineStart = FindLineStart(source, start);
+            string baseIndent = ExtractLeadingWhitespace(source, lineStart, start);
+
+            string beforeOnLine = source.Substring(lineStart, start - lineStart).TrimEnd(' ', '\t');
+            int lineEnd = FindLineEnd(source, afterStart);
+            string afterOnLine = source.Substring(afterStart, lineEnd - afterStart).TrimStart(' ', '\t');
+
+            bool opensBrace = beforeOnLine.EndsWith("{", StringComparison.Ordinal);
+            bool closesBraceImmediately = opensBrace && afterOnLine.StartsWith("}", StringComparison.Ordinal);
+
+            if (closesBraceImmediately)
+            {
+                string innerIndent = baseIndent + "    ";
+                string insertion = nl + innerIndent + nl + baseIndent;
+                string updated = source.Substring(0, start) + insertion + source.Substring(afterStart);
+                return new EditorEditResult(true, updated, start + nl.Length + innerIndent.Length);
+            }
+
+            if (opensBrace)
+            {
+                string innerIndent = baseIndent + "    ";
+                string insertion = nl + innerIndent;
+                string updated = source.Substring(0, start) + insertion + source.Substring(afterStart);
+                return new EditorEditResult(true, updated, start + insertion.Length);
+            }
+
+            if (baseIndent.Length > 0)
+            {
+                string insertion = nl + baseIndent;
+                string updated = source.Substring(0, start) + insertion + source.Substring(afterStart);
+                return new EditorEditResult(true, updated, start + insertion.Length);
+            }
+
+            string plainInsertion = nl;
+            string plainUpdated = source.Substring(0, start) + plainInsertion + source.Substring(afterStart);
+            return new EditorEditResult(true, plainUpdated, start + plainInsertion.Length);
+        }
+
+        public static EditorEditResult ComputeBraceInputEdit(string text, int selectionStart, int selectionLength, char ch)
+        {
+            string source = text ?? string.Empty;
+            int start = Math.Max(0, Math.Min(selectionStart, source.Length));
+            int len = Math.Max(0, Math.Min(selectionLength, source.Length - start));
+            int afterStart = start + len;
+
+            if (ch == '{')
+            {
+                if (IsInsideStringOrComment(source, start))
+                {
+                    return new EditorEditResult(false, source, start);
+                }
+
+                if (len > 0)
+                {
+                    string wrapped = "{" + source.Substring(start, len) + "}";
+                    string updatedWrap = source.Substring(0, start) + wrapped + source.Substring(afterStart);
+                    return new EditorEditResult(true, updatedWrap, start + wrapped.Length);
+                }
+
+                if (afterStart < source.Length)
+                {
+                    char nextCh = source[afterStart];
+                    if (nextCh != '\r' && nextCh != '\n' && nextCh != ' ' && nextCh != '\t' &&
+                        nextCh != ')' && nextCh != ']' && nextCh != '}' && nextCh != ',' && nextCh != ';')
+                    {
+                        return new EditorEditResult(false, source, start);
+                    }
+                }
+
+                string updatedPair = source.Substring(0, start) + "{}" + source.Substring(afterStart);
+                return new EditorEditResult(true, updatedPair, start + 1);
+            }
+
+            if (ch == '}' && len == 0 && start < source.Length && source[start] == '}' && !IsInsideStringOrComment(source, start))
+            {
+                return new EditorEditResult(true, source, start + 1);
+            }
+
+            return new EditorEditResult(false, source, start);
+        }
+
+        public static EditorEditResult ComputePairBackspaceEdit(string text, int selectionStart, int selectionLength)
+        {
+            string source = text ?? string.Empty;
+            if (selectionLength != 0 || selectionStart <= 0 || selectionStart >= source.Length)
+            {
+                return new EditorEditResult(false, source, selectionStart);
+            }
+
+            if (source[selectionStart - 1] == '{' && source[selectionStart] == '}' && !IsInsideStringOrComment(source, selectionStart))
+            {
+                string updated = source.Substring(0, selectionStart - 1) + source.Substring(selectionStart + 1);
+                return new EditorEditResult(true, updated, selectionStart - 1);
+            }
+
+            return new EditorEditResult(false, source, selectionStart);
+        }
+
+        private static bool IsInsideStringOrComment(string source, int index)
+        {
+            bool inString = false;
+            bool inLineComment = false;
+            bool inBlockComment = false;
+            bool escaped = false;
+            int limit = Math.Min(index, source.Length);
+
+            for (int i = 0; i < limit; i++)
+            {
+                char c = source[i];
+                char next = (i + 1 < limit) ? source[i + 1] : '\0';
+
+                if (inLineComment)
+                {
+                    if (c == '\n')
+                    {
+                        inLineComment = false;
+                    }
+                    continue;
+                }
+                if (inBlockComment)
+                {
+                    if (c == '*' && next == '/')
+                    {
+                        inBlockComment = false;
+                        i++;
+                    }
+                    continue;
+                }
+                if (inString)
+                {
+                    if (escaped)
+                    {
+                        escaped = false;
+                        continue;
+                    }
+                    if (c == '\\')
+                    {
+                        escaped = true;
+                        continue;
+                    }
+                    if (c == '"')
+                    {
+                        inString = false;
+                    }
+                    else if (c == '\n')
+                    {
+                        inString = false;
+                    }
+                    continue;
+                }
+
+                if (c == '"')
+                {
+                    inString = true;
+                }
+                else if (c == '/' && next == '/')
+                {
+                    inLineComment = true;
+                    i++;
+                }
+                else if (c == '/' && next == '*')
+                {
+                    inBlockComment = true;
+                    i++;
+                }
+            }
+
+            return inString || inLineComment || inBlockComment;
+        }
+
+        private static int FindLineStart(string text, int pos)
+        {
+            int idx = Math.Max(0, Math.Min(pos, text.Length));
+            while (idx > 0 && text[idx - 1] != '\n')
+            {
+                idx--;
+            }
+            return idx;
+        }
+
+        private static int FindLineEnd(string text, int pos)
+        {
+            int idx = Math.Max(0, Math.Min(pos, text.Length));
+            while (idx < text.Length && text[idx] != '\r' && text[idx] != '\n')
+            {
+                idx++;
+            }
+            return idx;
+        }
+
+        private static string ExtractLeadingWhitespace(string text, int lineStart, int limit)
+        {
+            int idx = lineStart;
+            while (idx < limit && (text[idx] == ' ' || text[idx] == '\t'))
+            {
+                idx++;
+            }
+            return text.Substring(lineStart, idx - lineStart);
+        }
+
+        private static int CountIndentToRemove(string text, int lineStart)
+        {
+            if (lineStart >= text.Length)
+            {
+                return 0;
+            }
+            if (text[lineStart] == '\t')
+            {
+                return 1;
+            }
+            int spaces = 0;
+            while (spaces < 4 && (lineStart + spaces) < text.Length && text[lineStart + spaces] == ' ')
+            {
+                spaces++;
+            }
+            return spaces;
         }
     }
 }

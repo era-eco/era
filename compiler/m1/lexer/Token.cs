@@ -26,6 +26,8 @@ namespace Era.M1.Compiler.Lexer
         KwIf,
         KwElse,
         KwLoop,
+        KwFor,
+        KwWhile,
         KwBreak,
         KwContinue,
         KwList,

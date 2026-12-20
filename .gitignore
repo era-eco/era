@@ -1,5 +1,7 @@
 # Build outputs and compiled artifacts
 build/
+dist/
+node_modules/
 bin/
 obj/
 *.exe

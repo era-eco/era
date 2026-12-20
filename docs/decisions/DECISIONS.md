@@ -53,3 +53,15 @@ Record decisions here with date, status, context, options, consequences, and app
 ## Explicitly open
 
 Native machine-code JIT/AOT backend design (`Pass 4D`), Linux/Docker target emitter, UDE Phase 2 feature scope, backend cloud host selection, production security controls, and post-v0.1 arbitrary-precision `BigInt` promotion rules.
+
+## Accepted beginner loop syntax (2026-12-16)
+
+- **Decision:** [LOOP_SYNTAX_DECISION_2026-12-16.md](LOOP_SYNTAX_DECISION_2026-12-16.md) (approved by the product owner in chat, 2026-12-16).
+- **Summary:** Add English-style counting loops (`from ... to|until ... [step]`, both word orders), `loop each`, `loop while`, `while`, and `for` (with or without parentheses), keeping the existing `loop` forms. `to` includes the end and `until` excludes it everywhere, which changes `Stream.range(a to b)`. `for` and `while` become reserved keywords.
+
+## Proposals and decisions of 2026-12-20
+
+- **C runtime (Accepted):** [C_RUNTIME_PROPOSAL_2026-12-20.md](C_RUNTIME_PROPOSAL_2026-12-20.md). Replace the C# VM with a C11/GCC runtime using isolates, nursery bump allocation, and a generational GC; `.erab` stays the contract. D1–D7 accepted as recommended; D5: signed development builds plus Linux CI. Not implemented yet.
+- **Guardian and adaptive runtime (Accepted):** [GUARDIAN_AND_ADAPTIVE_RUNTIME_DECISION_2026-12-20.md](GUARDIAN_AND_ADAPTIVE_RUNTIME_DECISION_2026-12-20.md). Deterministic compile-time checks (Guardian), readable runtime errors with source lines, self-tuning memory in the C runtime, and an optional local AI Assistant Nebula kept out of the compile and run path. Details G1–G4 open. Not implemented yet.
+- **Package naming (Accepted):** [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md). Rename Space to Cosmos (environment), Nebula (package), and Star (module), with the old names as aliases for one release. N1–N6 accepted as recommended. Not implemented yet.
+- **Object-oriented programming (Accepted):** [OOP_PROPOSAL_2026-12-20.md](OOP_PROPOSAL_2026-12-20.md). Visibility, interfaces, single inheritance, abstract types, enums, and `match`, in phases A → B → C. O1–O7 accepted as recommended. Not implemented yet.

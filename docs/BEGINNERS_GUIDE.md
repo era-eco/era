@@ -185,22 +185,60 @@ function main {
 }
 ```
 
-### `loop` (Condition Loops and Counted Loops)
+### Loops
 
-ERA uses one clean keyword — `loop` — instead of separate `while` and `for` keywords:
+ERA gives every kind of loop an English-style form and the classic form you will meet in Java, C, and JavaScript. Both compile to the same thing, so pick whichever reads best.
+
+> These forms arrive in the next preview release. `0.3.0` supports `loop cond { }` and `loop int i = 0; i < n; i++ { }`.
+
+**Counting.** `to` includes the end; `until` stops just before it. `step` changes how much the counter moves each time; the end and the step are worked out once, before the loop starts.
 
 ```era
 function main {
-    // 1. Condition loop (like 'while')
-    int n = 3;
-    loop n > 0 {
-        print "Countdown:", n;
-        n--;
-    }
+    loop i from 1 to 5 { print i; }                // 1 2 3 4 5
+    loop int i from 0 until 5 { print i; }         // 0 1 2 3 4
+    loop from i = 0 to 10 step 2 { print i; }      // 0 2 4 6 8 10
+    loop i from 10 to 1 step -3 { print i; }       // 10 7 4 1
+}
+```
 
-    // 2. Counted 3-part loop (like 'for')
+Counting down needs a negative `step`; `loop i from 10 to 1` without one is a compile error, and so is `step 0`.
+
+**Every item in a list.**
+
+```era
+function main {
+    List of String names = new List;
+    names.add using "Ada";
+    names.add using "Lin";
+
+    loop each name in names {
+        print name;
+    }
+    loop each String name in names { print name; }   // with an explicit type
+}
+```
+
+`loop each` works on any `List`.
+
+**While a condition is true.** All three lines mean the same thing:
+
+```era
+function main {
+    int n = 0;
+    loop while n < 3 { n++; }
+    while n < 6 { n++; }
+    loop n < 9 { n++; }
+    print n;   // 9
+}
+```
+
+**Classic three-part loop.** Parentheses are optional:
+
+```era
+function main {
     int sum = 0;
-    loop int i = 1; i <= 6; i++ {
+    for (int i = 1; i <= 6; i++) {
         if i == 3 {
             continue;    // skip 3
         }
@@ -210,8 +248,20 @@ function main {
         sum = sum + i;
     }
     print "Sum:", sum;   // 1 + 2 + 4 + 5 = 12
+
+    for int i = 0; i < 2; i++ { print i; }
+    loop int i = 0; i < 2; i++ { print i; }
 }
 ```
+
+| ERA | Java | Python |
+|---|---|---|
+| `loop i from 0 until n` | `for (int i = 0; i < n; i++)` | `for i in range(0, n):` |
+| `loop i from 1 to n` | `for (int i = 1; i <= n; i++)` | `for i in range(1, n + 1):` |
+| `loop each x in items` | `for (var x : items)` | `for x in items:` |
+| `while ok` | `while (ok)` | `while ok:` |
+
+`for` and `while` are keywords, so they cannot be variable names. `from`, `to`, `until`, `step`, `each`, and `in` are only special inside a loop header.
 
 ---
 
@@ -395,7 +445,7 @@ ERA's compiler (`erac`) checks your code before running and gives friendly hints
 | Putting `3000000000` in `int` | `Integer literal '3000000000' is out of range for 32-bit int (-2147483648..2147483647); use '3000000000L' for long` | Add `L` suffix and use `long` |
 | Assigning `double` to `int` | `Expected a 'int' value, but got 'double'` | Call `.toInt()` explicitly |
 | Nesting `using` without `()` | `Use parentheses when nesting a 'using' call` | Write `f using (g using x) and y` or `f(g(x), y)` |
-| Using `while` or `for` | `Undefined variable` / syntax error | Use `loop cond { ... }` or `loop int i = 0; i < n; i++ { ... }` |
+| Writing `loop int i = 0 until n` | `To count with 'until', write 'loop int i from <start> until <end>' or 'loop from int i = <start> until <end>'` | Use `from`: `loop int i from 0 until n` |
 
 ---
 

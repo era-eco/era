@@ -46,6 +46,8 @@ namespace Era.Ude.Desktop
         public SolidColorBrush Error { get; private set; }
         public SolidColorBrush ErrorSoft { get; private set; }
         public SolidColorBrush Brace { get; private set; }
+        public SolidColorBrush RailSurface { get; private set; }
+        public SolidColorBrush PillSurface { get; private set; }
 
         public UiPalette(
             UiColorMode mode,
@@ -89,6 +91,57 @@ namespace Era.Ude.Desktop
             Error = ThemeManager.BrushFromHex(errorHex);
             ErrorSoft = ThemeManager.BrushFromHex(errorSoftHex);
             Brace = ThemeManager.BrushFromHex(braceHex);
+            RailSurface = ThemeManager.BrushFromHex(mode == UiColorMode.Light ? "#E9EEF5" : "#080B11");
+            PillSurface = ThemeManager.BrushFromHex(mode == UiColorMode.Light ? "#E6ECF4" : "#171F2E");
+        }
+
+        public UiPalette(
+            UiColorMode mode,
+            string modeName,
+            string chromeHex,
+            string panelHex,
+            string panelHoverHex,
+            string editorHex,
+            string activeLineHex,
+            string borderHex,
+            string textHex,
+            string mutedHex,
+            string accentHex,
+            string accentFgHex,
+            string accentSoftHex,
+            string orangeHex,
+            string orangeSoftHex,
+            string passHex,
+            string passSoftHex,
+            string errorHex,
+            string errorSoftHex,
+            string braceHex,
+            string railSurfaceHex,
+            string pillSurfaceHex)
+            : this(
+                mode,
+                modeName,
+                chromeHex,
+                panelHex,
+                panelHoverHex,
+                editorHex,
+                activeLineHex,
+                borderHex,
+                textHex,
+                mutedHex,
+                accentHex,
+                accentFgHex,
+                accentSoftHex,
+                orangeHex,
+                orangeSoftHex,
+                passHex,
+                passSoftHex,
+                errorHex,
+                errorSoftHex,
+                braceHex)
+        {
+            RailSurface = ThemeManager.BrushFromHex(railSurfaceHex);
+            PillSurface = ThemeManager.BrushFromHex(pillSurfaceHex);
         }
     }
 
@@ -149,7 +202,9 @@ namespace Era.Ude.Desktop
             "#0B2E1E",
             "#FF7A7A",
             "#3B1216",
-            "#233247");
+            "#233247",
+            "#080B11",
+            "#171F2E");
 
         private static readonly UiPalette LightUi = new UiPalette(
             UiColorMode.Light,
@@ -171,7 +226,9 @@ namespace Era.Ude.Desktop
             "#DCFCE7",
             "#DC2626",
             "#FEE2E2",
-            "#CBD5E1");
+            "#CBD5E1",
+            "#E9EEF5",
+            "#E6ECF4");
 
         private static readonly SyntaxPalette EraNeonSyntax = new SyntaxPalette(
             SyntaxThemeKind.EraNeon,
@@ -721,6 +778,130 @@ namespace Era.Ude.Desktop
             itemsPresenter.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
             borderFactory.AppendChild(itemsPresenter);
             template.VisualTree = borderFactory;
+
+            style.Setters.Add(new Setter(Control.TemplateProperty, template));
+            return style;
+        }
+
+        public static Style CreateRailButtonStyle(UiPalette ui)
+        {
+            UiPalette palette = ui ?? DarkUi;
+            var style = new Style(typeof(Button));
+            style.Setters.Add(new Setter(FrameworkElement.WidthProperty, 32.0));
+            style.Setters.Add(new Setter(FrameworkElement.HeightProperty, 32.0));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, palette.Muted));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
+            style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+            style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+            style.Setters.Add(new Setter(FrameworkElement.SnapsToDevicePixelsProperty, true));
+            style.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
+            style.Setters.Add(new Setter(UIElement.FocusableProperty, false));
+
+            var template = new ControlTemplate(typeof(Button));
+            var borderFactory = new FrameworkElementFactory(typeof(Border));
+            borderFactory.Name = "RailBorder";
+            borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+            borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+            borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            borderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+            borderFactory.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
+
+            var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+            contentFactory.SetValue(FrameworkElement.HorizontalAlignmentProperty, new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
+            contentFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, new TemplateBindingExtension(Control.VerticalContentAlignmentProperty));
+            borderFactory.AppendChild(contentFactory);
+            template.VisualTree = borderFactory;
+
+            var hoverTrigger = new Trigger();
+            hoverTrigger.Property = UIElement.IsMouseOverProperty;
+            hoverTrigger.Value = true;
+            hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, palette.PanelHover, "RailBorder"));
+            hoverTrigger.Setters.Add(new Setter(Control.ForegroundProperty, palette.Text));
+            template.Triggers.Add(hoverTrigger);
+
+            var pressedTrigger = new Trigger();
+            pressedTrigger.Property = ButtonBase.IsPressedProperty;
+            pressedTrigger.Value = true;
+            pressedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, palette.AccentSoft, "RailBorder"));
+            pressedTrigger.Setters.Add(new Setter(Control.ForegroundProperty, palette.Accent));
+            template.Triggers.Add(pressedTrigger);
+
+            var disabledTrigger = new Trigger();
+            disabledTrigger.Property = UIElement.IsEnabledProperty;
+            disabledTrigger.Value = false;
+            disabledTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45));
+            template.Triggers.Add(disabledTrigger);
+
+            style.Setters.Add(new Setter(Control.TemplateProperty, template));
+            return style;
+        }
+
+        public static Style CreatePillTabButtonStyle(UiPalette ui)
+        {
+            UiPalette palette = ui ?? DarkUi;
+            var style = new Style(typeof(Button));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, palette.PillSurface));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, palette.Text));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 4, 10, 4)));
+            style.Setters.Add(new Setter(Control.FontFamilyProperty, new FontFamily("Segoe UI")));
+            style.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+            style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+            style.Setters.Add(new Setter(FrameworkElement.SnapsToDevicePixelsProperty, true));
+            style.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
+            style.Setters.Add(new Setter(UIElement.FocusableProperty, false));
+
+            var template = new ControlTemplate(typeof(Button));
+            var borderFactory = new FrameworkElementFactory(typeof(Border));
+            borderFactory.Name = "PillBorder";
+            borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+            borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+            borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            borderFactory.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
+
+            var innerGrid = new FrameworkElementFactory(typeof(Grid));
+            var hoverOverlay = new FrameworkElementFactory(typeof(Border));
+            hoverOverlay.Name = "HoverOverlay";
+            hoverOverlay.SetValue(Border.BackgroundProperty, palette.Text);
+            hoverOverlay.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+            hoverOverlay.SetValue(UIElement.OpacityProperty, 0.0);
+            hoverOverlay.SetValue(UIElement.IsHitTestVisibleProperty, false);
+            hoverOverlay.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
+            innerGrid.AppendChild(hoverOverlay);
+
+            var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+            contentFactory.SetValue(FrameworkElement.MarginProperty, new TemplateBindingExtension(Control.PaddingProperty));
+            contentFactory.SetValue(FrameworkElement.HorizontalAlignmentProperty, new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
+            contentFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, new TemplateBindingExtension(Control.VerticalContentAlignmentProperty));
+            innerGrid.AppendChild(contentFactory);
+
+            borderFactory.AppendChild(innerGrid);
+            template.VisualTree = borderFactory;
+
+            var hoverTrigger = new Trigger();
+            hoverTrigger.Property = UIElement.IsMouseOverProperty;
+            hoverTrigger.Value = true;
+            hoverTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, palette.Mode == UiColorMode.Light ? 0.06 : 0.08, "HoverOverlay"));
+            template.Triggers.Add(hoverTrigger);
+
+            var pressedTrigger = new Trigger();
+            pressedTrigger.Property = ButtonBase.IsPressedProperty;
+            pressedTrigger.Value = true;
+            pressedTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, palette.Mode == UiColorMode.Light ? 0.11 : 0.14, "HoverOverlay"));
+            template.Triggers.Add(pressedTrigger);
+
+            var disabledTrigger = new Trigger();
+            disabledTrigger.Property = UIElement.IsEnabledProperty;
+            disabledTrigger.Value = false;
+            disabledTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45));
+            template.Triggers.Add(disabledTrigger);
 
             style.Setters.Add(new Setter(Control.TemplateProperty, template));
             return style;

@@ -13,6 +13,9 @@ namespace Era.Ude.Desktop
 {
     public static class ProjectTreeHelper
     {
+        private static readonly SolidColorBrush DarkReadOnlyFileBrush = ThemeManager.BrushFromHex("#7D8B9E");
+        private static readonly SolidColorBrush LightReadOnlyFileBrush = ThemeManager.BrushFromHex("#6C798C");
+
         public static void PopulateTree(TreeView tree, string workspaceRoot)
         {
             PopulateTree(tree, workspaceRoot, null);
@@ -187,6 +190,13 @@ namespace Era.Ude.Desktop
                 {
                     for (int c = 0; c < panel.Children.Count; c++)
                     {
+                        var img = panel.Children[c] as Image;
+                        if (img != null)
+                        {
+                            img.Opacity = (entry != null && entry.IsReadOnly) ? 0.80 : 1.0;
+                            continue;
+                        }
+
                         var tb = panel.Children[c] as TextBlock;
                         if (tb != null)
                         {
@@ -207,7 +217,7 @@ namespace Era.Ude.Desktop
             style.Setters.Add(new Setter(Control.ForegroundProperty, palette.Text));
             style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
             style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
-            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(4, 2, 6, 2)));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(6, 3, 6, 3)));
             style.Setters.Add(new Setter(FrameworkElement.SnapsToDevicePixelsProperty, true));
             style.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
 
@@ -228,7 +238,7 @@ namespace Era.Ude.Desktop
             rowBorder.SetValue(Border.BorderThicknessProperty, new Thickness(1));
             rowBorder.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
             rowBorder.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
-            rowBorder.SetValue(FrameworkElement.MarginProperty, new Thickness(1, 1, 2, 1));
+            rowBorder.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 4, 1));
             rowBorder.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
 
             var innerGrid = new FrameworkElementFactory(typeof(Grid));
@@ -260,7 +270,7 @@ namespace Era.Ude.Desktop
             headerHost.Name = "PART_Header";
             headerHost.SetValue(Grid.ColumnProperty, 1);
             headerHost.SetValue(ContentPresenter.ContentSourceProperty, "Header");
-            headerHost.SetValue(FrameworkElement.MarginProperty, new Thickness(3, 0, 0, 0));
+            headerHost.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 0, 0, 0));
             headerHost.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
             headerHost.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
             innerGrid.AppendChild(headerHost);
@@ -307,8 +317,8 @@ namespace Era.Ude.Desktop
             var inactiveSelectedTrigger = new MultiTrigger();
             inactiveSelectedTrigger.Conditions.Add(new Condition(TreeViewItem.IsSelectedProperty, true));
             inactiveSelectedTrigger.Conditions.Add(new Condition(TreeViewItem.IsSelectionActiveProperty, false));
-            inactiveSelectedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, palette.AccentSoft, "Bd"));
-            inactiveSelectedTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, palette.Border, "Bd"));
+            inactiveSelectedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, palette.PillSurface, "Bd"));
+            inactiveSelectedTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, Brushes.Transparent, "Bd"));
             inactiveSelectedTrigger.Setters.Add(new Setter(Control.ForegroundProperty, palette.Text));
             template.Triggers.Add(inactiveSelectedTrigger);
 
@@ -352,22 +362,28 @@ namespace Era.Ude.Desktop
             return template;
         }
 
+        private static SolidColorBrush ResolveReadOnlyFileBrush(UiPalette palette)
+        {
+            if (palette != null && palette.Mode == UiColorMode.Light)
+            {
+                return LightReadOnlyFileBrush;
+            }
+            return DarkReadOnlyFileBrush;
+        }
+
         private static Brush ResolveEntryBrush(WorkspaceEntry entry, UiPalette palette)
         {
             if (entry == null)
             {
                 return palette.Text;
             }
-            if (!entry.IsDirectory)
+            if (entry.IsReadOnly)
             {
-                if (entry.IsReadOnly)
-                {
-                    return palette.Muted;
-                }
-                if (string.Equals(Path.GetExtension(entry.Name), ".erab", StringComparison.OrdinalIgnoreCase))
-                {
-                    return palette.Muted;
-                }
+                return entry.IsDirectory ? palette.Muted : ResolveReadOnlyFileBrush(palette);
+            }
+            if (!entry.IsDirectory && string.Equals(Path.GetExtension(entry.Name), ".erab", StringComparison.OrdinalIgnoreCase))
+            {
+                return palette.Muted;
             }
             return palette.Text;
         }
@@ -415,13 +431,18 @@ namespace Era.Ude.Desktop
                 Width = 16,
                 Height = 16,
                 Margin = new Thickness(0, 0, 6, 0),
-                VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center,
+                Opacity = entry.IsReadOnly ? 0.80 : 1.0
             });
             var label = new TextBlock
             {
                 Text = displayName,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            if (entry.IsReadOnly)
+            {
+                label.ToolTip = entry.Name + " (Read-only EDK source)";
+            }
             TextOptions.SetTextFormattingMode(label, TextFormattingMode.Display);
             row.Children.Add(label);
             return row;
