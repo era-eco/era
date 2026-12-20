@@ -1,3 +1,141 @@
+# Plan: ERA Nebula Catalogue
+
+> **Status:** **Plan** — not implemented, except the four prototype pure-ERA Spaces noted below.
+> **Naming decision:** [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) (accepted 2026-12-20; Decisions N1–N6 accepted, rename not yet implemented in code).
+> **Architecture decision:** [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) (core vs. add-on boundary, self-contained native adapters first, SHA-256 lockfiles).
+> **Core standard library plan:** [STDLIB_BLUEPRINT.md](STDLIB_BLUEPRINT.md).
+
+This catalogue plans how ERA covers the Python data/AI/ML ecosystem and broader library surface without bloating the core compiler (`erac`), runtime (`era`), or core standard library (`stdlib/`).
+
+## 1. Cosmos, Nebula, and Star Naming
+
+Under the accepted naming decision:
+
+- A **Cosmos** is the project or machine environment that holds installed packages (`era cosmos list|sync|doctor`, `era.cosmos.json`, `era.cosmos.lock`).
+- A **Nebula** (plural **Nebulae**) is one installable package bundle with a version, a manifest (`nebula.json`), and one or more modules (`era load numpy`).
+- A **Star** is one module inside a Nebula that ERA code imports with `use` (for example `use NumPy`).
+
+> **Current implementation note:** On `preview-0.2` today, the code still uses the earlier **Space** names (`spaces/`, `era load <name> to Space`, `era space ...`, `space.json`). The rename to Cosmos / Nebula / Star is accepted and scheduled for Wave 2, with one-release compatibility aliases for the old Space names.
+
+## 2. How Each Nebula Is Provided (Section 5 of Naming Decision)
+
+Following Section 5 of [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) and Decision N6, every library is assigned to one of three provider mechanisms:
+
+| Mechanism | Adapter Kind | How It Works | Good For | Honest Limits |
+|---|---|---|---|---|
+| **Pure ERA** | `inproc_reference` (or core `stdlib/`) | Functions are written directly in ERA | Core language libraries; small, teachable subsets | Not the upstream library; slower for heavy maths |
+| **Native C/C++** *(recommended for heavy Nebulae)* | `native_ffi` (via `era_nebula.h`) | ERA calls an existing C/C++ library directly | ONNX Runtime, `libtorch`, Arrow, DuckDB, OpenBLAS, OpenCV, SQLite | Library must have a C or C++ interface; needs per-platform native packaging |
+| **Out-of-process worker or service** | `local_runtime` or `service` | A separate local process or remote server performs the work | Libraries that exist only in Python, or networked services | Requires that process or server; local workers are experimental-only (`--experimental`) and rejected in production mode (`--no-experimental --frozen`) |
+
+---
+
+## 3. Catalogue Grouped by Provider Mechanism
+
+### 3.1 Pure ERA (`stdlib/`, `era.base`, and `inproc_reference` Nebulae)
+
+#### Core Standard Library (not a Nebula — ships with core ERA)
+Lightweight language essentials mapped from `java.base` and the Python standard library live in pure ERA under `stdlib/` and `edk/modules/era.base/` (no external runtime required). See [STDLIB_BLUEPRINT.md](STDLIB_BLUEPRINT.md) for the exact Wave 1–6 rollout.
+
+#### Pure-ERA Nebulae (`inproc_reference`)
+
+| Nebula Name | Upstream Inspiration | Current State | Planned Role |
+|---|---|---|---|
+| `space.echo` *(reference test package)* | Reference test fixture | Implemented today (`spaces/space.echo/`) | End-to-end verification of the loader/manifest/syscall pipeline |
+| `num.numpy` *(pure-ERA subset)* | `numpy` | Implemented today as prototype (`spaces/num.numpy/`) | Small teachable array subset; heavy workloads move to the **Native C/C++** backend below |
+| `data.pandas` *(pure-ERA subset)* | `pandas` | Implemented today as prototype (`spaces/data.pandas/`) | Small teachable table subset; heavy workloads move to the **Native C/C++** backend below |
+| `viz.matplotlib` *(pure-ERA subset)* | `matplotlib` | Implemented today as prototype (`spaces/viz.matplotlib/`) | Pure-ERA SVG/chart prototype; optional native rasterizer planned below |
+| `data.validate` | `pydantic`, `pandera` | Plan | Pure-ERA schema and field validation over ERA types and tables |
+| `graph.networkx` *(core algorithms)* | `networkx`, `graphlib` | Plan | Pure-ERA graph data structures and traversal/shortest-path algorithms |
+| `test.pytest` | `pytest`, `unittest` | Plan | Extended pure-ERA test runner, fixtures, and parametrized assertions |
+| `web.fastapi` | `fastapi` | Plan | Declarative routing, request/response models, and middleware once core HTTP/TLS lands |
+
+**Curated beginner meta-bundles (Plan):** `DataScience`, `DeepLearning`, and `GenAI` will be manifest-only Nebula bundles that pull in the relevant Nebulae with one `era load` command.
+
+---
+
+### 3.2 Native C/C++ (`native_ffi` — Recommended for Heavy Nebulae)
+
+These Nebulae keep the accepted "no Python required" rule by binding ERA facades directly to C or C++ engines through `era_nebula.h`. All entries below are **Plan** (not implemented yet).
+
+| Nebula Name | Upstream Inspiration | Target C/C++ Engine | Planned Scope |
+|---|---|---|---|
+| `num.numpy` | `numpy` | OpenBLAS, LAPACK | N-dimensional arrays, vectorized maths, linear algebra, FFT, RNG |
+| `num.scipy` | `scipy` | OpenBLAS, LAPACK, SuiteSparse, FFTW | Sparse matrices, optimization, signal processing, spatial trees, stats |
+| `num.statsmodels` | `statsmodels` | OpenBLAS, LAPACK + native solvers | OLS/GLM regression, time-series models (ARIMA/SARIMAX), hypothesis tests |
+| `data.pandas` | `pandas` | Apache Arrow, DuckDB | Columnar `Series` and `DataFrame`, groupby, joins, CSV/Parquet/JSON I/O |
+| `data.polars` | `polars` | Apache Arrow, Polars C-ABI | Eager and lazy query plans, expressions, streaming Parquet/CSV/IPC |
+| `data.arrow` | `pyarrow` | Apache Arrow C++ | Zero-copy columnar arrays, record batches, Parquet, IPC, filesystem layers |
+| `data.duckdb` | `duckdb` | DuckDB C API | Embedded analytical SQL directly over tables, Arrow, CSV, and Parquet |
+| `data.sql` | `sqlalchemy`, `sqlite3`, `java.sql` | SQLite C API, `libpq`, native DB drivers | Parameterized SQL connections, transactions, and typed row mapping |
+| `data.lakehouse` | `pyiceberg`, `deltalake` | Native C/Rust Arrow & table-format libraries | Iceberg and Delta table reads/writes over Parquet |
+| `data.http` | `httpx`, `requests`, `java.net.http` | OS TLS stack / `libcurl` | HTTP/HTTPS client and streaming (gated on host capability approval) |
+| `viz.matplotlib` *(native renderer)* | `matplotlib` | Cairo / Skia / Agg | High-resolution PNG/PDF/SVG figure rendering behind the ERA plotting facade |
+| `ml.sklearn` | `scikit-learn` | OpenBLAS/LAPACK + native C/C++ estimators | Preprocessing, pipelines, linear models, trees, ensembles, clustering, metrics |
+| `ml.xgboost` | `xgboost` | `libxgboost` C API | Gradient-boosted decision trees (`DMatrix`, training, inference) |
+| `ml.lightgbm` | `lightgbm` | `lib_lightgbm` C API | Histogram-based gradient boosting (`Dataset`, `Booster`) |
+| `ml.catboost` | `catboost` | CatBoost C API | Oblivious-tree boosting and inference |
+| `dl.torch` | `torch` | `libtorch` (C++) | Tensors, autograd, neural network modules, optimizers, CPU/GPU execution |
+| `dl.onnx` | `onnxruntime` | ONNX Runtime C API | Portable model inference, execution providers, quantization |
+| `dl.tensorflow` | `tensorflow` / `keras` | TensorFlow C API / LiteRT | Tensor execution and SavedModel / TFLite inference |
+| `llm.tokenizers` | `tokenizers` | Native C/Rust tokenizer FFI | Fast BPE, WordPiece, and Unigram tokenization |
+| `llm.vector` *(embedded)* | `faiss` | FAISS C/C++ | Dense vector indexing and similarity search |
+| `vision.opencv` | `cv2` (OpenCV) | OpenCV C/C++ | Image/video I/O, transforms, filtering, contours, feature detection |
+| `vision.pillow` | `PIL` (Pillow) | `libpng`, `libjpeg-turbo`, `libwebp`, `libtiff` | Lightweight image decoding, resizing, drawing, and format conversion |
+| `geo.shapely` | `shapely` | GEOS C API | Planar geometry primitives, predicates, buffers, spatial trees |
+| `geo.geopandas` | `geopandas` | GEOS, GDAL, PROJ C APIs | Spatial tables, CRS projection, spatial joins, geospatial file I/O |
+
+---
+
+### 3.3 Out-of-Process Worker (`local_runtime`) or Remote Service (`service`)
+
+Libraries that exist primarily in Python or operate as external network services use an isolated worker process or service bridge. Under the accepted Space policy, local workers are **experimental-only** (`--experimental`) and are rejected in production mode (`--no-experimental --frozen`). All entries below are **Plan** (not implemented yet).
+
+| Nebula Name | Mode | Upstream Inspiration | Reason for Worker / Service |
+|---|---|---|---|
+| `dl.jax` | `local_runtime` | `jax` | Python-first function transformations (`jit`, `grad`, `vmap`, XLA frontend) |
+| `dl.lightning` | `local_runtime` | `lightning` | Python training loop orchestration over PyTorch |
+| `ml.optuna` | `local_runtime` | `optuna` | Python-native hyperparameter search orchestration |
+| `ml.explain` | `local_runtime` | `shap`, `lime` | Python explainability ecosystem over heterogeneous model objects |
+| `llm.transformers` | `local_runtime` | `transformers` | Large Python model-definition registry (inference-only subsets can target `dl.onnx` / `dl.torch`) |
+| `llm.datasets` | `local_runtime` | `datasets` | Python dataset hub scripts (Arrow-backed data tables can also use `data.arrow`) |
+| `llm.peft` | `local_runtime` | `peft` | Python LoRA / adapter fine-tuning wrappers |
+| `llm.nlp` | `local_runtime` | `spacy`, `nltk` | Python NLP pipelines and corpora |
+| `llm.agents` | `local_runtime` / `service` | `langchain`, `llama_index` | Agent/RAG orchestration calling external model and vector endpoints |
+| `llm.eval` | `local_runtime` / `service` | `deepeval`, `ragas` | LLM-as-judge evaluation harnesses |
+| `llm.serving` | `service` | `vllm`, Ollama | Connects to local or remote inference servers over HTTP |
+| `llm.vector` *(server mode)* | `service` | `qdrant_client`, `chromadb` | Connects to external Qdrant or Chroma vector database servers |
+| `viz.seaborn` | `local_runtime` | `seaborn` | Statistical plotting layer tightly coupled to Python Matplotlib/pandas |
+| `viz.plotly` | `local_runtime` / `service` | `plotly` | Interactive HTML/JS chart specs (can emit JSON/HTML directly or via worker) |
+| `viz.altair` | `local_runtime` | `altair` | Declarative Vega-Lite chart generation |
+| `viz.bokeh` | `local_runtime` / `service` | `bokeh` | Browser-backed interactive visualizations and Bokeh server |
+| `viz.apps` | `service` / `local_runtime` | `streamlit`, `gradio`, `dash` | Web-server interactive data/ML app frameworks |
+| `vision.skimage` | `local_runtime` | `skimage` | Python scientific image algorithms |
+| `audio.librosa` | `local_runtime` | `librosa` | Python audio feature extraction (native FFT/DSP subsets may move to `native_ffi` later) |
+| `audio.torchaudio` | `local_runtime` | `torchaudio` | Python audio transforms tied to PyTorch |
+| `bayes.pymc` | `local_runtime` | `pymc` | Probabilistic programming DSL built on Python/PyTensor |
+| `bayes.arviz` | `local_runtime` | `arviz` | Bayesian diagnostics and posterior plotting |
+| `rl.gymnasium` | `local_runtime` | `gymnasium` | Python RL environment registry |
+| `rl.sb3` | `local_runtime` | `stable_baselines3` | Python RL algorithm implementations |
+| `data.scrape` | `local_runtime` | `bs4`, `scrapy` | Python HTML parsing and crawling pipelines |
+| `data.distributed` | `service` / `local_runtime` | `dask`, `pyspark`, `ray` | Cluster schedulers and distributed worker runtimes |
+| `mlops.tracking` | `service` | `mlflow`, `wandb` | Remote experiment-tracking and artifact registries |
+| `mlops.workflows` | `service` | `prefect`, `dagster`, `airflow` | External workflow orchestrators and schedulers |
+
+---
+
+### 3.4 Intentionally Excluded (Out of Scope)
+
+To avoid carrying obsolete or host-runtime-specific baggage into ERA's core or Nebula catalogue, the following categories from the upstream reference inventory are intentionally excluded (matching Tier C in [STDLIB_BLUEPRINT.md](STDLIB_BLUEPRINT.md)):
+
+- **Legacy / desktop JDK modules:** `java.desktop` (Swing/AWT), `java.rmi`, `java.smartcardio`, `java.management.rmi`, `java.scripting` (Nashorn), `java.xml.crypto`, `Pack200`, `CORBA`, `jdk.editpad`.
+- **Python runtime internals:** `pickle`, `marshal`, `tkinter`, `wsgiref`, `xmlrpc`, `ctypes`, `pdb`, `venv`, `ensurepip`.
+
+---
+
+## Appendix: Upstream API Reference Inventory
+
+The reference inventory below preserves the raw list of Java JDK, Python standard library, and Python AI/Data/ML APIs from the original `LIBARIES_PLANNED.md` as design reference for the Nebulae and core `stdlib/` modules planned above.
+
 ### `java.base` — `java.lang`
 
 * **Class `Object**`: `registerNatives()`, `getClass()`, `hashCode()`, `equals(Object)`, `clone()`, `toString()`, `notify()`, `notifyAll()`, `wait()`, `wait(long)`, `wait(long, int)`, `finalize()`

@@ -1,9 +1,9 @@
-# ERA Standard Library & Ecosystem Blueprint (`StdLib.md`)
+# Plan: ERA Standard Library & Ecosystem Blueprint
 
-> **Status:** Planning Blueprint for ERA v0.4+ (Target: Public Beta Jan 1, 2027)  
-> **Decision Record:** [docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md)  
-> **Source Inventory:** [LIBARIES_PLANNED.md](LIBARIES_PLANNED.md) (read-only reference catalog of Java JDK modules, Python standard library, and Python AI/Data/ML libraries)  
-> **Rule of Separation:** This document clearly separates **Implemented Baseline (`preview-0.2` / `.erab v1.4`)** from **Planned Core `stdlib/` Waves and Modular Spaces**.
+> **Status:** **Plan** — Planning blueprint for ERA v0.4+ (Target: Public Beta Jan 1, 2027). Sections marked **Implemented** reflect the `preview-0.2` baseline; all other waves are plans, not implemented features.
+> **Decision Records:** [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) and [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) *(accepted 2026-12-20: Space is being renamed to Cosmos / Nebula / Star in Wave 2; current `preview-0.2` code still uses Space)*.
+> **Source Inventory:** [NEBULA_CATALOGUE.md](NEBULA_CATALOGUE.md) (moved from `LIBARIES_PLANNED.md`; planned Nebula catalogue grouped by provider mode plus upstream Java JDK and Python reference inventory).
+> **Rule of Separation:** This document clearly separates **Implemented Baseline (`preview-0.2` / `.erab v1.4`–`v1.5`)** from **Planned Core `stdlib/` Waves and Modular Nebulae (Spaces)**.
 
 ---
 
@@ -43,7 +43,7 @@ ERA gives beginners and production engineers one cohesive, readable ecosystem—
 
 | EDK Package | Files | Declared `type`s |
 |---|---|---|
-| `era.base` | `collections.era`, `io.era`, `math.era`, `regex.era`, `stream.era`, `system.era`, `time.era` | Same as above (except `errors`/`types`), plus `Regex` (`regex.era`) |
+| `era.base` | `collections.era`, `errors.era`, `io.era`, `math.era`, `regex.era`, `stream.era`, `system.era`, `time.era` | Same as above (except `types`), plus `Regex` (`regex.era`) |
 | `era.compiler` | `compiler.era` | `EraFileKind`, `SimpleEraFileObject`, `EraCompilerTool` |
 | `era.data` | `csv.era`, `json.era` | `Csv`, `JsonValue`, `JsonCursor`, `Json` |
 | `era.logging` | `logging.era` | `LogLevel`, `Logger` |
@@ -54,16 +54,16 @@ Implemented directly in `compiler/m1/sema/SemanticAnalyzer.Builtins.cs`:
 - Static constants & utility methods on **`Byte`**, **`Short`**, **`Integer`**, **`Long`**, **`Float`**, **`Double`**, **`Character`**, **`Boolean`**, and **`String`** (`MIN_VALUE`, `MAX_VALUE`, `SIZE`, `parse`/`parseInt`/etc., `toHexString`, `compare`, `isNaN`, `Character.isDigit`/`isLetter`/`isWhitespace`/`toUpperCase`, `String.fromChar`/`join`/`isNullOrEmpty`, etc.).
 
 ### 2.4 Observed Gaps & Codebase Constraints to Respect
-1. **EDK `era.base` Drift:** `edk/modules/era.base/` does **not** yet contain `errors.era` or `types.era`, and `edk/modules/era.base/io.era` (11,900 bytes) lags behind `stdlib/io/io.era` (12,202 bytes). Wave 1 must sync `era.base` and update `edk/edk-release.json`.
+1. **EDK `era.base` Drift:** `edk/modules/era.base/` already includes `errors.era`, but does **not** yet contain `types.era`, and `edk/modules/era.base/io.era` lags behind `stdlib/io/io.era`. Wave 1 must sync `era.base` and update `edk/edk-release.json`.
 2. **`ModuleLoader.MapShortEdkAlias` `"random"` Alias:** `compiler/m1/sema/ModuleLoader.cs` currently maps short name `"random"` to `era.base/collections.era` (`type Random` already lives in `stdlib/collections/collections.era`). Therefore, enhanced PRNG/distributions must either extend `Random` inside `collections.era` or use non-colliding names such as `Rng` / `Distributions` / `Stats` in `stdlib/stats/stats.era`.
 3. **Reserved Future Keywords (23 active blockers):** `extends`, `interface`, `abstract`, `override`, `implements`, `enum`, `match`, `with`, `this`, `borrow`, `own`, `move`, `final`, `class`, `Class`, `public`, `private`, `protected`, `super`, `async`, `await`, `package`, `import` are currently **rejected by the lexer/parser**.
    - **Rule for Waves 1–3:** Do **not** use any of those 23 words as type names, method names, parameter names, or local variables in `.era` files. Model contracts via concrete generic `type`s and composition until Wave 4 unreserves `extends` & `interface`.
 
 ---
 
-## 3. Coverage Tiers for `LIBARIES_PLANNED.md`
+## 3. Coverage Tiers for `NEBULA_CATALOGUE.md`
 
-To build high-value libraries without drowning the runtime in obsolete APIs, `LIBARIES_PLANNED.md` is triaged into three tiers:
+To build high-value libraries without drowning the runtime in obsolete APIs, [NEBULA_CATALOGUE.md](NEBULA_CATALOGUE.md) is triaged into three tiers:
 
 - **Tier A — Core Standard Library (`stdlib/` + `era.base` — Pure ERA, Zero Bloat)**:
   Lightweight language essentials (`java.lang` / `java.util` / `java.math` / `java.text` / `java.time` / `java.io` / Python `builtins` / `collections` / `itertools` / `functools` / `math` / `statistics` / `decimal` / `fractions` / `graphlib` / `heapq` / `bisect` / `re` / `pathlib` / `unittest` / `argparse` equivalents + `json`/`csv`/`toml`/`ini`/`xml` + `SpaceError`), written 100% in pure ERA.
@@ -76,7 +76,7 @@ To build high-value libraries without drowning the runtime in obsolete APIs, `LI
 
 ## 4. Rollout Roadmap (`Space Phase 1 -> Wave 1 Core Stdlib -> Heavy Spaces & Systems`)
 
-Per [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md), implementation follows a clean foundation-first sequence:
+Per [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md), implementation follows a clean foundation-first sequence (note: Phase S1 core and Phase 2 pure-ERA prototype Spaces `space.echo`, `num.numpy`, `data.pandas`, `viz.matplotlib` have landed on `preview-0.2`; Wave 1 `stdlib/` expansion and native C/C++ Nebula backends remain planned):
 
 ### Phase S1 — Space Subsystem Core *(Build FIRST — Next Swarm Target)*
 Minimal C# 5 toolchain foundation keeping `erac.exe`/`era.exe` lightweight:
@@ -88,7 +88,7 @@ Minimal C# 5 toolchain foundation keeping `erac.exe`/`era.exe` lightweight:
 ### Wave 1 — Pure ERA Core Standard Library & Formats *(Build SECOND — Right After Space Phase 1)*
 Zero core binary bloat; pure `.era` libraries with full `throws`/`Error` integration and M1 tests:
 
-| Area | Files (`use` Name) | Planned Types & Key Capabilities | Maps From (`LIBARIES_PLANNED.md`) |
+| Area | Files (`use` Name) | Planned Types & Key Capabilities | Maps From (`NEBULA_CATALOGUE.md`) |
 |---|---|---|---|
 | **Collections & Priority Structures** | `stdlib/collections/collections.era` (`Collections`) | Add `PriorityQueue<T>` (min/max binary heap), `OrderedMap<K, V>`, `Counter<T>`, `DefaultMap<K, V>`, `Collections.binarySearch` / `sortDesc` / `reverse` / `shuffle` / `chunk` / `zip` / `flatten`, `Random` seeded helpers (`nextGaussian`, `choice`, `sample`) | `java.util`, `collections`, `heapq`, `bisect`, `random` |
 | **Graphs & DAGs** | `stdlib/graph/graph.era` (`Graph`) | `Graph<T>`, `DiGraph<T>`, `WeightedEdge<T>`, BFS, DFS, shortest path (Dijkstra / Bellman-Ford), topological sort (`TopologicalSorter`), cycle detection (`CycleError` / `StateError`), connected components, MST | `graphlib`, `networkx`, `scipy.sparse.csgraph` |
@@ -174,11 +174,11 @@ Once Space Phase 1 is verified green, run this `/swarm` configuration to impleme
 3. **Preserve Backward Compatibility:** Keep every existing type and method signature in `collections.era`, `math.era`, `time.era`, `types.era`, `errors.era`, `io.era`, `json.era`, `csv.era` intact so all `128` existing M1 tests and `13` UDE tests remain green.
 4. **Strict C# 5 in `tests/m1/`:** No `$"..."`, `?.`, `nameof()`, `=>`, or unused variables in `.cs` test files (`LangVersion=5`, `/warn:4 /warnaserror+`).
 5. **Single Build Runner Rule:** Only `@lib-edk-tests` runs `compiler\m1\build.ps1`, `tests\m1\run_tests.ps1`, `ude\tests\run_ude_tests.ps1`, and `dotnet build Era.sln --configuration Release -m:1 --disable-build-servers` sequentially after all 3 library workers post `[*-ready]`.
-6. **Frozen Paths Untouched:** Never touch `AGENTS.md`, `docs/decisions/SYNTAX_FREEZE_0.1_2026-12-12.md`, `LIBARIES_PLANNED.md`, `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`, `sources/`, `website/`, `ude/`, `compiler/`, `vm/`, `loader/`, `bytecode/`, or `gc/`.
+6. **Frozen Paths Untouched:** Never touch `AGENTS.md`, `docs/decisions/SYNTAX_FREEZE_0.1_2026-12-12.md`, `docs/plans/NEBULA_CATALOGUE.md`, `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`, `sources/`, `website/`, `ude/`, `compiler/`, `vm/`, `loader/`, `bytecode/`, or `gc/`.
 
 #### Copy-Paste `/swarm` Launch Prompt for Wave 1 (After Space Phase 1)
 ```text
-/swarm Read StdLib.md Section 5.2 ("Step B — Wave 1 Core stdlib/ Swarm Blueprint") and implement all Wave 1 pure-ERA standard libraries cleanly with workspace:"inherit".
+/swarm Read docs/plans/STDLIB_BLUEPRINT.md Section 5.2 ("Step B — Wave 1 Core stdlib/ Swarm Blueprint") and implement all Wave 1 pure-ERA standard libraries cleanly with workspace:"inherit".
 
 Spawn 4 workers + stall monitor:
 1. @lib-collections-graph (model: claude-opus-5-5-high) — owns stdlib/collections/, stdlib/graph/, stdlib/itertools/
