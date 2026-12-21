@@ -5,9 +5,6 @@ on:
     branches:
       - "swarm/**"
       - "preview-*"
-    paths:
-      - "runtime/c/**"
-      - ".github/workflows/c-runtime-compare.yml"
   workflow_dispatch:
     inputs:
       minutes:
@@ -17,8 +14,58 @@ on:
         type: string
 
 jobs:
+  scope:
+    name: Determine Changed Scope (Ubuntu)
+    runs-on: ubuntu-latest
+    outputs:
+      run_diff: ${{ steps.check.outputs.run_diff }}
+      run_fuzz: ${{ steps.check.outputs.run_fuzz }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check paths and branch trigger
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_DIFF="false"
+          RUN_FUZZ="false"
+          EVENT_NAME="${{ github.event_name }}"
+          REF_NAME="${{ github.ref_name }}"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [[ "$REF_NAME" == *-fuzz ]]; then
+            RUN_DIFF="true"
+            RUN_FUZZ="true"
+          else
+            BEFORE="${{ github.event.before }}"
+            AFTER="${{ github.sha }}"
+            CHANGED=""
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              CHANGED="$(git diff --name-only "$BEFORE" "$AFTER" || true)"
+            elif git rev-parse --verify origin/preview-0.2 >/dev/null 2>&1; then
+              CHANGED="$(git diff --name-only origin/preview-0.2...HEAD || true)"
+            else
+              RUN_DIFF="true"
+              CHANGED=""
+            fi
+
+            if printf '%s\n' "$CHANGED" | grep -Eq '^(runtime/c/|\.github/workflows/c-runtime-compare\.yml$)'; then
+              RUN_DIFF="true"
+            fi
+          fi
+
+          echo "Scope decision: event=${EVENT_NAME}, ref=${REF_NAME}, run_diff=${RUN_DIFF}, run_fuzz=${RUN_FUZZ}"
+          echo "run_diff=${RUN_DIFF}" >> "$GITHUB_OUTPUT"
+          echo "run_fuzz=${RUN_FUZZ}" >> "$GITHUB_OUTPUT"
+
   differential:
     name: Differential C vs C# Loader (Ubuntu)
+    needs: scope
+    if: needs.scope.outputs.run_diff == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -41,8 +88,9 @@ jobs:
 
   fuzz:
     name: AFL++ Fuzz era-c validate (Ubuntu)
+    needs: scope
+    if: needs.scope.outputs.run_fuzz == 'true'
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || endsWith(github.ref_name, '-fuzz')
     timeout-minutes: 90
 
     steps:
