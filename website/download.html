@@ -5,9 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Download ERA</title>
   <meta name="description" content="Download the ERA Development Kit (EDK) for Windows, Linux, or macOS, verify it, and set it up.">
+  <meta name="theme-color" content="#F3EEE3">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/era-logo-32.png">
   <link rel="apple-touch-icon" href="assets/era-logo-128.png">
   <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -15,7 +17,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html">
-        <img src="assets/era-logo-48.png" alt="" width="36" height="36">
+        <img src="assets/era-logo-48.png" alt="" width="38" height="38">
         <span class="brand-name">ERA</span>
       </a>
       <nav class="site-nav" aria-label="Main">
@@ -29,38 +31,78 @@
   </header>
 
   <main id="main">
-    <section class="hero">
-      <div class="container" style="padding-top:48px;padding-bottom:48px">
-        <h1>Download the ERA Development Kit</h1>
-        <p class="lead">Everything you need to write and run ERA programs: the compiler, the ERA virtual machine, the standard library, and examples. Nothing else to install.</p>
-        <a class="btn btn-primary" href="https://github.com/era-eco/era/releases/latest">Go to the latest release</a>
-        <p class="hero-meta">Version 0.3.0 preview &middot; Released December 14, 2026 (Windows, Linux, macOS)</p>
+    <section class="hero hero-home hero-page">
+      <div class="container hero-inner">
+        <div class="reveal">
+          <h1>Download the ERA Development Kit<span class="dot">.</span></h1>
+          <p class="lead">Everything you need to write and run ERA programs: the compiler, the ERA virtual machine, the standard library, and examples. Nothing else to install.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/era-eco/era/releases/latest">Go to the latest release</a>
+            <a class="btn-link" href="#install">How to install</a>
+          </div>
+          <p class="hero-meta">Version 0.3.0 preview &middot; Released December 14, 2026 (Windows, Linux, macOS)</p>
+        </div>
+
+        <div class="hero-visual reveal" aria-hidden="true">
+          <svg viewBox="0 0 520 420" role="presentation">
+            <defs>
+              <radialGradient id="glow-dl" cx="50%" cy="50%" r="50%">
+                <stop offset="0" stop-color="#D9541E" stop-opacity=".34"/>
+                <stop offset="1" stop-color="#D9541E" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <ellipse cx="260" cy="300" rx="220" ry="90" fill="url(#glow-dl)"/>
+            <g fill="none" stroke="#111111" stroke-width="1.2">
+              <ellipse cx="260" cy="320" rx="236" ry="62" opacity=".5"/>
+              <ellipse cx="260" cy="320" rx="170" ry="44" opacity=".4"/>
+            </g>
+            <rect x="150" y="96" width="220" height="210" rx="28" fill="#111111"/>
+            <rect x="150" y="96" width="220" height="56" rx="28" fill="#1C1B19"/>
+            <rect x="150" y="128" width="220" height="24" fill="#1C1B19"/>
+            <circle cx="182" cy="124" r="6" fill="#D9541E"/><circle cx="202" cy="124" r="6" fill="#3A3833"/><circle cx="222" cy="124" r="6" fill="#3A3833"/>
+            <circle cx="260" cy="226" r="52" fill="#D9541E"/>
+            <path d="M260 196v52m-22-22 22 22 22-22" stroke="#111111" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="30" cy="330" r="9" fill="#111111"/>
+            <circle cx="462" cy="296" r="7" fill="#D9541E"/>
+            <path d="M24 320 A236 62 0 0 0 496 320" fill="none" stroke="#111111" stroke-width="1.2" opacity=".5"/>
+          </svg>
+        </div>
       </div>
     </section>
 
     <section class="section">
       <div class="container">
-        <h2>Choose your platform</h2>
-        <p class="intro">Download the archive for your computer from the release page, along with <code>checksums-sha256.txt</code>.</p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th scope="col">Platform</th><th scope="col">File</th><th scope="col">Install to</th></tr>
-            </thead>
-            <tbody>
-              <tr><td>Windows (64-bit)</td><td><code>era-0.3.0-win-x64.zip</code></td><td><code>C:\Era\edk</code></td></tr>
-              <tr><td>Linux (64-bit)</td><td><code>era-0.3.0-linux-x64.tar.gz</code></td><td><code>/opt/era</code></td></tr>
-              <tr><td>macOS (Apple silicon)</td><td><code>era-0.3.0-osx-arm64.tar.gz</code></td><td><code>/opt/era</code></td></tr>
-            </tbody>
-          </table>
+        <h2 class="reveal">Choose your platform. <span class="soft">Download the archive for your computer from the release page, along with <code>checksums-sha256.txt</code>.</span></h2>
+        <div class="feature-cards reveal-group" style="margin-top:40px">
+          <a class="feature compact tint-orange" href="https://github.com/era-eco/era/releases/latest">
+            <p class="eyebrow">Windows (64-bit)</p>
+            <h3>Windows</h3>
+            <p class="file">era-0.3.0-win-x64.zip</p>
+            <p class="where">Install to <code>C:\Era\edk</code></p>
+            <span class="plus" aria-hidden="true">+</span>
+          </a>
+          <a class="feature compact tint-sand" href="https://github.com/era-eco/era/releases/latest">
+            <p class="eyebrow">Linux (64-bit)</p>
+            <h3>Linux</h3>
+            <p class="file">era-0.3.0-linux-x64.tar.gz</p>
+            <p class="where">Install to <code>/opt/era</code></p>
+            <span class="plus" aria-hidden="true">+</span>
+          </a>
+          <a class="feature compact tint-black" href="https://github.com/era-eco/era/releases/latest">
+            <p class="eyebrow">macOS (Apple silicon)</p>
+            <h3>macOS</h3>
+            <p class="file">era-0.3.0-osx-arm64.tar.gz</p>
+            <p class="where">Install to <code>/opt/era</code></p>
+            <span class="plus" aria-hidden="true">+</span>
+          </a>
         </div>
       </div>
     </section>
 
-    <section class="section section-alt">
+    <section class="section section-alt" id="install">
       <div class="container">
-        <h2>Install in four steps</h2>
-        <ol class="steps">
+        <h2 class="reveal">Install in four steps. <span class="soft">Check, extract, set up, run.</span></h2>
+        <ol class="steps-cards reveal-group" style="margin-top:40px">
           <li>
             <strong>Check the download.</strong> Compare its SHA-256 hash with the matching line in <code>checksums-sha256.txt</code>.
             <pre><code><span class="c"># Windows (PowerShell)</span>
@@ -92,23 +134,26 @@ era run C:\Era\edk\examples\edk_showcase.era
 era run /opt/era/examples/edk_showcase.era</code></pre>
           </li>
         </ol>
-        <p>Full details, including macOS security prompts, are in the <a href="https://github.com/era-eco/era/blob/main/docs/INSTALL_EDK.md">installation guide</a>.</p>
+        <p style="margin-top:28px"><a class="chev" href="https://github.com/era-eco/era/blob/main/docs/INSTALL_EDK.md">Full details, including macOS security prompts, are in the installation guide</a></p>
       </div>
     </section>
 
-    <section class="section">
+    <section class="section section-dark">
       <div class="container">
-        <h2>Build from source</h2>
-        <p class="intro">Developers can build ERA with the .NET 10 SDK on any platform.</p>
-        <pre><code>git clone https://github.com/era-eco/era.git
+        <h2 class="reveal">Build from source. <span class="soft">Developers can build ERA with the .NET 10 SDK on any platform.</span></h2>
+        <div class="window reveal" style="margin-top:40px">
+          <div class="window-bar"><i></i><i></i><i></i><span>terminal</span></div>
+          <pre><code>git clone https://github.com/era-eco/era.git
 cd era
 dotnet build Era.sln --configuration Release</code></pre>
+        </div>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="container">
+      <p class="footer-word" aria-hidden="true">ERA<span>.</span></p>
       <div class="footer-grid">
         <div>
           <h4>ERA</h4>
@@ -144,5 +189,7 @@ dotnet build Era.sln --configuration Release</code></pre>
       <p class="footer-bottom">&copy; 2026 AISDOP. ERA is a preview release; features and dates may change.</p>
     </div>
   </footer>
+
+  <script src="site.js"></script>
 </body>
 </html>
