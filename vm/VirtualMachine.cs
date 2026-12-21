@@ -558,14 +558,16 @@ namespace Era.M1.Vm
             while (frames.Count > 0)
             {
                 CallFrame frame = frames[frames.Count - 1];
-                frame.LastExecutedIp = frame.Ip < frame.EndIp
-                    ? frame.Ip
-                    : (frame.EndIp > (int)frame.Function.CodeOffset ? frame.EndIp - 1 : (int)frame.Function.CodeOffset);
 
                 if (frame.Ip >= frame.EndIp)
                 {
                     throw EnrichRuntimeException(new VmRuntimeException("Instruction pointer fell off end of function"), frames);
                 }
+
+                // Fetch before the step-limit check so that, if the limit is hit,
+                // frame.LastExecutedIp (Ip - 1) names the instruction that would
+                // have run next.
+                Instruction ins = instructions[frame.Ip++];
 
                 if (steps >= _maxExecutionSteps)
                 {
@@ -582,7 +584,6 @@ namespace Era.M1.Vm
                 steps++;
                 _profiler.TotalSteps = steps;
 
-                Instruction ins = instructions[frame.Ip++];
                 EraValue[] regs = frame.Registers;
 
                 try
