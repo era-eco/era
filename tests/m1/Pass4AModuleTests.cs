@@ -194,7 +194,10 @@ namespace Era.M1.Tests
                 "print reader();\n";
 
             ErabModule mod = CompileSource(src, "lambda_test.era");
-            Assert.Equal(ErabModule.V13MinorVersion, mod.MinorVersion, "Typed closures emit v1.3");
+            Assert.Equal(ErabModule.V16MinorVersion, mod.MinorVersion, "Default emit produces v1.6 with line tables");
+            ProgramNode lamAst = ModuleLoader.LoadSource(src, "lambda_test.era");
+            ErabModule minMod = BytecodeEmitter.Emit(SemanticAnalyzer.Analyze(lamAst), true, false);
+            Assert.Equal(ErabModule.V13MinorVersion, minMod.MinorVersion, "Typed closures emit v1.3 without line tables");
             byte[] raw = ErabWriter.Serialize(mod);
             ErabModule loaded = ErabReader.Deserialize(raw);
             StringWriter sw = new StringWriter();

@@ -176,6 +176,57 @@ namespace Era.M1.Bytecode
         }
     }
 
+    public sealed class ErabSourceFile
+    {
+        public uint PathSymIdx;
+        public uint LineCount;
+
+        public ErabSourceFile()
+        {
+        }
+
+        public ErabSourceFile(uint pathSymIdx, uint lineCount)
+        {
+            PathSymIdx = pathSymIdx;
+            LineCount = lineCount;
+        }
+    }
+
+    public sealed class ErabLineEntry
+    {
+        public uint IpOffset;
+        public uint SourceIndex;
+        public uint Line;
+
+        public ErabLineEntry()
+        {
+        }
+
+        public ErabLineEntry(uint ipOffset, uint sourceIndex, uint line)
+        {
+            IpOffset = ipOffset;
+            SourceIndex = sourceIndex;
+            Line = line;
+        }
+    }
+
+    public sealed class ErabFunctionLineTable
+    {
+        public uint FuncIndex;
+        public readonly List<ErabLineEntry> Entries;
+
+        public ErabFunctionLineTable()
+        {
+            Entries = new List<ErabLineEntry>();
+        }
+
+        public ErabFunctionLineTable(uint funcIndex)
+        {
+            FuncIndex = funcIndex;
+            Entries = new List<ErabLineEntry>();
+        }
+    }
+
     public sealed class ErabModule
     {
         public const ushort CurrentMajorVersion = 1;
@@ -185,6 +236,7 @@ namespace Era.M1.Bytecode
         public const ushort V13MinorVersion = 3;
         public const ushort V14MinorVersion = 4;
         public const ushort V15MinorVersion = 5;
+        public const ushort V16MinorVersion = 6;
         public const int MaxFileBytes = 16 * 1024 * 1024;
 
         public byte[] Magic;
@@ -200,6 +252,8 @@ namespace Era.M1.Bytecode
         public readonly List<ErabTypeDesc> Types;
         public readonly List<ErabFuncSig> Signatures;
         public readonly List<ErabExceptionHandler> ExceptionHandlers;
+        public readonly List<ErabSourceFile> SourceFiles;
+        public readonly List<ErabFunctionLineTable> LineTables;
 
         private readonly Dictionary<string, uint> _symbolLookup;
         private readonly Dictionary<long, ushort> _numberConstLookup;
@@ -207,6 +261,7 @@ namespace Era.M1.Bytecode
         private readonly Dictionary<long, ushort> _int64ConstLookup;
         private readonly Dictionary<int, ushort> _float32ConstLookup;
         private readonly Dictionary<string, byte> _sigLookup;
+        private readonly Dictionary<string, uint> _sourceFileLookup;
 
         public ErabModule()
         {
@@ -223,6 +278,8 @@ namespace Era.M1.Bytecode
             Types = new List<ErabTypeDesc>();
             Signatures = new List<ErabFuncSig>();
             ExceptionHandlers = new List<ErabExceptionHandler>();
+            SourceFiles = new List<ErabSourceFile>();
+            LineTables = new List<ErabFunctionLineTable>();
 
             _symbolLookup = new Dictionary<string, uint>(StringComparer.Ordinal);
             _numberConstLookup = new Dictionary<long, ushort>();
@@ -230,6 +287,7 @@ namespace Era.M1.Bytecode
             _int64ConstLookup = new Dictionary<long, ushort>();
             _float32ConstLookup = new Dictionary<int, ushort>();
             _sigLookup = new Dictionary<string, byte>(StringComparer.Ordinal);
+            _sourceFileLookup = new Dictionary<string, uint>(StringComparer.Ordinal);
         }
 
         public uint InternSymbol(string value)
@@ -369,6 +427,118 @@ namespace Era.M1.Bytecode
             Signatures.Add(new ErabFuncSig(returnKind, copy));
             _sigLookup[key] = idx;
             return idx;
+        }
+
+        public uint AddSourceFile(string path, uint lineCount)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                throw new ArgumentException("Source file path must not be null or empty.", "path");
+            }
+            if (lineCount == 0u)
+            {
+                lineCount = 1u;
+            }
+
+            uint existing;
+            if (_sourceFileLookup.TryGetValue(path, out existing))
+            {
+                ErabSourceFile sf = SourceFiles[(int)existing];
+                if (lineCount > sf.LineCount)
+                {
+                    sf.LineCount = lineCount;
+                }
+                return existing;
+            }
+
+            uint symIdx = InternSymbol(path);
+            uint idx = (uint)SourceFiles.Count;
+            SourceFiles.Add(new ErabSourceFile(symIdx, lineCount));
+            _sourceFileLookup[path] = idx;
+            return idx;
+        }
+
+        public bool TryResolveSourceLine(int funcIndex, int relIp, out string filePath, out int line)
+        {
+            filePath = null;
+            line = 0;
+
+            if (funcIndex < 0 ||
+                LineTables == null ||
+                LineTables.Count == 0 ||
+                SourceFiles == null ||
+                SourceFiles.Count == 0 ||
+                Symbols == null)
+            {
+                return false;
+            }
+
+            uint targetFunc = (uint)funcIndex;
+            ErabFunctionLineTable table = null;
+            for (int i = 0; i < LineTables.Count; i++)
+            {
+                ErabFunctionLineTable candidate = LineTables[i];
+                if (candidate != null && candidate.FuncIndex == targetFunc)
+                {
+                    table = candidate;
+                    break;
+                }
+            }
+
+            if (table == null || table.Entries == null || table.Entries.Count == 0)
+            {
+                return false;
+            }
+
+            uint targetIp = relIp > 0 ? (uint)relIp : 0u;
+            int lo = 0;
+            int hi = table.Entries.Count - 1;
+            int best = -1;
+            while (lo <= hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                ErabLineEntry midEntry = table.Entries[mid];
+                if (midEntry == null)
+                {
+                    return false;
+                }
+                if (midEntry.IpOffset <= targetIp)
+                {
+                    best = mid;
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            if (best < 0)
+            {
+                return false;
+            }
+
+            ErabLineEntry resolved = table.Entries[best];
+            if (resolved.Line == 0u || resolved.SourceIndex >= (uint)SourceFiles.Count)
+            {
+                return false;
+            }
+
+            ErabSourceFile src = SourceFiles[(int)resolved.SourceIndex];
+            if (src == null || src.PathSymIdx >= (uint)Symbols.Count)
+            {
+                return false;
+            }
+
+            string resolvedPath = Symbols[(int)src.PathSymIdx];
+            if (string.IsNullOrEmpty(resolvedPath))
+            {
+                return false;
+            }
+
+            filePath = resolvedPath;
+            line = (int)resolved.Line;
+            return true;
         }
     }
 }

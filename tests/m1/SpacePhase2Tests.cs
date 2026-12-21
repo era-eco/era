@@ -93,6 +93,13 @@ namespace Era.M1.Tests
             return BytecodeEmitter.Emit(resolved);
         }
 
+        private static ErabModule CompileViaLoaderNoLines(string source, string virtualPath, params string[] extraRoots)
+        {
+            ProgramNode ast = ModuleLoader.LoadSource(source, virtualPath, extraRoots);
+            ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
+            return BytecodeEmitter.Emit(resolved, true, false);
+        }
+
         private static string CompileRoundTripAndRun(
             string source,
             string virtualPath,
@@ -247,7 +254,8 @@ namespace Era.M1.Tests
                 ErabModule mod;
                 string output = CompileRoundTripAndRun(src, path, scope.ProjectDir, out mod);
 
-                Assert.Equal(ErabModule.V15MinorVersion, mod.MinorVersion, "NumPy test emits v1.5");
+                Assert.Equal(ErabModule.V16MinorVersion, mod.MinorVersion, "NumPy test emits v1.6 with line tables");
+                Assert.Equal(ErabModule.V15MinorVersion, CompileViaLoaderNoLines(src, path).MinorVersion, "NumPy test emits v1.5 without line tables");
                 Assert.Contains("z_sum: 0 o_sum: 3\n", output, "zeros and ones sum");
                 Assert.Contains("lin_stats: 10 2 ", output, "linspace sum and mean");
                 Assert.Contains("dot: 6\n", output, "dot product");
@@ -307,7 +315,8 @@ namespace Era.M1.Tests
                 ErabModule mod;
                 string output = CompileRoundTripAndRun(src, path, scope.ProjectDir, out mod);
 
-                Assert.Equal(ErabModule.V15MinorVersion, mod.MinorVersion, "Pandas test emits v1.5");
+                Assert.Equal(ErabModule.V16MinorVersion, mod.MinorVersion, "Pandas test emits v1.6 with line tables");
+                Assert.Equal(ErabModule.V15MinorVersion, CompileViaLoaderNoLines(src, path).MinorVersion, "Pandas test emits v1.5 without line tables");
                 Assert.Contains("sub_rows: 3\n", output, "select/filterGt/sortBy row count");
                 Assert.Contains("bonus_cols: 4\n", output, "addNumericColumn adds 4th column");
                 Assert.Contains("| dept  | salary_mean |", output, "groupMean markdown header");
@@ -362,7 +371,8 @@ namespace Era.M1.Tests
                 ErabModule mod;
                 string output = CompileRoundTripAndRun(src, path, scope.ProjectDir, out mod);
 
-                Assert.Equal(ErabModule.V15MinorVersion, mod.MinorVersion, "MatPlot test emits v1.5");
+                Assert.Equal(ErabModule.V16MinorVersion, mod.MinorVersion, "MatPlot test emits v1.6 with line tables");
+                Assert.Equal(ErabModule.V15MinorVersion, CompileViaLoaderNoLines(src, path).MinorVersion, "MatPlot test emits v1.5 without line tables");
                 Assert.Contains("f1_series: 2 ", output, "Figure 1 series count");
                 Assert.Contains("f2_has_rect: true\n", output, "Bar/hist SVG contains rect elements");
 
@@ -397,7 +407,8 @@ namespace Era.M1.Tests
                 ErabModule demoMod;
                 string demoOut = CompileRoundTripAndRun(demoSource, projectDemoPath, scope.ProjectDir, out demoMod);
 
-                Assert.Equal(ErabModule.V15MinorVersion, demoMod.MinorVersion, "space_datascience_demo.era emits v1.5");
+                Assert.Equal(ErabModule.V16MinorVersion, demoMod.MinorVersion, "space_datascience_demo.era emits v1.6 with line tables");
+                Assert.Equal(ErabModule.V15MinorVersion, CompileViaLoaderNoLines(demoSource, projectDemoPath).MinorVersion, "space_datascience_demo.era emits v1.5 without line tables");
                 Assert.Contains("Spaces available: true true true\n", demoOut, "Demo Spaces available");
                 Assert.Contains("dot(x, y): 40\n", demoOut, "Demo dot(x, y)");
                 Assert.Contains("matmul(0,0): 2 det(A): 5 solve(A,b): 1 3\n", demoOut, "Demo matmul/det/solve");

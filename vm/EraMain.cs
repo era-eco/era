@@ -361,7 +361,7 @@ namespace Era.M1.Vm
 
             if (!isSource)
             {
-                return ExecuteBytecodeFile(resolvedPath, enableProfile, maxSteps, spacePolicy);
+                return ExecuteBytecodeFile(resolvedPath, enableProfile, maxSteps, spacePolicy, GetDirectoryOrNull(resolvedPath));
             }
 
             string tempErab = Path.Combine(
@@ -375,11 +375,35 @@ namespace Era.M1.Vm
                 {
                     return compileExit;
                 }
-                return ExecuteBytecodeFile(tempErab, enableProfile, maxSteps, spacePolicy);
+                return ExecuteBytecodeFile(tempErab, enableProfile, maxSteps, spacePolicy, GetDirectoryOrNull(resolvedPath));
             }
             finally
             {
                 TryDeleteFile(tempErab);
+            }
+        }
+
+        private static string GetDirectoryOrNull(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return null;
+            }
+            try
+            {
+                return Path.GetDirectoryName(Path.GetFullPath(path));
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (NotSupportedException)
+            {
+                return null;
             }
         }
 
@@ -495,7 +519,7 @@ namespace Era.M1.Vm
             }
         }
 
-        private static int ExecuteBytecodeFile(string bytecodePath, bool enableProfile, long maxSteps, SpaceRuntimePolicy spacePolicy)
+        private static int ExecuteBytecodeFile(string bytecodePath, bool enableProfile, long maxSteps, SpaceRuntimePolicy spacePolicy, string sourceSearchDir)
         {
             ErabModule module = null;
             VirtualMachine vm = null;
@@ -511,6 +535,7 @@ namespace Era.M1.Vm
                     Era.M1.Gc.GcHeap.DefaultCollectionThreshold,
                     new DefaultVmHost(),
                     spacePolicy);
+                vm.SourceSearchDirectory = sourceSearchDir;
                 vm.Execute();
                 return 0;
             }
@@ -525,12 +550,12 @@ namespace Era.M1.Vm
             }
             catch (VmUncaughtException ex)
             {
-                Console.Error.WriteLine("era: " + ex.Message);
+                Console.Error.WriteLine(ex.FormatForCli());
                 return 1;
             }
             catch (VmRuntimeException ex)
             {
-                Console.Error.WriteLine("era: runtime error: " + ex.Message);
+                Console.Error.WriteLine(ex.FormatForCli());
                 return 1;
             }
             catch (IOException ex)

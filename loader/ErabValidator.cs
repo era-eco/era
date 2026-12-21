@@ -132,8 +132,9 @@ namespace Era.M1.Loader
             bool isV12 = false;
             bool isV13 = false;
             bool isV14 = false;
+            bool isV16 = false;
             if (module.MajorVersion != ErabModule.CurrentMajorVersion ||
-                module.MinorVersion > ErabModule.V15MinorVersion)
+                module.MinorVersion > ErabModule.V16MinorVersion)
             {
                 AddDiagnostic(
                     diagnostics,
@@ -153,6 +154,7 @@ namespace Era.M1.Loader
                 isV12 = module.MinorVersion >= ErabModule.V12MinorVersion;
                 isV13 = module.MinorVersion >= ErabModule.V13MinorVersion;
                 isV14 = module.MinorVersion >= ErabModule.V14MinorVersion;
+                isV16 = module.MinorVersion >= ErabModule.V16MinorVersion;
             }
 
             if (module.Flags != 0)
@@ -173,8 +175,10 @@ namespace Era.M1.Loader
             bool hasTypes = module.Types != null;
             bool hasSignatures = module.Signatures != null;
             bool hasExceptionHandlers = module.ExceptionHandlers != null;
+            bool hasSourceFiles = module.SourceFiles != null;
+            bool hasLineTables = module.LineTables != null;
 
-            if (!hasSymbols || !hasConstants || !hasFunctions || !hasInstructions || !hasTypes || !hasSignatures || !hasExceptionHandlers)
+            if (!hasSymbols || !hasConstants || !hasFunctions || !hasInstructions || !hasTypes || !hasSignatures || !hasExceptionHandlers || !hasSourceFiles || !hasLineTables)
             {
                 AddDiagnostic(diagnostics, seenKeys, "ERAB_NULL_SECTION", "Module contains uninitialized section list.", -1, -1);
             }
@@ -186,6 +190,8 @@ namespace Era.M1.Loader
             int typeCount = hasTypes ? module.Types.Count : 0;
             int sigCount = hasSignatures ? module.Signatures.Count : 0;
             int handlerCount = hasExceptionHandlers ? module.ExceptionHandlers.Count : 0;
+            int sourceCount = hasSourceFiles ? module.SourceFiles.Count : 0;
+            int lineTableCount = hasLineTables ? module.LineTables.Count : 0;
 
             if (hasSymbols && symCount > limits.MaxSymbols)
             {
@@ -254,6 +260,26 @@ namespace Era.M1.Loader
                     seenKeys,
                     "ERAB_LIMIT_EXCEEDED",
                     string.Format(CultureInfo.InvariantCulture, "Exception handler count ({0}) exceeds limit ({1}).", handlerCount, limits.MaxInstructions),
+                    -1,
+                    -1);
+            }
+            if (hasSourceFiles && sourceCount > limits.MaxSourceFiles)
+            {
+                AddDiagnostic(
+                    diagnostics,
+                    seenKeys,
+                    "ERAB_LIMIT_EXCEEDED",
+                    string.Format(CultureInfo.InvariantCulture, "Source file count ({0}) exceeds MaxSourceFiles ({1}).", sourceCount, limits.MaxSourceFiles),
+                    -1,
+                    -1);
+            }
+            if (hasLineTables && lineTableCount > limits.MaxFunctions)
+            {
+                AddDiagnostic(
+                    diagnostics,
+                    seenKeys,
+                    "ERAB_LIMIT_EXCEEDED",
+                    string.Format(CultureInfo.InvariantCulture, "Line table count ({0}) exceeds MaxFunctions ({1}).", lineTableCount, limits.MaxFunctions),
                     -1,
                     -1);
             }
@@ -554,6 +580,12 @@ namespace Era.M1.Loader
                 ValidateExceptionHandlerTable(module, isV14, hasFunctions, funcCount, hasTypes, typeCount, handlerCount, diagnostics, seenKeys);
             }
 
+            // 5c. Source files and per-function line tables (v1.6+)
+            if (hasSourceFiles && hasLineTables && sourceCount <= limits.MaxSourceFiles && lineTableCount <= limits.MaxFunctions)
+            {
+                ValidateLineTables(module, isV16, hasSymbols, symCount, hasFunctions, funcCount, sourceCount, lineTableCount, limits, diagnostics, seenKeys);
+            }
+
             // 6. Per-function CFG dataflow, termination, canonical operands, and type safety
             if (hasFunctions && hasInstructions && funcCount <= limits.MaxFunctions && instrCount <= limits.MaxInstructions)
             {
@@ -824,6 +856,227 @@ namespace Era.M1.Loader
                             fn.RegisterCount),
                         hFuncIdx,
                         h);
+                }
+            }
+        }
+
+        private static void ValidateLineTables(
+            ErabModule module,
+            bool isV16,
+            bool hasSymbols,
+            int symCount,
+            bool hasFunctions,
+            int funcCount,
+            int sourceCount,
+            int lineTableCount,
+            LoaderLimits limits,
+            List<ValidationDiagnostic> diagnostics,
+            HashSet<string> seenKeys)
+        {
+            if (!isV16 && (sourceCount > 0 || lineTableCount > 0))
+            {
+                AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_LINE_TABLE", "Source and line tables require .erab v1.6.", -1, -1);
+                return;
+            }
+
+            for (int s = 0; s < sourceCount && diagnostics.Count < MaxDiagnostics; s++)
+            {
+                ErabSourceFile sf = module.SourceFiles[s];
+                if (sf == null)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_BAD_SOURCE_FILE",
+                        string.Format(CultureInfo.InvariantCulture, "Source file at index {0} is null.", s),
+                        -1,
+                        s);
+                    continue;
+                }
+
+                if (hasSymbols)
+                {
+                    if ((ulong)sf.PathSymIdx >= (ulong)symCount)
+                    {
+                        AddDiagnostic(
+                            diagnostics,
+                            seenKeys,
+                            "ERAB_BAD_SOURCE_SYMBOL",
+                            string.Format(CultureInfo.InvariantCulture, "Source file {0} references invalid symbol index {1}.", s, sf.PathSymIdx),
+                            -1,
+                            s);
+                    }
+                    else
+                    {
+                        string path = module.Symbols[(int)sf.PathSymIdx];
+                        if (string.IsNullOrEmpty(path))
+                        {
+                            AddDiagnostic(
+                                diagnostics,
+                                seenKeys,
+                                "ERAB_EMPTY_SOURCE_PATH",
+                                string.Format(CultureInfo.InvariantCulture, "Source file {0} has an empty path.", s),
+                                -1,
+                                s);
+                        }
+                    }
+                }
+
+                if (sf.LineCount == 0u)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_BAD_SOURCE_LINE_COUNT",
+                        string.Format(CultureInfo.InvariantCulture, "Source file {0} must have LineCount >= 1.", s),
+                        -1,
+                        s);
+                }
+            }
+
+            var seenFuncs = new HashSet<uint>();
+            long totalEntries = 0L;
+
+            for (int t = 0; t < lineTableCount && diagnostics.Count < MaxDiagnostics; t++)
+            {
+                ErabFunctionLineTable lt = module.LineTables[t];
+                if (lt == null || lt.Entries == null)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_BAD_LINE_TABLE",
+                        string.Format(CultureInfo.InvariantCulture, "Line table {0} is null or has null Entries.", t),
+                        -1,
+                        t);
+                    continue;
+                }
+
+                if (!hasFunctions || lt.FuncIndex >= (uint)funcCount || module.Functions[(int)lt.FuncIndex] == null)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_LINE_TABLE_FUNC_OUT_OF_BOUNDS",
+                        string.Format(CultureInfo.InvariantCulture, "Line table {0} references invalid function index {1}.", t, lt.FuncIndex),
+                        -1,
+                        t);
+                    continue;
+                }
+
+                int fIdx = (int)lt.FuncIndex;
+                if (!seenFuncs.Add(lt.FuncIndex))
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_DUPLICATE_LINE_TABLE",
+                        string.Format(CultureInfo.InvariantCulture, "Duplicate line table for function {0}.", fIdx),
+                        fIdx,
+                        -1);
+                    continue;
+                }
+
+                totalEntries += lt.Entries.Count;
+                if (totalEntries > limits.MaxLineEntries)
+                {
+                    AddDiagnostic(
+                        diagnostics,
+                        seenKeys,
+                        "ERAB_LIMIT_EXCEEDED",
+                        string.Format(CultureInfo.InvariantCulture, "Line entry count exceeds MaxLineEntries ({0}).", limits.MaxLineEntries),
+                        fIdx,
+                        -1);
+                    break;
+                }
+
+                FunctionEntry fn = module.Functions[fIdx];
+                uint prevIp = 0u;
+                for (int e = 0; e < lt.Entries.Count && diagnostics.Count < MaxDiagnostics; e++)
+                {
+                    ErabLineEntry entry = lt.Entries[e];
+                    if (entry == null)
+                    {
+                        AddDiagnostic(
+                            diagnostics,
+                            seenKeys,
+                            "ERAB_BAD_LINE_TABLE",
+                            string.Format(CultureInfo.InvariantCulture, "Line table entry {0} in function {1} is null.", e, fIdx),
+                            fIdx,
+                            e);
+                        continue;
+                    }
+
+                    if (entry.IpOffset >= fn.CodeLength)
+                    {
+                        AddDiagnostic(
+                            diagnostics,
+                            seenKeys,
+                            "ERAB_LINE_IP_OUT_OF_BOUNDS",
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "Line table entry {0} in function {1} has IpOffset {2} outside function code length {3}.",
+                                e,
+                                fIdx,
+                                entry.IpOffset,
+                                fn.CodeLength),
+                            fIdx,
+                            e);
+                    }
+
+                    if (e > 0 && entry.IpOffset <= prevIp)
+                    {
+                        AddDiagnostic(
+                            diagnostics,
+                            seenKeys,
+                            "ERAB_LINE_TABLE_UNSORTED",
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "Line table entry {0} in function {1} has non-increasing IpOffset {2} (previous {3}).",
+                                e,
+                                fIdx,
+                                entry.IpOffset,
+                                prevIp),
+                            fIdx,
+                            e);
+                    }
+                    prevIp = entry.IpOffset;
+
+                    if (entry.SourceIndex >= (uint)sourceCount || module.SourceFiles[(int)entry.SourceIndex] == null)
+                    {
+                        AddDiagnostic(
+                            diagnostics,
+                            seenKeys,
+                            "ERAB_LINE_SOURCE_OUT_OF_BOUNDS",
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "Line table entry {0} in function {1} references invalid source index {2}.",
+                                e,
+                                fIdx,
+                                entry.SourceIndex),
+                            fIdx,
+                            e);
+                    }
+                    else
+                    {
+                        ErabSourceFile src = module.SourceFiles[(int)entry.SourceIndex];
+                        if (entry.Line == 0u || entry.Line > src.LineCount)
+                        {
+                            AddDiagnostic(
+                                diagnostics,
+                                seenKeys,
+                                "ERAB_LINE_OUT_OF_SOURCE",
+                                string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "Line table entry {0} in function {1} references line {2}, outside source line range 1..{3}.",
+                                    e,
+                                    fIdx,
+                                    entry.Line,
+                                    src.LineCount),
+                                fIdx,
+                                e);
+                        }
+                    }
                 }
             }
         }

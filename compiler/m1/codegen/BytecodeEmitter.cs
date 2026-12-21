@@ -39,6 +39,11 @@ namespace Era.M1.Compiler.Codegen
             public readonly RegisterAllocator Alloc;
             public readonly ErabModule Module;
             public readonly uint CodeOffset;
+            public readonly bool TrackLines;
+            public readonly Dictionary<string, uint> SourceLookup;
+            public readonly List<int> InstrSourceIndices;
+            public readonly List<uint> InstrLines;
+            public SourceSpan CurrentSpan;
             public readonly Stack<LoopTargets> LoopStack = new Stack<LoopTargets>();
             public readonly Stack<FinallyFrame> FinallyStack = new Stack<FinallyFrame>();
 
@@ -48,7 +53,10 @@ namespace Era.M1.Compiler.Codegen
                 int returnValueSlot,
                 RegisterAllocator alloc,
                 ErabModule module,
-                uint codeOffset)
+                uint codeOffset,
+                bool trackLines,
+                Dictionary<string, uint> sourceLookup,
+                SourceSpan initialSpan)
             {
                 FuncIndex = funcIndex;
                 ReturnKind = returnKind;
@@ -56,15 +64,96 @@ namespace Era.M1.Compiler.Codegen
                 Alloc = alloc;
                 Module = module;
                 CodeOffset = codeOffset;
+                TrackLines = trackLines;
+                SourceLookup = sourceLookup;
+                InstrSourceIndices = trackLines ? new List<int>() : null;
+                InstrLines = trackLines ? new List<uint>() : null;
+                CurrentSpan = initialSpan;
+            }
+
+            public void Emit(Instruction ins)
+            {
+                Module.Instructions.Add(ins);
+                if (TrackLines)
+                {
+                    uint srcIdx;
+                    if (!string.IsNullOrEmpty(CurrentSpan.File) &&
+                        CurrentSpan.Line > 0 &&
+                        SourceLookup != null &&
+                        SourceLookup.TryGetValue(CurrentSpan.File, out srcIdx))
+                    {
+                        InstrSourceIndices.Add((int)srcIdx);
+                        InstrLines.Add((uint)CurrentSpan.Line);
+                    }
+                    else
+                    {
+                        InstrSourceIndices.Add(-1);
+                        InstrLines.Add(0u);
+                    }
+                }
+            }
+
+            public int EmitJumpPlaceholder(Opcode op, ushort condReg)
+            {
+                int idx = Module.Instructions.Count;
+                Emit(new Instruction(op, 0, condReg, 0, 0));
+                return idx;
+            }
+
+            public SourceSpan PushSpan(SourceSpan span)
+            {
+                SourceSpan prev = CurrentSpan;
+                if (!string.IsNullOrEmpty(span.File) && span.Line > 0)
+                {
+                    CurrentSpan = span;
+                }
+                return prev;
+            }
+
+            public void PopSpan(SourceSpan prev)
+            {
+                CurrentSpan = prev;
+            }
+
+            public ErabFunctionLineTable BuildLineTable()
+            {
+                if (!TrackLines || InstrLines == null || InstrLines.Count == 0)
+                {
+                    return null;
+                }
+                var table = new ErabFunctionLineTable(FuncIndex);
+                int lastSrc = -1;
+                uint lastLine = 0u;
+                for (int i = 0; i < InstrLines.Count; i++)
+                {
+                    int src = InstrSourceIndices[i];
+                    uint line = InstrLines[i];
+                    if (src < 0 || line == 0u)
+                    {
+                        continue;
+                    }
+                    if (src != lastSrc || line != lastLine)
+                    {
+                        table.Entries.Add(new ErabLineEntry((uint)i, (uint)src, line));
+                        lastSrc = src;
+                        lastLine = line;
+                    }
+                }
+                return table.Entries.Count > 0 ? table : null;
             }
         }
 
         public static ErabModule Emit(ResolvedProgram program)
         {
-            return Emit(program, true);
+            return Emit(program, true, true);
         }
 
         public static ErabModule Emit(ResolvedProgram program, bool optimize)
+        {
+            return Emit(program, optimize, true);
+        }
+
+        public static ErabModule Emit(ResolvedProgram program, bool optimize, bool includeLineTable)
         {
             if (program == null)
             {
@@ -74,6 +163,15 @@ namespace Era.M1.Compiler.Codegen
             ResolvedProgram targetProgram = optimize ? BytecodeOptimizer.Optimize(program) : program;
 
             var module = new ErabModule();
+            Dictionary<string, uint> sourceLookup = null;
+            bool hasLineInfo = false;
+            if (includeLineTable)
+            {
+                sourceLookup = new Dictionary<string, uint>(StringComparer.Ordinal);
+                CollectSourceFiles(program, targetProgram, module, sourceLookup);
+                hasLineInfo = sourceLookup.Count > 0;
+            }
+
             bool useV14 = ProgramRequiresV14(targetProgram);
             bool useV13 = useV14 || ProgramRequiresV13(targetProgram);
             bool useV12 = useV13 || ProgramRequiresV12(targetProgram);
@@ -103,9 +201,10 @@ namespace Era.M1.Compiler.Codegen
             }
 
             List<ResolvedFunction> functions = targetProgram.Functions;
+            bool emitParamKinds = useV11 || hasLineInfo;
             for (int i = 0; i < functions.Count; i++)
             {
-                EmitFunction(functions[i], module, useV11);
+                EmitFunction(functions[i], module, emitParamKinds, hasLineInfo, sourceLookup);
             }
 
             if (optimize)
@@ -118,8 +217,284 @@ namespace Era.M1.Compiler.Codegen
                 module.MinorVersion = ErabModule.V15MinorVersion;
             }
 
+            if (hasLineInfo && (module.SourceFiles.Count > 0 || module.LineTables.Count > 0))
+            {
+                module.MinorVersion = ErabModule.V16MinorVersion;
+            }
+
             ErabValidator.Validate(module);
             return module;
+        }
+
+        private static void CollectSourceFiles(
+            ResolvedProgram originalProgram,
+            ResolvedProgram targetProgram,
+            ErabModule module,
+            Dictionary<string, uint> sourceLookup)
+        {
+            var fileOrder = new List<string>();
+            var maxLineByFile = new Dictionary<string, uint>(StringComparer.Ordinal);
+            CollectProgramSpans(originalProgram, fileOrder, maxLineByFile);
+            if (!ReferenceEquals(targetProgram, originalProgram))
+            {
+                CollectProgramSpans(targetProgram, fileOrder, maxLineByFile);
+            }
+
+            for (int i = 0; i < fileOrder.Count; i++)
+            {
+                string file = fileOrder[i];
+                uint maxLine = maxLineByFile[file];
+                uint srcIdx = module.AddSourceFile(file, maxLine);
+                sourceLookup[file] = srcIdx;
+            }
+        }
+
+        private static void RecordSpanForSourceCollection(
+            SourceSpan span,
+            List<string> fileOrder,
+            Dictionary<string, uint> maxLineByFile)
+        {
+            if (string.IsNullOrEmpty(span.File) || span.Line <= 0)
+            {
+                return;
+            }
+            uint line = (uint)span.Line;
+            uint existing;
+            if (!maxLineByFile.TryGetValue(span.File, out existing))
+            {
+                fileOrder.Add(span.File);
+                maxLineByFile[span.File] = line;
+            }
+            else if (line > existing)
+            {
+                maxLineByFile[span.File] = line;
+            }
+        }
+
+        private static void CollectProgramSpans(
+            ResolvedProgram program,
+            List<string> fileOrder,
+            Dictionary<string, uint> maxLineByFile)
+        {
+            if (program == null) return;
+            if (program.Types != null)
+            {
+                for (int t = 0; t < program.Types.Count; t++)
+                {
+                    ResolvedTypeDecl td = program.Types[t];
+                    if (td == null) continue;
+                    RecordSpanForSourceCollection(td.Span, fileOrder, maxLineByFile);
+                    for (int f = 0; f < td.Fields.Count; f++)
+                    {
+                        if (td.Fields[f] != null)
+                        {
+                            RecordSpanForSourceCollection(td.Fields[f].Span, fileOrder, maxLineByFile);
+                        }
+                    }
+                }
+            }
+            if (program.Functions != null)
+            {
+                for (int i = 0; i < program.Functions.Count; i++)
+                {
+                    ResolvedFunction fn = program.Functions[i];
+                    if (fn == null) continue;
+                    RecordSpanForSourceCollection(fn.Span, fileOrder, maxLineByFile);
+                    CollectBlockSpans(fn.Body, fileOrder, maxLineByFile);
+                }
+            }
+        }
+
+        private static void CollectBlockSpans(
+            List<ResolvedStmt> stmts,
+            List<string> fileOrder,
+            Dictionary<string, uint> maxLineByFile)
+        {
+            if (stmts == null) return;
+            for (int i = 0; i < stmts.Count; i++)
+            {
+                CollectStmtSpans(stmts[i], fileOrder, maxLineByFile);
+            }
+        }
+
+        private static void CollectStmtSpans(
+            ResolvedStmt stmt,
+            List<string> fileOrder,
+            Dictionary<string, uint> maxLineByFile)
+        {
+            if (stmt == null) return;
+            RecordSpanForSourceCollection(stmt.Span, fileOrder, maxLineByFile);
+
+            if (stmt is ResolvedReturnStmt)
+            {
+                CollectExprSpans(((ResolvedReturnStmt)stmt).Value, fileOrder, maxLineByFile);
+            }
+            else if (stmt is ResolvedPrintStmt)
+            {
+                CollectExprSpans(((ResolvedPrintStmt)stmt).Expr, fileOrder, maxLineByFile);
+            }
+            else if (stmt is ResolvedThrowStmt)
+            {
+                CollectExprSpans(((ResolvedThrowStmt)stmt).Value, fileOrder, maxLineByFile);
+            }
+            else if (stmt is ResolvedAssignStmt)
+            {
+                CollectExprSpans(((ResolvedAssignStmt)stmt).Value, fileOrder, maxLineByFile);
+            }
+            else if (stmt is ResolvedExprStmt)
+            {
+                CollectExprSpans(((ResolvedExprStmt)stmt).Expr, fileOrder, maxLineByFile);
+            }
+            else if (stmt is ResolvedSetFieldStmt)
+            {
+                var sf = (ResolvedSetFieldStmt)stmt;
+                CollectExprSpans(sf.TargetObject, fileOrder, maxLineByFile);
+                CollectExprSpans(sf.Value, fileOrder, maxLineByFile);
+            }
+            else if (stmt is ResolvedIfStmt)
+            {
+                var ifs = (ResolvedIfStmt)stmt;
+                CollectExprSpans(ifs.Condition, fileOrder, maxLineByFile);
+                CollectBlockSpans(ifs.ThenBody, fileOrder, maxLineByFile);
+                CollectBlockSpans(ifs.ElseBody, fileOrder, maxLineByFile);
+            }
+            else if (stmt is ResolvedLoopStmt)
+            {
+                var ls = (ResolvedLoopStmt)stmt;
+                CollectStmtSpans(ls.Init, fileOrder, maxLineByFile);
+                CollectExprSpans(ls.Condition, fileOrder, maxLineByFile);
+                CollectStmtSpans(ls.Update, fileOrder, maxLineByFile);
+                CollectBlockSpans(ls.Body, fileOrder, maxLineByFile);
+            }
+            else if (stmt is ResolvedTryStmt)
+            {
+                var ts = (ResolvedTryStmt)stmt;
+                CollectBlockSpans(ts.TryBody, fileOrder, maxLineByFile);
+                if (ts.Catches != null)
+                {
+                    for (int c = 0; c < ts.Catches.Count; c++)
+                    {
+                        ResolvedCatchClause cc = ts.Catches[c];
+                        if (cc == null) continue;
+                        RecordSpanForSourceCollection(cc.Span, fileOrder, maxLineByFile);
+                        CollectBlockSpans(cc.Body, fileOrder, maxLineByFile);
+                    }
+                }
+                CollectBlockSpans(ts.FinallyBody, fileOrder, maxLineByFile);
+            }
+        }
+
+        private static void CollectExprSpans(
+            ResolvedExpr expr,
+            List<string> fileOrder,
+            Dictionary<string, uint> maxLineByFile)
+        {
+            if (expr == null) return;
+            RecordSpanForSourceCollection(expr.Span, fileOrder, maxLineByFile);
+
+            if (expr is ResolvedConvertExpr) CollectExprSpans(((ResolvedConvertExpr)expr).Operand, fileOrder, maxLineByFile);
+            else if (expr is ResolvedRetagExpr) CollectExprSpans(((ResolvedRetagExpr)expr).Operand, fileOrder, maxLineByFile);
+            else if (expr is ResolvedUnaryExpr) CollectExprSpans(((ResolvedUnaryExpr)expr).Operand, fileOrder, maxLineByFile);
+            else if (expr is ResolvedBinaryExpr)
+            {
+                var b = (ResolvedBinaryExpr)expr;
+                CollectExprSpans(b.Left, fileOrder, maxLineByFile);
+                CollectExprSpans(b.Right, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedTernaryExpr)
+            {
+                var t = (ResolvedTernaryExpr)expr;
+                CollectExprSpans(t.Condition, fileOrder, maxLineByFile);
+                CollectExprSpans(t.ThenExpr, fileOrder, maxLineByFile);
+                CollectExprSpans(t.ElseExpr, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedCallExpr) CollectExprListSpans(((ResolvedCallExpr)expr).Arguments, fileOrder, maxLineByFile);
+            else if (expr is ResolvedSyscallExpr) CollectExprListSpans(((ResolvedSyscallExpr)expr).Arguments, fileOrder, maxLineByFile);
+            else if (expr is ResolvedLambdaExpr) CollectExprListSpans(((ResolvedLambdaExpr)expr).Captures, fileOrder, maxLineByFile);
+            else if (expr is ResolvedInvokeExpr)
+            {
+                var inv = (ResolvedInvokeExpr)expr;
+                CollectExprSpans(inv.Target, fileOrder, maxLineByFile);
+                CollectExprListSpans(inv.Arguments, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedNewObjectExpr) CollectExprListSpans(((ResolvedNewObjectExpr)expr).Arguments, fileOrder, maxLineByFile);
+            else if (expr is ResolvedGetFieldExpr) CollectExprSpans(((ResolvedGetFieldExpr)expr).TargetObject, fileOrder, maxLineByFile);
+            else if (expr is ResolvedStringLenExpr) CollectExprSpans(((ResolvedStringLenExpr)expr).Target, fileOrder, maxLineByFile);
+            else if (expr is ResolvedStringByteAtExpr)
+            {
+                var sb = (ResolvedStringByteAtExpr)expr;
+                CollectExprSpans(sb.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(sb.Index, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedStringSliceExpr)
+            {
+                var ss = (ResolvedStringSliceExpr)expr;
+                CollectExprSpans(ss.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(ss.Start, fileOrder, maxLineByFile);
+                CollectExprSpans(ss.Length, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedStringSubstringExpr)
+            {
+                var ss = (ResolvedStringSubstringExpr)expr;
+                CollectExprSpans(ss.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(ss.Start, fileOrder, maxLineByFile);
+                CollectExprSpans(ss.End, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedStringEndsWithExpr)
+            {
+                var ew = (ResolvedStringEndsWithExpr)expr;
+                CollectExprSpans(ew.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(ew.Suffix, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedListLenExpr) CollectExprSpans(((ResolvedListLenExpr)expr).Target, fileOrder, maxLineByFile);
+            else if (expr is ResolvedListAddExpr)
+            {
+                var la = (ResolvedListAddExpr)expr;
+                CollectExprSpans(la.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(la.Item, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedListGetExpr)
+            {
+                var lg = (ResolvedListGetExpr)expr;
+                CollectExprSpans(lg.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(lg.Index, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedListSetExpr)
+            {
+                var ls = (ResolvedListSetExpr)expr;
+                CollectExprSpans(ls.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(ls.Index, fileOrder, maxLineByFile);
+                CollectExprSpans(ls.Value, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedListInsertExpr)
+            {
+                var li = (ResolvedListInsertExpr)expr;
+                CollectExprSpans(li.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(li.Index, fileOrder, maxLineByFile);
+                CollectExprSpans(li.Value, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedListIndexOfExpr)
+            {
+                var io = (ResolvedListIndexOfExpr)expr;
+                CollectExprSpans(io.Target, fileOrder, maxLineByFile);
+                CollectExprSpans(io.Item, fileOrder, maxLineByFile);
+            }
+            else if (expr is ResolvedListLiteralExpr)
+            {
+                CollectExprListSpans(((ResolvedListLiteralExpr)expr).Elements, fileOrder, maxLineByFile);
+            }
+        }
+
+        private static void CollectExprListSpans(
+            List<ResolvedExpr> exprs,
+            List<string> fileOrder,
+            Dictionary<string, uint> maxLineByFile)
+        {
+            if (exprs == null) return;
+            for (int i = 0; i < exprs.Count; i++)
+            {
+                CollectExprSpans(exprs[i], fileOrder, maxLineByFile);
+            }
         }
 
         private static bool ModuleContainsSpaceSyscall(ErabModule module)
@@ -669,7 +1044,12 @@ namespace Era.M1.Compiler.Codegen
             return false;
         }
 
-        private static void EmitFunction(ResolvedFunction fn, ErabModule module, bool includeParamKinds)
+        private static void EmitFunction(
+            ResolvedFunction fn,
+            ErabModule module,
+            bool includeParamKinds,
+            bool trackLines,
+            Dictionary<string, uint> sourceLookup)
         {
             if (fn == null)
             {
@@ -703,20 +1083,34 @@ namespace Era.M1.Compiler.Codegen
                 }
             }
 
+            SourceSpan initialSpan = fn.Span;
+            if ((string.IsNullOrEmpty(initialSpan.File) || initialSpan.Line <= 0) &&
+                fn.Body != null &&
+                fn.Body.Count > 0 &&
+                fn.Body[0] != null)
+            {
+                initialSpan = fn.Body[0].Span;
+            }
+
             var alloc = new RegisterAllocator(fn.LocalCount, fn.Span);
             uint funcIndex = (uint)module.Functions.Count;
-            var ctx = new EmitContext(funcIndex, retKind, fn.ReturnTmpSlot, alloc, module, codeOffset);
+            var ctx = new EmitContext(funcIndex, retKind, fn.ReturnTmpSlot, alloc, module, codeOffset, trackLines, sourceLookup, initialSpan);
 
             EmitBlock(fn.Body, ctx);
 
+            SourceSpan endSpan = (fn.Body != null && fn.Body.Count > 0 && fn.Body[fn.Body.Count - 1] != null)
+                ? fn.Body[fn.Body.Count - 1].Span
+                : fn.Span;
+            SourceSpan prevEnd = ctx.PushSpan(endSpan);
             if (fn.IsSynthesizedEntry)
             {
-                module.Instructions.Add(new Instruction(Opcode.HALT));
+                ctx.Emit(new Instruction(Opcode.HALT));
             }
             else if (retKind == ReturnKind.Void && !BlockAlwaysReturns(fn.Body))
             {
-                module.Instructions.Add(new Instruction(Opcode.RET, 0, 0, 0, 0));
+                ctx.Emit(new Instruction(Opcode.RET, 0, 0, 0, 0));
             }
+            ctx.PopSpan(prevEnd);
 
             uint codeLength = (uint)module.Instructions.Count - codeOffset;
             ushort registerCount = (ushort)alloc.MaxRegistersUsed;
@@ -729,6 +1123,12 @@ namespace Era.M1.Compiler.Codegen
                 codeOffset,
                 codeLength,
                 paramKinds));
+
+            ErabFunctionLineTable lineTable = ctx.BuildLineTable();
+            if (lineTable != null)
+            {
+                module.LineTables.Add(lineTable);
+            }
         }
 
         private static bool BlockAlwaysReturns(List<ResolvedStmt> stmts)
@@ -770,9 +1170,8 @@ namespace Era.M1.Compiler.Codegen
         private static void EmitStatement(ResolvedStmt stmt, EmitContext ctx)
         {
             RegisterAllocator alloc = ctx.Alloc;
-            ErabModule module = ctx.Module;
-            uint codeOffset = ctx.CodeOffset;
             int savedTop = alloc.CurrentTempTop;
+            SourceSpan prevSpan = ctx.PushSpan(stmt.Span);
 
             if (stmt is ResolvedReturnStmt)
             {
@@ -785,28 +1184,28 @@ namespace Era.M1.Compiler.Codegen
                         {
                             throw new SemanticException("Internal error: missing return value slot for finally block", retStmt.Span);
                         }
-                        EmitExprInto(retStmt.Value, (ushort)ctx.ReturnValueSlot, alloc, module, codeOffset);
+                        EmitExprInto(retStmt.Value, (ushort)ctx.ReturnValueSlot, ctx);
                     }
-                    int jmpRet = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                    int jmpRet = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
                     ctx.FinallyStack.Peek().ReturnJumps.Add(jmpRet);
                 }
                 else
                 {
                     if (retStmt.Value != null)
                     {
-                        ushort valReg = EmitExprToReg(retStmt.Value, alloc, module, codeOffset);
-                        module.Instructions.Add(new Instruction(Opcode.RET, 1, valReg, 0, 0));
+                        ushort valReg = EmitExprToReg(retStmt.Value, ctx);
+                        ctx.Emit(new Instruction(Opcode.RET, 1, valReg, 0, 0));
                     }
                     else
                     {
-                        module.Instructions.Add(new Instruction(Opcode.RET, 0, 0, 0, 0));
+                        ctx.Emit(new Instruction(Opcode.RET, 0, 0, 0, 0));
                     }
                 }
             }
             else if (stmt is ResolvedPrintStmt)
             {
                 var printStmt = (ResolvedPrintStmt)stmt;
-                ushort valReg = EmitExprToReg(printStmt.Expr, alloc, module, codeOffset);
+                ushort valReg = EmitExprToReg(printStmt.Expr, ctx);
                 Opcode printOp;
                 switch (printStmt.Expr.Type.Kind)
                 {
@@ -828,13 +1227,13 @@ namespace Era.M1.Compiler.Codegen
                         printOp = Opcode.PRINT;
                         break;
                 }
-                module.Instructions.Add(new Instruction(printOp, valReg));
+                ctx.Emit(new Instruction(printOp, valReg));
             }
             else if (stmt is ResolvedThrowStmt)
             {
                 var throwStmt = (ResolvedThrowStmt)stmt;
-                ushort errReg = EmitExprToReg(throwStmt.Value, alloc, module, codeOffset);
-                module.Instructions.Add(new Instruction(Opcode.THROW, errReg));
+                ushort errReg = EmitExprToReg(throwStmt.Value, ctx);
+                ctx.Emit(new Instruction(Opcode.THROW, errReg));
             }
             else if (stmt is ResolvedTryStmt)
             {
@@ -843,10 +1242,10 @@ namespace Era.M1.Compiler.Codegen
             else if (stmt is ResolvedSetFieldStmt)
             {
                 var setField = (ResolvedSetFieldStmt)stmt;
-                ushort objReg = EmitExprToReg(setField.TargetObject, alloc, module, codeOffset);
-                ushort valReg = EmitExprToReg(setField.Value, alloc, module, codeOffset);
+                ushort objReg = EmitExprToReg(setField.TargetObject, ctx);
+                ushort valReg = EmitExprToReg(setField.Value, ctx);
                 byte kindByte = (byte)MapValueKind(setField.FieldType);
-                module.Instructions.Add(new Instruction(Opcode.SETFIELD, kindByte, objReg, (ushort)setField.FieldIndex, valReg));
+                ctx.Emit(new Instruction(Opcode.SETFIELD, kindByte, objReg, (ushort)setField.FieldIndex, valReg));
             }
             else if (stmt is ResolvedAssignStmt)
             {
@@ -858,7 +1257,7 @@ namespace Era.M1.Compiler.Codegen
                         assignStmt.Span);
                 }
                 ushort targetReg = (ushort)assignStmt.TargetSlot;
-                EmitExprInto(assignStmt.Value, targetReg, alloc, module, codeOffset);
+                EmitExprInto(assignStmt.Value, targetReg, ctx);
             }
             else if (stmt is ResolvedIfStmt)
             {
@@ -874,7 +1273,7 @@ namespace Era.M1.Compiler.Codegen
                 {
                     throw new SemanticException("'break' outside loop during codegen", stmt.Span);
                 }
-                int jmpIdx = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                int jmpIdx = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
                 if (ctx.FinallyStack.Count > 0 && ctx.FinallyStack.Peek().EnclosingLoopDepth == ctx.LoopStack.Count)
                 {
                     ctx.FinallyStack.Peek().BreakJumps.Add(jmpIdx);
@@ -890,7 +1289,7 @@ namespace Era.M1.Compiler.Codegen
                 {
                     throw new SemanticException("'continue' outside loop during codegen", stmt.Span);
                 }
-                int jmpIdx = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                int jmpIdx = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
                 if (ctx.FinallyStack.Count > 0 && ctx.FinallyStack.Peek().EnclosingLoopDepth == ctx.LoopStack.Count)
                 {
                     ctx.FinallyStack.Peek().ContinueJumps.Add(jmpIdx);
@@ -909,32 +1308,32 @@ namespace Era.M1.Compiler.Codegen
                 }
                 else if (exprStmt.Expr is ResolvedListAddExpr)
                 {
-                    EmitListAdd((ResolvedListAddExpr)exprStmt.Expr, alloc, module, codeOffset);
+                    EmitListAdd((ResolvedListAddExpr)exprStmt.Expr, ctx);
                 }
                 else if (exprStmt.Expr is ResolvedListSetExpr)
                 {
-                    EmitListSet((ResolvedListSetExpr)exprStmt.Expr, alloc, module, codeOffset);
+                    EmitListSet((ResolvedListSetExpr)exprStmt.Expr, ctx);
                 }
                 else if (exprStmt.Expr is ResolvedListInsertExpr)
                 {
-                    EmitListInsert((ResolvedListInsertExpr)exprStmt.Expr, alloc, module, codeOffset);
+                    EmitListInsert((ResolvedListInsertExpr)exprStmt.Expr, ctx);
                 }
                 else if (exprStmt.Expr is ResolvedCallExpr && exprStmt.Expr.Type == EraType.Void)
                 {
-                    EmitCall((ResolvedCallExpr)exprStmt.Expr, 0, alloc, module, codeOffset);
+                    EmitCall((ResolvedCallExpr)exprStmt.Expr, 0, ctx);
                 }
                 else if (exprStmt.Expr is ResolvedSyscallExpr && exprStmt.Expr.Type == EraType.Void)
                 {
-                    EmitSyscall((ResolvedSyscallExpr)exprStmt.Expr, 0, alloc, module, codeOffset);
+                    EmitSyscall((ResolvedSyscallExpr)exprStmt.Expr, 0, ctx);
                 }
                 else if (exprStmt.Expr is ResolvedInvokeExpr && exprStmt.Expr.Type == EraType.Void)
                 {
-                    EmitInvoke((ResolvedInvokeExpr)exprStmt.Expr, 0, alloc, module, codeOffset);
+                    EmitInvoke((ResolvedInvokeExpr)exprStmt.Expr, 0, ctx);
                 }
                 else
                 {
                     ushort discardReg = alloc.AllocateTemp();
-                    EmitExprInto(exprStmt.Expr, discardReg, alloc, module, codeOffset);
+                    EmitExprInto(exprStmt.Expr, discardReg, ctx);
                 }
             }
             else
@@ -942,6 +1341,7 @@ namespace Era.M1.Compiler.Codegen
                 throw new SemanticException("Unsupported resolved statement node", stmt.Span);
             }
 
+            ctx.PopSpan(prevSpan);
             alloc.ReleaseTo(savedTop);
         }
 
@@ -974,7 +1374,7 @@ namespace Era.M1.Compiler.Codegen
             int jmpTryDone = -1;
             if (!tryStmt.TryTerminates)
             {
-                jmpTryDone = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                jmpTryDone = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
             }
 
             int catchCount = tryStmt.Catches.Count;
@@ -985,6 +1385,7 @@ namespace Era.M1.Compiler.Codegen
             for (int c = 0; c < catchCount; c++)
             {
                 ResolvedCatchClause cc = tryStmt.Catches[c];
+                SourceSpan prevCatch = ctx.PushSpan(cc.Span);
                 uint catchStart = (uint)module.Instructions.Count - codeOffset;
                 catchStartOffsets[c] = catchStart;
 
@@ -995,8 +1396,9 @@ namespace Era.M1.Compiler.Codegen
 
                 if (!cc.Terminates)
                 {
-                    catchNormalEndJumps.Add(EmitJumpPlaceholder(Opcode.JMP, 0, module));
+                    catchNormalEndJumps.Add(ctx.EmitJumpPlaceholder(Opcode.JMP, 0));
                 }
+                ctx.PopSpan(prevCatch);
             }
 
             if (hasFinally)
@@ -1060,7 +1462,7 @@ namespace Era.M1.Compiler.Codegen
             EmitBlock(tryStmt.FinallyBody, ctx);
             if (!tryStmt.FinallyTerminates)
             {
-                module.Instructions.Add(new Instruction(Opcode.THROW, (ushort)tryStmt.FinallyExSlot));
+                ctx.Emit(new Instruction(Opcode.THROW, (ushort)tryStmt.FinallyExSlot));
             }
 
             // 2. Return-exit finally stub (only if a return occurred inside try/catch).
@@ -1076,16 +1478,16 @@ namespace Era.M1.Compiler.Codegen
                 {
                     if (ctx.FinallyStack.Count > 0)
                     {
-                        int outerRetJmp = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                        int outerRetJmp = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
                         ctx.FinallyStack.Peek().ReturnJumps.Add(outerRetJmp);
                     }
                     else if (ctx.ReturnKind != ReturnKind.Void)
                     {
-                        module.Instructions.Add(new Instruction(Opcode.RET, 1, (ushort)ctx.ReturnValueSlot, 0, 0));
+                        ctx.Emit(new Instruction(Opcode.RET, 1, (ushort)ctx.ReturnValueSlot, 0, 0));
                     }
                     else
                     {
-                        module.Instructions.Add(new Instruction(Opcode.RET, 0, 0, 0, 0));
+                        ctx.Emit(new Instruction(Opcode.RET, 0, 0, 0, 0));
                     }
                 }
             }
@@ -1101,7 +1503,7 @@ namespace Era.M1.Compiler.Codegen
                 EmitBlock(tryStmt.FinallyBody, ctx);
                 if (!tryStmt.FinallyTerminates)
                 {
-                    int nextBrkJmp = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                    int nextBrkJmp = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
                     if (ctx.FinallyStack.Count > 0 && ctx.FinallyStack.Peek().EnclosingLoopDepth == ctx.LoopStack.Count)
                     {
                         ctx.FinallyStack.Peek().BreakJumps.Add(nextBrkJmp);
@@ -1124,7 +1526,7 @@ namespace Era.M1.Compiler.Codegen
                 EmitBlock(tryStmt.FinallyBody, ctx);
                 if (!tryStmt.FinallyTerminates)
                 {
-                    int nextContJmp = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                    int nextContJmp = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
                     if (ctx.FinallyStack.Count > 0 && ctx.FinallyStack.Peek().EnclosingLoopDepth == ctx.LoopStack.Count)
                     {
                         ctx.FinallyStack.Peek().ContinueJumps.Add(nextContJmp);
@@ -1159,8 +1561,8 @@ namespace Era.M1.Compiler.Codegen
             uint codeOffset = ctx.CodeOffset;
 
             int condSaved = alloc.CurrentTempTop;
-            ushort condReg = EmitExprToReg(ifStmt.Condition, alloc, module, codeOffset);
-            int jmpFalseIdx = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, condReg, module);
+            ushort condReg = EmitExprToReg(ifStmt.Condition, ctx);
+            int jmpFalseIdx = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, condReg);
             alloc.ReleaseTo(condSaved);
 
             EmitBlock(ifStmt.ThenBody, ctx);
@@ -1171,7 +1573,7 @@ namespace Era.M1.Compiler.Codegen
                 int jmpEndIdx = -1;
                 if (!ifStmt.ThenTerminates)
                 {
-                    jmpEndIdx = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                    jmpEndIdx = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
                 }
 
                 PatchJump(module.Instructions, jmpFalseIdx, (uint)module.Instructions.Count - codeOffset);
@@ -1201,8 +1603,13 @@ namespace Era.M1.Compiler.Codegen
 
             uint condLocalIp = (uint)module.Instructions.Count - codeOffset;
             int condSaved = alloc.CurrentTempTop;
-            ushort condReg = EmitExprToReg(loopStmt.Condition, alloc, module, codeOffset);
-            int jmpExitIdx = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, condReg, module);
+            SourceSpan condSpan = (loopStmt.Condition != null && loopStmt.Condition.Span.Line > 0)
+                ? loopStmt.Condition.Span
+                : loopStmt.Span;
+            SourceSpan prevCond = ctx.PushSpan(condSpan);
+            ushort condReg = EmitExprToReg(loopStmt.Condition, ctx);
+            int jmpExitIdx = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, condReg);
+            ctx.PopSpan(prevCond);
             alloc.ReleaseTo(condSaved);
 
             var targets = new LoopTargets();
@@ -1221,7 +1628,9 @@ namespace Era.M1.Compiler.Codegen
                 EmitStatement(loopStmt.Update, ctx);
             }
 
-            int jmpBackIdx = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+            SourceSpan prevBack = ctx.PushSpan(loopStmt.Span);
+            int jmpBackIdx = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
+            ctx.PopSpan(prevBack);
             PatchJump(module.Instructions, jmpBackIdx, condLocalIp);
 
             uint exitLocalIp = (uint)module.Instructions.Count - codeOffset;
@@ -1232,16 +1641,16 @@ namespace Era.M1.Compiler.Codegen
             }
         }
 
-        private static ushort EmitExprToReg(ResolvedExpr expr, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static ushort EmitExprToReg(ResolvedExpr expr, EmitContext ctx)
         {
             if (expr is ResolvedRetagExpr)
             {
-                return EmitExprToReg(((ResolvedRetagExpr)expr).Operand, alloc, module, codeOffset);
+                return EmitExprToReg(((ResolvedRetagExpr)expr).Operand, ctx);
             }
             if (expr is ResolvedVarExpr)
             {
                 var varExpr = (ResolvedVarExpr)expr;
-                if (varExpr.Slot < 0 || varExpr.Slot >= alloc.LocalCount)
+                if (varExpr.Slot < 0 || varExpr.Slot >= ctx.Alloc.LocalCount)
                 {
                     throw new SemanticException(
                         string.Format("Variable slot {0} out of bounds for '{1}'", varExpr.Slot, varExpr.Name),
@@ -1250,63 +1659,77 @@ namespace Era.M1.Compiler.Codegen
                 return (ushort)varExpr.Slot;
             }
 
-            ushort tempReg = alloc.AllocateTemp();
-            EmitExprInto(expr, tempReg, alloc, module, codeOffset);
+            ushort tempReg = ctx.Alloc.AllocateTemp();
+            EmitExprInto(expr, tempReg, ctx);
             return tempReg;
         }
 
-        private static ushort EmitExprAsDoubleReg(ResolvedExpr expr, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static ushort EmitExprAsDoubleReg(ResolvedExpr expr, EmitContext ctx)
         {
-            ushort srcReg = EmitExprToReg(expr, alloc, module, codeOffset);
+            SourceSpan prev = ctx.PushSpan(expr.Span);
+            ushort srcReg = EmitExprToReg(expr, ctx);
             if (expr.Type == EraType.Double)
             {
+                ctx.PopSpan(prev);
                 return srcReg;
             }
-            ushort dblReg = alloc.AllocateTemp();
+            ushort dblReg = ctx.Alloc.AllocateTemp();
             ConvKind conv;
             if (expr.Type.IsInt32Backed) conv = ConvKind.I2D;
             else if (expr.Type == EraType.Int64) conv = ConvKind.L2D;
             else conv = ConvKind.F2D;
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)conv, dblReg, srcReg, 0));
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)conv, dblReg, srcReg, 0));
+            ctx.PopSpan(prev);
             return dblReg;
         }
 
-        private static void EmitLoadInt32(ushort destReg, int value, ErabModule module)
+        private static void EmitLoadInt32(ushort destReg, int value, EmitContext ctx)
         {
             ushort lo = (ushort)(value & 0xFFFF);
             ushort hi = (ushort)((uint)value >> 16);
-            module.Instructions.Add(new Instruction(Opcode.LOADI32, 0, destReg, lo, hi));
+            ctx.Emit(new Instruction(Opcode.LOADI32, 0, destReg, lo, hi));
         }
 
-        private static void EmitExprInto(ResolvedExpr expr, ushort destReg, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static void EmitExprInto(ResolvedExpr expr, ushort destReg, EmitContext ctx)
         {
+            SourceSpan prev = ctx.PushSpan(expr.Span);
+            EmitExprIntoCore(expr, destReg, ctx);
+            ctx.PopSpan(prev);
+        }
+
+        private static void EmitExprIntoCore(ResolvedExpr expr, ushort destReg, EmitContext ctx)
+        {
+            RegisterAllocator alloc = ctx.Alloc;
+            ErabModule module = ctx.Module;
+            uint codeOffset = ctx.CodeOffset;
+
             if (expr is ResolvedByteExpr)
             {
-                EmitLoadInt32(destReg, (int)((ResolvedByteExpr)expr).Value, module);
+                EmitLoadInt32(destReg, (int)((ResolvedByteExpr)expr).Value, ctx);
                 return;
             }
 
             if (expr is ResolvedShortExpr)
             {
-                EmitLoadInt32(destReg, (int)((ResolvedShortExpr)expr).Value, module);
+                EmitLoadInt32(destReg, (int)((ResolvedShortExpr)expr).Value, ctx);
                 return;
             }
 
             if (expr is ResolvedCharExpr)
             {
-                EmitLoadInt32(destReg, (int)((ResolvedCharExpr)expr).Value & 0xFFFF, module);
+                EmitLoadInt32(destReg, (int)((ResolvedCharExpr)expr).Value & 0xFFFF, ctx);
                 return;
             }
 
             if (expr is ResolvedRetagExpr)
             {
-                EmitExprInto(((ResolvedRetagExpr)expr).Operand, destReg, alloc, module, codeOffset);
+                EmitExprInto(((ResolvedRetagExpr)expr).Operand, destReg, ctx);
                 return;
             }
 
             if (expr is ResolvedInt32Expr)
             {
-                EmitLoadInt32(destReg, ((ResolvedInt32Expr)expr).Value, module);
+                EmitLoadInt32(destReg, ((ResolvedInt32Expr)expr).Value, ctx);
                 return;
             }
 
@@ -1314,7 +1737,7 @@ namespace Era.M1.Compiler.Codegen
             {
                 var lExpr = (ResolvedInt64Expr)expr;
                 ushort constIdx = InternInt64Checked(module, lExpr.Value, lExpr.Span);
-                module.Instructions.Add(new Instruction(Opcode.LOADI64, 0, destReg, constIdx, 0));
+                ctx.Emit(new Instruction(Opcode.LOADI64, 0, destReg, constIdx, 0));
                 return;
             }
 
@@ -1322,7 +1745,7 @@ namespace Era.M1.Compiler.Codegen
             {
                 var fExpr = (ResolvedFloat32Expr)expr;
                 ushort constIdx = InternFloat32Checked(module, fExpr.Value, fExpr.Span);
-                module.Instructions.Add(new Instruction(Opcode.LOADF32, 0, destReg, constIdx, 0));
+                ctx.Emit(new Instruction(Opcode.LOADF32, 0, destReg, constIdx, 0));
                 return;
             }
 
@@ -1330,14 +1753,14 @@ namespace Era.M1.Compiler.Codegen
             {
                 var numExpr = (ResolvedNumberExpr)expr;
                 ushort constIdx = AddNumberConstantChecked(module, numExpr.Value, numExpr.Span);
-                module.Instructions.Add(new Instruction(Opcode.LOADK, destReg, constIdx));
+                ctx.Emit(new Instruction(Opcode.LOADK, destReg, constIdx));
                 return;
             }
 
             if (expr is ResolvedBoolExpr)
             {
                 var boolExpr = (ResolvedBoolExpr)expr;
-                module.Instructions.Add(new Instruction(Opcode.LOADB, destReg, (ushort)(boolExpr.Value ? 1 : 0)));
+                ctx.Emit(new Instruction(Opcode.LOADB, destReg, (ushort)(boolExpr.Value ? 1 : 0)));
                 return;
             }
 
@@ -1345,13 +1768,13 @@ namespace Era.M1.Compiler.Codegen
             {
                 var strExpr = (ResolvedStringExpr)expr;
                 ushort constIdx = AddStringConstantChecked(module, strExpr.Value, strExpr.Span);
-                module.Instructions.Add(new Instruction(Opcode.LOADS, destReg, constIdx));
+                ctx.Emit(new Instruction(Opcode.LOADS, destReg, constIdx));
                 return;
             }
 
             if (expr is ResolvedNullExpr)
             {
-                module.Instructions.Add(new Instruction(Opcode.LOADNULL, destReg));
+                ctx.Emit(new Instruction(Opcode.LOADNULL, destReg));
                 return;
             }
 
@@ -1359,8 +1782,8 @@ namespace Era.M1.Compiler.Codegen
             {
                 var conv = (ResolvedConvertExpr)expr;
                 int savedTop = alloc.CurrentTempTop;
-                ushort srcReg = EmitExprToReg(conv.Operand, alloc, module, codeOffset);
-                module.Instructions.Add(new Instruction(Opcode.CONV, (byte)conv.Conversion, destReg, srcReg, 0));
+                ushort srcReg = EmitExprToReg(conv.Operand, ctx);
+                ctx.Emit(new Instruction(Opcode.CONV, (byte)conv.Conversion, destReg, srcReg, 0));
                 alloc.ReleaseTo(savedTop);
                 return;
             }
@@ -1369,15 +1792,15 @@ namespace Era.M1.Compiler.Codegen
             {
                 var tern = (ResolvedTernaryExpr)expr;
                 int condSaved = alloc.CurrentTempTop;
-                ushort condReg = EmitExprToReg(tern.Condition, alloc, module, codeOffset);
-                int jmpFalse = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, condReg, module);
+                ushort condReg = EmitExprToReg(tern.Condition, ctx);
+                int jmpFalse = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, condReg);
                 alloc.ReleaseTo(condSaved);
 
-                EmitExprInto(tern.ThenExpr, destReg, alloc, module, codeOffset);
-                int jmpEnd = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                EmitExprInto(tern.ThenExpr, destReg, ctx);
+                int jmpEnd = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
 
                 PatchJump(module.Instructions, jmpFalse, (uint)module.Instructions.Count - codeOffset);
-                EmitExprInto(tern.ElseExpr, destReg, alloc, module, codeOffset);
+                EmitExprInto(tern.ElseExpr, destReg, ctx);
 
                 PatchJump(module.Instructions, jmpEnd, (uint)module.Instructions.Count - codeOffset);
                 return;
@@ -1387,19 +1810,19 @@ namespace Era.M1.Compiler.Codegen
             {
                 var nl = (ResolvedNewListExpr)expr;
                 byte elemKind = (byte)MapValueKind(nl.Type.ElementType);
-                module.Instructions.Add(new Instruction(Opcode.NEWLIST, elemKind, destReg, 0, 0));
+                ctx.Emit(new Instruction(Opcode.NEWLIST, elemKind, destReg, 0, 0));
                 return;
             }
 
             if (expr is ResolvedListLiteralExpr)
             {
-                EmitListLiteral((ResolvedListLiteralExpr)expr, destReg, alloc, module, codeOffset);
+                EmitListLiteral((ResolvedListLiteralExpr)expr, destReg, ctx);
                 return;
             }
 
             if (expr is ResolvedNewObjectExpr)
             {
-                EmitNewObject((ResolvedNewObjectExpr)expr, destReg, alloc, module, codeOffset);
+                EmitNewObject((ResolvedNewObjectExpr)expr, destReg, ctx);
                 return;
             }
 
@@ -1407,9 +1830,9 @@ namespace Era.M1.Compiler.Codegen
             {
                 var gf = (ResolvedGetFieldExpr)expr;
                 int savedTop = alloc.CurrentTempTop;
-                ushort objReg = EmitExprToReg(gf.TargetObject, alloc, module, codeOffset);
+                ushort objReg = EmitExprToReg(gf.TargetObject, ctx);
                 byte fieldKind = (byte)MapValueKind(gf.Type);
-                module.Instructions.Add(new Instruction(Opcode.GETFIELD, fieldKind, destReg, objReg, (ushort)gf.FieldIndex));
+                ctx.Emit(new Instruction(Opcode.GETFIELD, fieldKind, destReg, objReg, (ushort)gf.FieldIndex));
                 alloc.ReleaseTo(savedTop);
                 return;
             }
@@ -1418,10 +1841,10 @@ namespace Era.M1.Compiler.Codegen
             {
                 var sl = (ResolvedStringLenExpr)expr;
                 int savedTop = alloc.CurrentTempTop;
-                ushort strReg = EmitExprToReg(sl.Target, alloc, module, codeOffset);
+                ushort strReg = EmitExprToReg(sl.Target, ctx);
                 ushort dblTmp = alloc.AllocateTemp();
-                module.Instructions.Add(new Instruction(Opcode.STRLEN, dblTmp, strReg));
-                module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, destReg, dblTmp, 0));
+                ctx.Emit(new Instruction(Opcode.STRLEN, dblTmp, strReg));
+                ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, destReg, dblTmp, 0));
                 alloc.ReleaseTo(savedTop);
                 return;
             }
@@ -1430,11 +1853,11 @@ namespace Era.M1.Compiler.Codegen
             {
                 var sb = (ResolvedStringByteAtExpr)expr;
                 int savedTop = alloc.CurrentTempTop;
-                ushort strReg = EmitExprToReg(sb.Target, alloc, module, codeOffset);
-                ushort idxReg = EmitExprAsDoubleReg(sb.Index, alloc, module, codeOffset);
+                ushort strReg = EmitExprToReg(sb.Target, ctx);
+                ushort idxReg = EmitExprAsDoubleReg(sb.Index, ctx);
                 ushort dblTmp = alloc.AllocateTemp();
-                module.Instructions.Add(new Instruction(Opcode.STRBYTE, dblTmp, strReg, idxReg));
-                module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, destReg, dblTmp, 0));
+                ctx.Emit(new Instruction(Opcode.STRBYTE, dblTmp, strReg, idxReg));
+                ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, destReg, dblTmp, 0));
                 alloc.ReleaseTo(savedTop);
                 return;
             }
@@ -1443,32 +1866,32 @@ namespace Era.M1.Compiler.Codegen
             {
                 var ss = (ResolvedStringSliceExpr)expr;
                 int savedTop = alloc.CurrentTempTop;
-                ushort strReg = EmitExprToReg(ss.Target, alloc, module, codeOffset);
-                ushort startReg = EmitExprAsDoubleReg(ss.Start, alloc, module, codeOffset);
-                ushort lenReg = EmitExprAsDoubleReg(ss.Length, alloc, module, codeOffset);
+                ushort strReg = EmitExprToReg(ss.Target, ctx);
+                ushort startReg = EmitExprAsDoubleReg(ss.Start, ctx);
+                ushort lenReg = EmitExprAsDoubleReg(ss.Length, ctx);
                 ushort argBase = alloc.AllocateBlock(2);
                 if (argBase != startReg)
                 {
-                    module.Instructions.Add(new Instruction(Opcode.MOVE, argBase, startReg));
+                    ctx.Emit(new Instruction(Opcode.MOVE, argBase, startReg));
                 }
                 if ((ushort)(argBase + 1) != lenReg)
                 {
-                    module.Instructions.Add(new Instruction(Opcode.MOVE, (ushort)(argBase + 1), lenReg));
+                    ctx.Emit(new Instruction(Opcode.MOVE, (ushort)(argBase + 1), lenReg));
                 }
-                module.Instructions.Add(new Instruction(Opcode.STRSLICE, destReg, strReg, argBase));
+                ctx.Emit(new Instruction(Opcode.STRSLICE, destReg, strReg, argBase));
                 alloc.ReleaseTo(savedTop);
                 return;
             }
 
             if (expr is ResolvedStringSubstringExpr)
             {
-                EmitStringSubstring((ResolvedStringSubstringExpr)expr, destReg, alloc, module, codeOffset);
+                EmitStringSubstring((ResolvedStringSubstringExpr)expr, destReg, ctx);
                 return;
             }
 
             if (expr is ResolvedStringEndsWithExpr)
             {
-                EmitStringEndsWith((ResolvedStringEndsWithExpr)expr, destReg, alloc, module, codeOffset);
+                EmitStringEndsWith((ResolvedStringEndsWithExpr)expr, destReg, ctx);
                 return;
             }
 
@@ -1476,10 +1899,10 @@ namespace Era.M1.Compiler.Codegen
             {
                 var ll = (ResolvedListLenExpr)expr;
                 int savedTop = alloc.CurrentTempTop;
-                ushort listReg = EmitExprToReg(ll.Target, alloc, module, codeOffset);
+                ushort listReg = EmitExprToReg(ll.Target, ctx);
                 ushort dblTmp = alloc.AllocateTemp();
-                module.Instructions.Add(new Instruction(Opcode.LISTLEN, dblTmp, listReg));
-                module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, destReg, dblTmp, 0));
+                ctx.Emit(new Instruction(Opcode.LISTLEN, dblTmp, listReg));
+                ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, destReg, dblTmp, 0));
                 alloc.ReleaseTo(savedTop);
                 return;
             }
@@ -1488,17 +1911,17 @@ namespace Era.M1.Compiler.Codegen
             {
                 var lg = (ResolvedListGetExpr)expr;
                 int savedTop = alloc.CurrentTempTop;
-                ushort listReg = EmitExprToReg(lg.Target, alloc, module, codeOffset);
-                ushort idxReg = EmitExprAsDoubleReg(lg.Index, alloc, module, codeOffset);
+                ushort listReg = EmitExprToReg(lg.Target, ctx);
+                ushort idxReg = EmitExprAsDoubleReg(lg.Index, ctx);
                 byte elemKind = (byte)MapValueKind(lg.Type);
-                module.Instructions.Add(new Instruction(Opcode.LISTGET, elemKind, destReg, listReg, idxReg));
+                ctx.Emit(new Instruction(Opcode.LISTGET, elemKind, destReg, listReg, idxReg));
                 alloc.ReleaseTo(savedTop);
                 return;
             }
 
             if (expr is ResolvedListIndexOfExpr)
             {
-                EmitListIndexOf((ResolvedListIndexOfExpr)expr, destReg, alloc, module, codeOffset);
+                EmitListIndexOf((ResolvedListIndexOfExpr)expr, destReg, ctx);
                 return;
             }
 
@@ -1514,7 +1937,7 @@ namespace Era.M1.Compiler.Codegen
                 ushort srcReg = (ushort)varExpr.Slot;
                 if (srcReg != destReg)
                 {
-                    module.Instructions.Add(new Instruction(Opcode.MOVE, destReg, srcReg));
+                    ctx.Emit(new Instruction(Opcode.MOVE, destReg, srcReg));
                 }
                 return;
             }
@@ -1524,7 +1947,7 @@ namespace Era.M1.Compiler.Codegen
                 var unExpr = (ResolvedUnaryExpr)expr;
                 if (unExpr.Op == UnaryOp.Plus)
                 {
-                    EmitExprInto(unExpr.Operand, destReg, alloc, module, codeOffset);
+                    EmitExprInto(unExpr.Operand, destReg, ctx);
                 }
                 else if (unExpr.Op == UnaryOp.Minus || unExpr.Op == UnaryOp.Not)
                 {
@@ -1549,13 +1972,13 @@ namespace Era.M1.Compiler.Codegen
 
                     if (unExpr.Operand is ResolvedVarExpr)
                     {
-                        ushort opReg = EmitExprToReg(unExpr.Operand, alloc, module, codeOffset);
-                        module.Instructions.Add(new Instruction(op, destReg, opReg));
+                        ushort opReg = EmitExprToReg(unExpr.Operand, ctx);
+                        ctx.Emit(new Instruction(op, destReg, opReg));
                     }
                     else
                     {
-                        EmitExprInto(unExpr.Operand, destReg, alloc, module, codeOffset);
-                        module.Instructions.Add(new Instruction(op, destReg, destReg));
+                        EmitExprInto(unExpr.Operand, destReg, ctx);
+                        ctx.Emit(new Instruction(op, destReg, destReg));
                     }
                 }
                 else
@@ -1570,50 +1993,50 @@ namespace Era.M1.Compiler.Codegen
                 var binExpr = (ResolvedBinaryExpr)expr;
                 if (binExpr.Op == BinaryOp.And)
                 {
-                    EmitExprInto(binExpr.Left, destReg, alloc, module, codeOffset);
-                    int jmpFalse = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, destReg, module);
-                    EmitExprInto(binExpr.Right, destReg, alloc, module, codeOffset);
+                    EmitExprInto(binExpr.Left, destReg, ctx);
+                    int jmpFalse = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, destReg);
+                    EmitExprInto(binExpr.Right, destReg, ctx);
                     PatchJump(module.Instructions, jmpFalse, (uint)module.Instructions.Count - codeOffset);
                     return;
                 }
                 if (binExpr.Op == BinaryOp.Or)
                 {
-                    EmitExprInto(binExpr.Left, destReg, alloc, module, codeOffset);
-                    int jmpFalse = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, destReg, module);
-                    int jmpTrueEnd = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+                    EmitExprInto(binExpr.Left, destReg, ctx);
+                    int jmpFalse = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, destReg);
+                    int jmpTrueEnd = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
                     PatchJump(module.Instructions, jmpFalse, (uint)module.Instructions.Count - codeOffset);
-                    EmitExprInto(binExpr.Right, destReg, alloc, module, codeOffset);
+                    EmitExprInto(binExpr.Right, destReg, ctx);
                     PatchJump(module.Instructions, jmpTrueEnd, (uint)module.Instructions.Count - codeOffset);
                     return;
                 }
 
                 int savedTop = alloc.CurrentTempTop;
-                ushort leftReg = EmitExprToReg(binExpr.Left, alloc, module, codeOffset);
-                ushort rightReg = EmitExprToReg(binExpr.Right, alloc, module, codeOffset);
+                ushort leftReg = EmitExprToReg(binExpr.Left, ctx);
+                ushort rightReg = EmitExprToReg(binExpr.Right, ctx);
 
                 Opcode op = (binExpr.Op == BinaryOp.Add && binExpr.Left.Type == EraType.String)
                     ? Opcode.STRCONCAT
                     : MapBinaryOpcode(binExpr.Op, binExpr.Left.Type, binExpr.Span);
-                module.Instructions.Add(new Instruction(op, destReg, leftReg, rightReg));
+                ctx.Emit(new Instruction(op, destReg, leftReg, rightReg));
                 alloc.ReleaseTo(savedTop);
                 return;
             }
 
             if (expr is ResolvedCallExpr)
             {
-                EmitCall((ResolvedCallExpr)expr, destReg, alloc, module, codeOffset);
+                EmitCall((ResolvedCallExpr)expr, destReg, ctx);
                 return;
             }
 
             if (expr is ResolvedSyscallExpr)
             {
-                EmitSyscall((ResolvedSyscallExpr)expr, destReg, alloc, module, codeOffset);
+                EmitSyscall((ResolvedSyscallExpr)expr, destReg, ctx);
                 return;
             }
 
             if (expr is ResolvedLambdaExpr)
             {
-                EmitLambda((ResolvedLambdaExpr)expr, destReg, alloc, module, codeOffset);
+                EmitLambda((ResolvedLambdaExpr)expr, destReg, ctx);
                 return;
             }
 
@@ -1621,13 +2044,13 @@ namespace Era.M1.Compiler.Codegen
             {
                 var cap = (ResolvedCaptureExpr)expr;
                 byte capKind = (byte)MapValueKind(cap.Type);
-                module.Instructions.Add(new Instruction(Opcode.GETCAPTURE, capKind, destReg, 0, (ushort)cap.CaptureIndex));
+                ctx.Emit(new Instruction(Opcode.GETCAPTURE, capKind, destReg, 0, (ushort)cap.CaptureIndex));
                 return;
             }
 
             if (expr is ResolvedInvokeExpr)
             {
-                EmitInvoke((ResolvedInvokeExpr)expr, destReg, alloc, module, codeOffset);
+                EmitInvoke((ResolvedInvokeExpr)expr, destReg, ctx);
                 return;
             }
 
@@ -1637,189 +2060,196 @@ namespace Era.M1.Compiler.Codegen
         private static void EmitStringSubstring(
             ResolvedStringSubstringExpr ss,
             ushort destReg,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset)
+            EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
             int savedTop = alloc.CurrentTempTop;
-            ushort strReg = EmitExprToReg(ss.Target, alloc, module, codeOffset);
-            ushort startI = EmitExprToReg(ss.Start, alloc, module, codeOffset);
+            ushort strReg = EmitExprToReg(ss.Target, ctx);
+            ushort startI = EmitExprToReg(ss.Start, ctx);
             ushort endI;
             if (ss.End != null)
             {
-                endI = EmitExprToReg(ss.End, alloc, module, codeOffset);
+                endI = EmitExprToReg(ss.End, ctx);
             }
             else
             {
                 ushort lenD = alloc.AllocateTemp();
-                module.Instructions.Add(new Instruction(Opcode.STRLEN, lenD, strReg));
+                ctx.Emit(new Instruction(Opcode.STRLEN, lenD, strReg));
                 endI = alloc.AllocateTemp();
-                module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, endI, lenD, 0));
+                ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, endI, lenD, 0));
             }
             ushort lenI = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.SUBI, lenI, endI, startI));
+            ctx.Emit(new Instruction(Opcode.SUBI, lenI, endI, startI));
 
             ushort argBase = alloc.AllocateBlock(2);
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, argBase, startI, 0));
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, (ushort)(argBase + 1), lenI, 0));
-            module.Instructions.Add(new Instruction(Opcode.STRSLICE, destReg, strReg, argBase));
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, argBase, startI, 0));
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, (ushort)(argBase + 1), lenI, 0));
+            ctx.Emit(new Instruction(Opcode.STRSLICE, destReg, strReg, argBase));
             alloc.ReleaseTo(savedTop);
         }
 
         private static void EmitStringEndsWith(
             ResolvedStringEndsWithExpr ew,
             ushort destReg,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset)
+            EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
+            ErabModule module = ctx.Module;
+            uint codeOffset = ctx.CodeOffset;
+
             int savedTop = alloc.CurrentTempTop;
-            ushort strReg = EmitExprToReg(ew.Target, alloc, module, codeOffset);
-            ushort sufReg = EmitExprToReg(ew.Suffix, alloc, module, codeOffset);
+            ushort strReg = EmitExprToReg(ew.Target, ctx);
+            ushort sufReg = EmitExprToReg(ew.Suffix, ctx);
 
             ushort sLenD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.STRLEN, sLenD, strReg));
+            ctx.Emit(new Instruction(Opcode.STRLEN, sLenD, strReg));
             ushort sufLenD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.STRLEN, sufLenD, sufReg));
+            ctx.Emit(new Instruction(Opcode.STRLEN, sufLenD, sufReg));
             ushort okLen = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CMPGE, okLen, sLenD, sufLenD));
+            ctx.Emit(new Instruction(Opcode.CMPGE, okLen, sLenD, sufLenD));
 
             ushort resReg = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.LOADB, resReg, 0));
-            int jmpEnd = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, okLen, module);
+            ctx.Emit(new Instruction(Opcode.LOADB, resReg, 0));
+            int jmpEnd = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, okLen);
 
             ushort argBase = alloc.AllocateBlock(2);
-            module.Instructions.Add(new Instruction(Opcode.SUB, argBase, sLenD, sufLenD));
-            module.Instructions.Add(new Instruction(Opcode.MOVE, (ushort)(argBase + 1), sufLenD));
+            ctx.Emit(new Instruction(Opcode.SUB, argBase, sLenD, sufLenD));
+            ctx.Emit(new Instruction(Opcode.MOVE, (ushort)(argBase + 1), sufLenD));
             ushort sliceReg = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.STRSLICE, sliceReg, strReg, argBase));
-            module.Instructions.Add(new Instruction(Opcode.CMPEQ, resReg, sliceReg, sufReg));
+            ctx.Emit(new Instruction(Opcode.STRSLICE, sliceReg, strReg, argBase));
+            ctx.Emit(new Instruction(Opcode.CMPEQ, resReg, sliceReg, sufReg));
 
             PatchJump(module.Instructions, jmpEnd, (uint)module.Instructions.Count - codeOffset);
             if (destReg != resReg)
             {
-                module.Instructions.Add(new Instruction(Opcode.MOVE, destReg, resReg));
+                ctx.Emit(new Instruction(Opcode.MOVE, destReg, resReg));
             }
             alloc.ReleaseTo(savedTop);
         }
 
         private static void EmitListInsert(
             ResolvedListInsertExpr li,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset)
+            EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
+            ErabModule module = ctx.Module;
+            uint codeOffset = ctx.CodeOffset;
+            SourceSpan prev = ctx.PushSpan(li.Span);
+
             int savedTop = alloc.CurrentTempTop;
-            ushort listReg = EmitExprToReg(li.Target, alloc, module, codeOffset);
-            ushort idxReg = EmitExprToReg(li.Index, alloc, module, codeOffset);
-            ushort valReg = EmitExprToReg(li.Value, alloc, module, codeOffset);
+            ushort listReg = EmitExprToReg(li.Target, ctx);
+            ushort idxReg = EmitExprToReg(li.Index, ctx);
+            ushort valReg = EmitExprToReg(li.Value, ctx);
             byte elemKind = (byte)MapValueKind(li.ElementType);
 
             ushort lenD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.LISTLEN, lenD, listReg));
+            ctx.Emit(new Instruction(Opcode.LISTLEN, lenD, listReg));
             ushort lenI = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, lenI, lenD, 0));
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, lenI, lenD, 0));
 
             ushort zeroI = alloc.AllocateTemp();
-            EmitLoadInt32(zeroI, 0, module);
+            EmitLoadInt32(zeroI, 0, ctx);
             ushort oneI = alloc.AllocateTemp();
-            EmitLoadInt32(oneI, 1, module);
+            EmitLoadInt32(oneI, 1, ctx);
 
             ushort geZero = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CMPGE_I, geZero, idxReg, zeroI));
-            int jmpOob1 = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, geZero, module);
+            ctx.Emit(new Instruction(Opcode.CMPGE_I, geZero, idxReg, zeroI));
+            int jmpOob1 = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, geZero);
 
             ushort leLen = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CMPLE_I, leLen, idxReg, lenI));
-            int jmpOob2 = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, leLen, module);
+            ctx.Emit(new Instruction(Opcode.CMPLE_I, leLen, idxReg, lenI));
+            int jmpOob2 = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, leLen);
 
             // Grow list by 1 slot
-            module.Instructions.Add(new Instruction(Opcode.LISTADD, elemKind, listReg, valReg, 0));
+            ctx.Emit(new Instruction(Opcode.LISTADD, elemKind, listReg, valReg, 0));
 
             // Shift elements right from lenI down to idxReg + 1
             ushort iReg = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.MOVE, iReg, lenI));
+            ctx.Emit(new Instruction(Opcode.MOVE, iReg, lenI));
             uint loopCondIp = (uint)module.Instructions.Count - codeOffset;
             ushort loopCond = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CMPGT_I, loopCond, iReg, idxReg));
-            int jmpLoopExit = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, loopCond, module);
+            ctx.Emit(new Instruction(Opcode.CMPGT_I, loopCond, iReg, idxReg));
+            int jmpLoopExit = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, loopCond);
 
             ushort prevI = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.SUBI, prevI, iReg, oneI));
+            ctx.Emit(new Instruction(Opcode.SUBI, prevI, iReg, oneI));
             ushort prevD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, prevD, prevI, 0));
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, prevD, prevI, 0));
             ushort elemTmp = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.LISTGET, elemKind, elemTmp, listReg, prevD));
+            ctx.Emit(new Instruction(Opcode.LISTGET, elemKind, elemTmp, listReg, prevD));
             ushort iD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, iD, iReg, 0));
-            module.Instructions.Add(new Instruction(Opcode.LISTSET, elemKind, listReg, iD, elemTmp));
-            module.Instructions.Add(new Instruction(Opcode.MOVE, iReg, prevI));
-            int jmpBack = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, iD, iReg, 0));
+            ctx.Emit(new Instruction(Opcode.LISTSET, elemKind, listReg, iD, elemTmp));
+            ctx.Emit(new Instruction(Opcode.MOVE, iReg, prevI));
+            int jmpBack = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
             PatchJump(module.Instructions, jmpBack, loopCondIp);
 
             PatchJump(module.Instructions, jmpLoopExit, (uint)module.Instructions.Count - codeOffset);
             ushort idxD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, idxD, idxReg, 0));
-            module.Instructions.Add(new Instruction(Opcode.LISTSET, elemKind, listReg, idxD, valReg));
-            int jmpDone = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, idxD, idxReg, 0));
+            ctx.Emit(new Instruction(Opcode.LISTSET, elemKind, listReg, idxD, valReg));
+            int jmpDone = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
 
             // Out-of-bounds trap path
             uint oobIp = (uint)module.Instructions.Count - codeOffset;
             PatchJump(module.Instructions, jmpOob1, oobIp);
             PatchJump(module.Instructions, jmpOob2, oobIp);
             ushort oobD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, oobD, idxReg, 0));
-            module.Instructions.Add(new Instruction(Opcode.LISTSET, elemKind, listReg, oobD, valReg));
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, oobD, idxReg, 0));
+            ctx.Emit(new Instruction(Opcode.LISTSET, elemKind, listReg, oobD, valReg));
 
             PatchJump(module.Instructions, jmpDone, (uint)module.Instructions.Count - codeOffset);
+            ctx.PopSpan(prev);
             alloc.ReleaseTo(savedTop);
         }
 
         private static void EmitListIndexOf(
             ResolvedListIndexOfExpr io,
             ushort destReg,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset)
+            EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
+            ErabModule module = ctx.Module;
+            uint codeOffset = ctx.CodeOffset;
+
             int savedTop = alloc.CurrentTempTop;
-            ushort listReg = EmitExprToReg(io.Target, alloc, module, codeOffset);
-            ushort itemReg = EmitExprToReg(io.Item, alloc, module, codeOffset);
+            ushort listReg = EmitExprToReg(io.Target, ctx);
+            ushort itemReg = EmitExprToReg(io.Item, ctx);
             byte elemKind = (byte)MapValueKind(io.ElementType);
 
             ushort lenD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.LISTLEN, lenD, listReg));
+            ctx.Emit(new Instruction(Opcode.LISTLEN, lenD, listReg));
             ushort lenI = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, lenI, lenD, 0));
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.D2I, lenI, lenD, 0));
 
             ushort iReg = alloc.AllocateTemp();
-            EmitLoadInt32(iReg, 0, module);
+            EmitLoadInt32(iReg, 0, ctx);
             ushort oneI = alloc.AllocateTemp();
-            EmitLoadInt32(oneI, 1, module);
+            EmitLoadInt32(oneI, 1, ctx);
             ushort resReg = alloc.AllocateTemp();
-            EmitLoadInt32(resReg, -1, module);
+            EmitLoadInt32(resReg, -1, ctx);
 
             uint loopCondIp = (uint)module.Instructions.Count - codeOffset;
             ushort loopCond = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CMPLT_I, loopCond, iReg, lenI));
-            int jmpExit = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, loopCond, module);
+            ctx.Emit(new Instruction(Opcode.CMPLT_I, loopCond, iReg, lenI));
+            int jmpExit = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, loopCond);
 
             ushort iD = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, iD, iReg, 0));
+            ctx.Emit(new Instruction(Opcode.CONV, (byte)ConvKind.I2D, iD, iReg, 0));
             ushort curElem = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.LISTGET, elemKind, curElem, listReg, iD));
+            ctx.Emit(new Instruction(Opcode.LISTGET, elemKind, curElem, listReg, iD));
 
             Opcode eqOp = MapBinaryOpcode(BinaryOp.Eq, io.ElementType, io.Span);
             ushort isEq = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(eqOp, isEq, curElem, itemReg));
-            int jmpNotEq = EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, isEq, module);
+            ctx.Emit(new Instruction(eqOp, isEq, curElem, itemReg));
+            int jmpNotEq = ctx.EmitJumpPlaceholder(Opcode.JMP_IF_FALSE, isEq);
 
-            module.Instructions.Add(new Instruction(Opcode.MOVE, resReg, iReg));
-            int jmpFound = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+            ctx.Emit(new Instruction(Opcode.MOVE, resReg, iReg));
+            int jmpFound = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
 
             PatchJump(module.Instructions, jmpNotEq, (uint)module.Instructions.Count - codeOffset);
-            module.Instructions.Add(new Instruction(Opcode.ADDI, iReg, iReg, oneI));
-            int jmpBack = EmitJumpPlaceholder(Opcode.JMP, 0, module);
+            ctx.Emit(new Instruction(Opcode.ADDI, iReg, iReg, oneI));
+            int jmpBack = ctx.EmitJumpPlaceholder(Opcode.JMP, 0);
             PatchJump(module.Instructions, jmpBack, loopCondIp);
 
             uint exitIp = (uint)module.Instructions.Count - codeOffset;
@@ -1828,7 +2258,7 @@ namespace Era.M1.Compiler.Codegen
 
             if (destReg != resReg)
             {
-                module.Instructions.Add(new Instruction(Opcode.MOVE, destReg, resReg));
+                ctx.Emit(new Instruction(Opcode.MOVE, destReg, resReg));
             }
             alloc.ReleaseTo(savedTop);
         }
@@ -1909,8 +2339,9 @@ namespace Era.M1.Compiler.Codegen
             }
         }
 
-        private static ushort EmitArgPack(List<ResolvedExpr> args, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static ushort EmitArgPack(List<ResolvedExpr> args, EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
             int count = args.Count;
             if (count == 0) return 0;
 
@@ -1918,7 +2349,7 @@ namespace Era.M1.Compiler.Codegen
             for (int i = 0; i < count; i++)
             {
                 ushort temp = alloc.AllocateTemp();
-                EmitExprInto(args[i], temp, alloc, module, codeOffset);
+                EmitExprInto(args[i], temp, ctx);
                 temps[i] = temp;
             }
 
@@ -1928,13 +2359,13 @@ namespace Era.M1.Compiler.Codegen
                 ushort slot = (ushort)(argBase + i);
                 if (slot != temps[i])
                 {
-                    module.Instructions.Add(new Instruction(Opcode.MOVE, slot, temps[i]));
+                    ctx.Emit(new Instruction(Opcode.MOVE, slot, temps[i]));
                 }
             }
             return argBase;
         }
 
-        private static void EmitCall(ResolvedCallExpr call, ushort destReg, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static void EmitCall(ResolvedCallExpr call, ushort destReg, EmitContext ctx)
         {
             int argCount = call.Arguments.Count;
             if (argCount > 255)
@@ -1944,72 +2375,79 @@ namespace Era.M1.Compiler.Codegen
                     call.Span);
             }
 
-            int savedTop = alloc.CurrentTempTop;
-            ushort argBase = EmitArgPack(call.Arguments, alloc, module, codeOffset);
+            SourceSpan prev = ctx.PushSpan(call.Span);
+            int savedTop = ctx.Alloc.CurrentTempTop;
+            ushort argBase = EmitArgPack(call.Arguments, ctx);
 
-            module.Instructions.Add(new Instruction(
+            ctx.Emit(new Instruction(
                 Opcode.CALL,
                 (byte)argCount,
                 destReg,
                 (ushort)call.FunctionIndex,
                 argBase));
 
-            alloc.ReleaseTo(savedTop);
+            ctx.PopSpan(prev);
+            ctx.Alloc.ReleaseTo(savedTop);
         }
 
-        private static void EmitSyscall(ResolvedSyscallExpr sys, ushort destReg, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static void EmitSyscall(ResolvedSyscallExpr sys, ushort destReg, EmitContext ctx)
         {
-            int savedTop = alloc.CurrentTempTop;
-            ushort argBase = EmitArgPack(sys.Arguments, alloc, module, codeOffset);
-            module.Instructions.Add(new Instruction(
+            SourceSpan prev = ctx.PushSpan(sys.Span);
+            int savedTop = ctx.Alloc.CurrentTempTop;
+            ushort argBase = EmitArgPack(sys.Arguments, ctx);
+            ctx.Emit(new Instruction(
                 Opcode.SYSCALL,
                 (byte)sys.Arguments.Count,
                 destReg,
                 sys.SyscallId,
                 argBase));
-            alloc.ReleaseTo(savedTop);
+            ctx.PopSpan(prev);
+            ctx.Alloc.ReleaseTo(savedTop);
         }
 
-        private static void EmitLambda(ResolvedLambdaExpr lam, ushort destReg, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static void EmitLambda(ResolvedLambdaExpr lam, ushort destReg, EmitContext ctx)
         {
-            int savedTop = alloc.CurrentTempTop;
-            ushort capBase = EmitArgPack(lam.Captures, alloc, module, codeOffset);
-            module.Instructions.Add(new Instruction(
+            int savedTop = ctx.Alloc.CurrentTempTop;
+            ushort capBase = EmitArgPack(lam.Captures, ctx);
+            ctx.Emit(new Instruction(
                 Opcode.MKCLOSURE,
                 (byte)lam.Captures.Count,
                 destReg,
                 (ushort)lam.FunctionIndex,
                 capBase));
-            alloc.ReleaseTo(savedTop);
+            ctx.Alloc.ReleaseTo(savedTop);
         }
 
-        private static void EmitInvoke(ResolvedInvokeExpr inv, ushort destReg, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static void EmitInvoke(ResolvedInvokeExpr inv, ushort destReg, EmitContext ctx)
         {
-            int savedTop = alloc.CurrentTempTop;
-            ushort closureReg = EmitExprToReg(inv.Target, alloc, module, codeOffset);
-            ushort argBase = EmitArgPack(inv.Arguments, alloc, module, codeOffset);
+            SourceSpan prev = ctx.PushSpan(inv.Span);
+            int savedTop = ctx.Alloc.CurrentTempTop;
+            ushort closureReg = EmitExprToReg(inv.Target, ctx);
+            ushort argBase = EmitArgPack(inv.Arguments, ctx);
 
             var pKinds = new ErabValueKind[inv.Arguments.Count];
             for (int i = 0; i < inv.Arguments.Count; i++)
             {
                 pKinds[i] = MapValueKind(inv.Arguments[i].Type);
             }
-            byte sigIdx = module.AddSignature(MapReturnKind(inv.Type), pKinds);
+            byte sigIdx = ctx.Module.AddSignature(MapReturnKind(inv.Type), pKinds);
 
-            module.Instructions.Add(new Instruction(
+            ctx.Emit(new Instruction(
                 Opcode.CALL_INDIRECT,
                 sigIdx,
                 destReg,
                 closureReg,
                 argBase));
-            alloc.ReleaseTo(savedTop);
+            ctx.PopSpan(prev);
+            ctx.Alloc.ReleaseTo(savedTop);
         }
 
-        private static void EmitNewObject(ResolvedNewObjectExpr newObj, ushort destReg, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static void EmitNewObject(ResolvedNewObjectExpr newObj, ushort destReg, EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
             if (newObj.CtorFuncIndex < 0)
             {
-                module.Instructions.Add(new Instruction(Opcode.NEWOBJ, destReg, (ushort)newObj.TypeId));
+                ctx.Emit(new Instruction(Opcode.NEWOBJ, destReg, (ushort)newObj.TypeId));
                 return;
             }
 
@@ -2026,28 +2464,28 @@ namespace Era.M1.Compiler.Codegen
             for (int i = 0; i < argCount; i++)
             {
                 ushort t = alloc.AllocateTemp();
-                EmitExprInto(newObj.Arguments[i], t, alloc, module, codeOffset);
+                EmitExprInto(newObj.Arguments[i], t, ctx);
                 argTemps[i] = t;
             }
 
             ushort objTemp = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.NEWOBJ, objTemp, (ushort)newObj.TypeId));
+            ctx.Emit(new Instruction(Opcode.NEWOBJ, objTemp, (ushort)newObj.TypeId));
 
             ushort argBase = alloc.AllocateBlock(1 + argCount);
             if (argBase != objTemp)
             {
-                module.Instructions.Add(new Instruction(Opcode.MOVE, argBase, objTemp));
+                ctx.Emit(new Instruction(Opcode.MOVE, argBase, objTemp));
             }
             for (int i = 0; i < argCount; i++)
             {
                 ushort slot = (ushort)(argBase + 1 + i);
                 if (slot != argTemps[i])
                 {
-                    module.Instructions.Add(new Instruction(Opcode.MOVE, slot, argTemps[i]));
+                    ctx.Emit(new Instruction(Opcode.MOVE, slot, argTemps[i]));
                 }
             }
 
-            module.Instructions.Add(new Instruction(
+            ctx.Emit(new Instruction(
                 Opcode.CALL,
                 (byte)(1 + argCount),
                 0,
@@ -2056,69 +2494,65 @@ namespace Era.M1.Compiler.Codegen
 
             if (destReg != objTemp)
             {
-                module.Instructions.Add(new Instruction(Opcode.MOVE, destReg, objTemp));
+                ctx.Emit(new Instruction(Opcode.MOVE, destReg, objTemp));
             }
 
             alloc.ReleaseTo(savedTop);
         }
 
-        private static void EmitListAdd(ResolvedListAddExpr listAdd, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static void EmitListAdd(ResolvedListAddExpr listAdd, EmitContext ctx)
         {
-            int savedTop = alloc.CurrentTempTop;
-            ushort listReg = EmitExprToReg(listAdd.Target, alloc, module, codeOffset);
-            ushort itemReg = EmitExprToReg(listAdd.Item, alloc, module, codeOffset);
+            SourceSpan prev = ctx.PushSpan(listAdd.Span);
+            int savedTop = ctx.Alloc.CurrentTempTop;
+            ushort listReg = EmitExprToReg(listAdd.Target, ctx);
+            ushort itemReg = EmitExprToReg(listAdd.Item, ctx);
             byte elemKind = (byte)MapValueKind(listAdd.ElementType);
-            module.Instructions.Add(new Instruction(Opcode.LISTADD, elemKind, listReg, itemReg, 0));
-            alloc.ReleaseTo(savedTop);
+            ctx.Emit(new Instruction(Opcode.LISTADD, elemKind, listReg, itemReg, 0));
+            ctx.PopSpan(prev);
+            ctx.Alloc.ReleaseTo(savedTop);
         }
 
         private static void EmitListLiteral(
             ResolvedListLiteralExpr ll,
             ushort destReg,
-            RegisterAllocator alloc,
-            ErabModule module,
-            uint codeOffset)
+            EmitContext ctx)
         {
+            RegisterAllocator alloc = ctx.Alloc;
             byte elemKind = (byte)MapValueKind(ll.ElementType);
             if (ll.Elements.Count == 0)
             {
-                module.Instructions.Add(new Instruction(Opcode.NEWLIST, elemKind, destReg, 0, 0));
+                ctx.Emit(new Instruction(Opcode.NEWLIST, elemKind, destReg, 0, 0));
                 return;
             }
 
             int savedTop = alloc.CurrentTempTop;
             ushort listReg = alloc.AllocateTemp();
-            module.Instructions.Add(new Instruction(Opcode.NEWLIST, elemKind, listReg, 0, 0));
+            ctx.Emit(new Instruction(Opcode.NEWLIST, elemKind, listReg, 0, 0));
             for (int i = 0; i < ll.Elements.Count; i++)
             {
                 int elemSaved = alloc.CurrentTempTop;
-                ushort itemReg = EmitExprToReg(ll.Elements[i], alloc, module, codeOffset);
-                module.Instructions.Add(new Instruction(Opcode.LISTADD, elemKind, listReg, itemReg, 0));
+                ushort itemReg = EmitExprToReg(ll.Elements[i], ctx);
+                ctx.Emit(new Instruction(Opcode.LISTADD, elemKind, listReg, itemReg, 0));
                 alloc.ReleaseTo(elemSaved);
             }
             if (destReg != listReg)
             {
-                module.Instructions.Add(new Instruction(Opcode.MOVE, destReg, listReg));
+                ctx.Emit(new Instruction(Opcode.MOVE, destReg, listReg));
             }
             alloc.ReleaseTo(savedTop);
         }
 
-        private static void EmitListSet(ResolvedListSetExpr listSet, RegisterAllocator alloc, ErabModule module, uint codeOffset)
+        private static void EmitListSet(ResolvedListSetExpr listSet, EmitContext ctx)
         {
-            int savedTop = alloc.CurrentTempTop;
-            ushort listReg = EmitExprToReg(listSet.Target, alloc, module, codeOffset);
-            ushort idxReg = EmitExprAsDoubleReg(listSet.Index, alloc, module, codeOffset);
-            ushort valReg = EmitExprToReg(listSet.Value, alloc, module, codeOffset);
+            SourceSpan prev = ctx.PushSpan(listSet.Span);
+            int savedTop = ctx.Alloc.CurrentTempTop;
+            ushort listReg = EmitExprToReg(listSet.Target, ctx);
+            ushort idxReg = EmitExprAsDoubleReg(listSet.Index, ctx);
+            ushort valReg = EmitExprToReg(listSet.Value, ctx);
             byte elemKind = (byte)MapValueKind(listSet.ElementType);
-            module.Instructions.Add(new Instruction(Opcode.LISTSET, elemKind, listReg, idxReg, valReg));
-            alloc.ReleaseTo(savedTop);
-        }
-
-        private static int EmitJumpPlaceholder(Opcode op, ushort condReg, ErabModule module)
-        {
-            int idx = module.Instructions.Count;
-            module.Instructions.Add(new Instruction(op, 0, condReg, 0, 0));
-            return idx;
+            ctx.Emit(new Instruction(Opcode.LISTSET, elemKind, listReg, idxReg, valReg));
+            ctx.PopSpan(prev);
+            ctx.Alloc.ReleaseTo(savedTop);
         }
 
         private static void PatchJump(List<Instruction> insns, int idx, uint targetLocalIp)

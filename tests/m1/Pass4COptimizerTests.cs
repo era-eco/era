@@ -116,8 +116,11 @@ namespace Era.M1.Tests
                 "}\n";
             ProgramNode verAst = ModuleLoader.LoadSource(verSrc, "ver_preserve.era");
             ResolvedProgram verResolved = SemanticAnalyzer.Analyze(verAst);
-            ErabModule verMod = BytecodeEmitter.Emit(verResolved, true);
-            Assert.Equal((ushort)1, verMod.MinorVersion, "MinorVersion stays v1.1 even when if-true folds");
+            ErabModule verMod = BytecodeEmitter.Emit(verResolved, true, false);
+            Assert.Equal((ushort)1, verMod.MinorVersion, "MinorVersion stays v1.1 without line tables even when if-true folds");
+            ErabModule verModV16 = BytecodeEmitter.Emit(verResolved, true);
+            Assert.Equal(ErabModule.V16MinorVersion, verModV16.MinorVersion, "Default emit produces v1.6 with line tables");
+            Assert.True(verModV16.LineTables.Count > 0, "Optimized v1.6 module retains valid line tables");
 
             string divSrc = "print 10 / (3 - 3).\n";
             ProgramNode divAst = ModuleLoader.LoadSource(divSrc, "div0_fold.era");

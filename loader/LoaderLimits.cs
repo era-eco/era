@@ -12,6 +12,8 @@ namespace Era.M1.Loader
         public const int DefaultMaxFunctions = 65536;
         public const int DefaultMaxInstructions = 1048576;
         public const int DefaultMaxRegistersPerFunction = 1024;
+        public const int DefaultMaxSourceFiles = 65536;
+        public const int DefaultMaxLineEntries = 1048576;
 
         public static readonly LoaderLimits Default = new LoaderLimits();
 
@@ -22,6 +24,8 @@ namespace Era.M1.Loader
         public readonly int MaxFunctions;
         public readonly int MaxInstructions;
         public readonly int MaxRegistersPerFunction;
+        public readonly int MaxSourceFiles;
+        public readonly int MaxLineEntries;
 
         public LoaderLimits()
             : this(
@@ -31,7 +35,9 @@ namespace Era.M1.Loader
                 DefaultMaxConstants,
                 DefaultMaxFunctions,
                 DefaultMaxInstructions,
-                DefaultMaxRegistersPerFunction)
+                DefaultMaxRegistersPerFunction,
+                DefaultMaxSourceFiles,
+                DefaultMaxLineEntries)
         {
         }
 
@@ -43,6 +49,29 @@ namespace Era.M1.Loader
             int maxFunctions,
             int maxInstructions,
             int maxRegistersPerFunction)
+            : this(
+                maxFileBytes,
+                maxSymbols,
+                maxSymbolBytes,
+                maxConstants,
+                maxFunctions,
+                maxInstructions,
+                maxRegistersPerFunction,
+                DefaultMaxSourceFiles,
+                DefaultMaxLineEntries)
+        {
+        }
+
+        public LoaderLimits(
+            int maxFileBytes,
+            int maxSymbols,
+            int maxSymbolBytes,
+            int maxConstants,
+            int maxFunctions,
+            int maxInstructions,
+            int maxRegistersPerFunction,
+            int maxSourceFiles,
+            int maxLineEntries)
         {
             if (maxFileBytes <= 0 || maxFileBytes > ErabModule.MaxFileBytes)
             {
@@ -86,6 +115,18 @@ namespace Era.M1.Loader
                     "maxRegistersPerFunction",
                     "MaxRegistersPerFunction must be between 0 and 65535.");
             }
+            if (maxSourceFiles < 0 || maxSourceFiles > 65536)
+            {
+                throw new ArgumentOutOfRangeException(
+                    "maxSourceFiles",
+                    "MaxSourceFiles must be between 0 and 65536.");
+            }
+            if (maxLineEntries < 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    "maxLineEntries",
+                    "MaxLineEntries must be non-negative.");
+            }
 
             MaxFileBytes = maxFileBytes;
             MaxSymbols = maxSymbols;
@@ -94,6 +135,8 @@ namespace Era.M1.Loader
             MaxFunctions = maxFunctions;
             MaxInstructions = maxInstructions;
             MaxRegistersPerFunction = maxRegistersPerFunction;
+            MaxSourceFiles = maxSourceFiles;
+            MaxLineEntries = maxLineEntries;
         }
     }
 }

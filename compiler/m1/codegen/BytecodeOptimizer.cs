@@ -83,7 +83,8 @@ namespace Era.M1.Compiler.Codegen
                     slice[i] = module.Instructions[offset + i];
                 }
 
-                List<Instruction> compacted = OptimizeFunctionSlice(slice, f, module.ExceptionHandlers);
+                ErabFunctionLineTable funcLineTable = FindLineTableForFunction(module.LineTables, (uint)f);
+                List<Instruction> compacted = OptimizeFunctionSlice(slice, f, module.ExceptionHandlers, funcLineTable);
                 fn.CodeOffset = (uint)rebuilt.Count;
                 fn.CodeLength = (uint)compacted.Count;
                 rebuilt.AddRange(compacted);
@@ -101,19 +102,75 @@ namespace Era.M1.Compiler.Codegen
                 }
             }
 
+            if (module.LineTables != null && module.LineTables.Count > 0)
+            {
+                for (int t = module.LineTables.Count - 1; t >= 0; t--)
+                {
+                    ErabFunctionLineTable lt = module.LineTables[t];
+                    if (lt == null || lt.Entries == null || lt.Entries.Count == 0)
+                    {
+                        module.LineTables.RemoveAt(t);
+                    }
+                }
+            }
+
             module.Instructions.Clear();
             module.Instructions.AddRange(rebuilt);
+        }
+
+        private static ErabFunctionLineTable FindLineTableForFunction(List<ErabFunctionLineTable> tables, uint funcIndex)
+        {
+            if (tables == null) return null;
+            for (int i = 0; i < tables.Count; i++)
+            {
+                ErabFunctionLineTable lt = tables[i];
+                if (lt != null && lt.FuncIndex == funcIndex)
+                {
+                    return lt;
+                }
+            }
+            return null;
         }
 
         private static List<Instruction> OptimizeFunctionSlice(
             Instruction[] slice,
             int funcIndex,
-            List<ErabExceptionHandler> exceptionHandlers)
+            List<ErabExceptionHandler> exceptionHandlers,
+            ErabFunctionLineTable lineTable)
         {
             int n = slice.Length;
             if (n == 0)
             {
                 return new List<Instruction>();
+            }
+
+            int[] oldSrcIndices = null;
+            uint[] oldLines = null;
+            if (lineTable != null && lineTable.Entries != null && lineTable.Entries.Count > 0)
+            {
+                oldSrcIndices = new int[n];
+                oldLines = new uint[n];
+                for (int i = 0; i < n; i++)
+                {
+                    oldSrcIndices[i] = -1;
+                }
+                for (int e = 0; e < lineTable.Entries.Count; e++)
+                {
+                    ErabLineEntry cur = lineTable.Entries[e];
+                    if (cur == null || cur.IpOffset >= (uint)n)
+                    {
+                        continue;
+                    }
+                    uint endOff = (e + 1 < lineTable.Entries.Count && lineTable.Entries[e + 1] != null)
+                        ? lineTable.Entries[e + 1].IpOffset
+                        : (uint)n;
+                    if (endOff > (uint)n) endOff = (uint)n;
+                    for (uint ip = cur.IpOffset; ip < endOff; ip++)
+                    {
+                        oldSrcIndices[ip] = (int)cur.SourceIndex;
+                        oldLines[ip] = cur.Line;
+                    }
+                }
             }
 
             // 1. Thread JMP -> JMP and JMP_IF_FALSE -> JMP chains (bounded against infinite loops).
@@ -245,6 +302,30 @@ namespace Era.M1.Compiler.Codegen
                 else
                 {
                     result.Add(ins);
+                }
+            }
+
+            if (lineTable != null && oldSrcIndices != null && oldLines != null)
+            {
+                lineTable.Entries.Clear();
+                int lastSrc = -1;
+                uint lastLine = 0u;
+                uint newIp = 0u;
+                for (int i = 0; i < n; i++)
+                {
+                    if (!keep[i])
+                    {
+                        continue;
+                    }
+                    int s = oldSrcIndices[i];
+                    uint l = oldLines[i];
+                    if (s >= 0 && l > 0u && (s != lastSrc || l != lastLine))
+                    {
+                        lineTable.Entries.Add(new ErabLineEntry(newIp, (uint)s, l));
+                        lastSrc = s;
+                        lastLine = l;
+                    }
+                    newIp++;
                 }
             }
 

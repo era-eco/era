@@ -427,7 +427,12 @@ namespace Era.M1.Tests
 
                 ToolResult run = RunTool("era.exe", ws.Root, ws.PathOf("divzero.erab"));
                 Assert.Equal(1, run.ExitCode, "divzero runtime trap should exit 1");
-                Assert.Contains("division by zero", run.StdErr.ToLowerInvariant(), "divzero stderr");
+                Assert.Contains("era: runtime error in ", run.StdErr, "divzero readable header");
+                Assert.Contains("divzero.era:3", run.StdErr, "divzero file and line");
+                Assert.Contains("print 10 / b.", run.StdErr, "divzero source line");
+                Assert.Contains("Division by zero (10 / 0).", run.StdErr, "divzero message with values");
+                Assert.Contains("Call stack:", run.StdErr, "divzero call stack");
+                Assert.Contains("Hint:", run.StdErr, "divzero hint");
             }
 
             using (TempWorkspace ws = new TempWorkspace())
@@ -438,7 +443,13 @@ namespace Era.M1.Tests
 
                 ToolResult run = RunTool("era.exe", ws.Root, ws.PathOf("recurse.erab"));
                 Assert.Equal(1, run.ExitCode, "stack overflow runtime trap should exit 1");
-                Assert.Contains("overflow", run.StdErr.ToLowerInvariant(), "stack overflow stderr");
+                Assert.Contains("era: runtime error in ", run.StdErr, "stack overflow readable header");
+                Assert.Contains("recurse.era:2", run.StdErr, "stack overflow file and line");
+                Assert.Contains("spin.", run.StdErr, "stack overflow source line");
+                Assert.Contains("Call stack overflow", run.StdErr, "stack overflow message");
+                Assert.Contains("Call stack:", run.StdErr, "stack overflow call stack");
+                Assert.Contains("more frames", run.StdErr, "stack overflow collapsed frames");
+                Assert.Contains("Hint:", run.StdErr, "stack overflow hint");
             }
 
             using (TempWorkspace ws = new TempWorkspace())

@@ -16,9 +16,14 @@ namespace Era.M1.Tests
     {
         private static ErabModule CompileViaLoader(string source, string fileName)
         {
+            return CompileViaLoader(source, fileName, true);
+        }
+
+        private static ErabModule CompileViaLoader(string source, string fileName, bool includeLineTable)
+        {
             ProgramNode ast = ModuleLoader.LoadSource(source, fileName);
             ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
-            return BytecodeEmitter.Emit(resolved);
+            return BytecodeEmitter.Emit(resolved, true, includeLineTable);
         }
 
         private static string CompileViaLoaderAndRun(string source, string fileName)
@@ -383,8 +388,13 @@ namespace Era.M1.Tests
 
                 ToolResult runRes = TestToolRunner.RunTool("era", tempDir, erabPath);
                 Assert.NotEqual(0, runRes.ExitCode, "Uncaught exception must exit non-zero");
+                Assert.Contains("era: runtime error in ", runRes.StdErr, "CLI stderr uses readable runtime error header");
+                Assert.Contains("uncaught_cli.era:2", runRes.StdErr, "CLI stderr includes file and line");
+                Assert.Contains("throw new InvalidArgumentError(\"bad-input\");", runRes.StdErr, "CLI stderr includes source line");
                 Assert.Contains("InvalidArgumentError", runRes.StdErr, "CLI stderr includes error type");
                 Assert.Contains("bad-input", runRes.StdErr, "CLI stderr includes error message");
+                Assert.Contains("Call stack:", runRes.StdErr, "CLI stderr includes call stack");
+                Assert.Contains("at boom", runRes.StdErr, "CLI stderr call stack includes throwing function");
             }
             finally
             {
@@ -395,20 +405,23 @@ namespace Era.M1.Tests
         [Test]
         public void BackwardCompatibility_V10ToV13_Preserved_And_V14_Validation()
         {
-            // 1. Existing v1.3 ERA program without v1.4 features must NOT bump to v1.4
+            // 1. Default emit produces v1.6 with line tables; without line tables, v1.3 program stays < v1.4
             string legacySrc =
                 "function add using int a and int b returns int {\n" +
                 "    return a + b;\n" +
                 "}\n" +
                 "print add(20, 22);\n";
-            ErabModule legacyMod = CompileViaLoader(legacySrc, "legacy_v13.era");
+            ErabModule defaultMod = CompileViaLoader(legacySrc, "legacy_v13.era");
+            Assert.Equal(ErabModule.V16MinorVersion, defaultMod.MinorVersion,
+                "Default compilation emits v1.6 with line tables");
+            ErabModule legacyMod = CompileViaLoader(legacySrc, "legacy_v13.era", false);
             Assert.True(legacyMod.MinorVersion < ErabModule.V14MinorVersion,
-                "Program without v1.4 features must keep minor version < 4");
+                "Program without v1.4 features must keep minor version < 4 when line tables omitted");
             byte[] legacyRaw = ErabWriter.Serialize(legacyMod);
             ErabModule legacyBack = ErabReader.Deserialize(legacyRaw);
             ErabValidator.Validate(legacyBack);
 
-            // 2. Program with v1.4 features bumps MinorVersion to 4
+            // 2. Program with v1.4 features bumps minimum MinorVersion to 4 (and emits v1.6 with line tables)
             string v14Src =
                 "try {\n" +
                 "    char c = 'K';\n" +
@@ -416,12 +429,13 @@ namespace Era.M1.Tests
                 "} catch Error as e {\n" +
                 "    print e.getMessage();\n" +
                 "}\n";
-            ErabModule v14Mod = CompileViaLoader(v14Src, "v14_feature.era");
-            Assert.Equal(ErabModule.V14MinorVersion, v14Mod.MinorVersion, "Program with v1.4 features must emit v1.4");
+            Assert.Equal(ErabModule.V16MinorVersion, CompileViaLoader(v14Src, "v14_feature.era").MinorVersion, "Default v1.4 feature program emits v1.6");
+            ErabModule v14Mod = CompileViaLoader(v14Src, "v14_feature.era", false);
+            Assert.Equal(ErabModule.V14MinorVersion, v14Mod.MinorVersion, "Program with v1.4 features must emit v1.4 without line tables");
             ErabValidator.Validate(ErabReader.Deserialize(ErabWriter.Serialize(v14Mod)));
 
-            // 3. Hand-constructed v1.0..v1.3 modules serialize, load, validate, and execute identically
-            ushort[] oldMinors = new ushort[] { 0, 1, 2, 3 };
+            // 3. Hand-constructed v1.0..v1.5 modules serialize, load, validate, and execute identically
+            ushort[] oldMinors = new ushort[] { 0, 1, 2, 3, 4, 5 };
             for (int m = 0; m < oldMinors.Length; m++)
             {
                 ErabModule mod = new ErabModule();

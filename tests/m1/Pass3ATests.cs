@@ -16,10 +16,15 @@ namespace Era.M1.Tests
     {
         private static ErabModule CompileToModule(string source)
         {
+            return CompileToModule(source, true);
+        }
+
+        private static ErabModule CompileToModule(string source, bool includeLineTable)
+        {
             List<Token> tokens = new Lexer("pass3a.era", source).Tokenize();
             ProgramNode ast = new Parser(tokens).ParseProgram();
             ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
-            return BytecodeEmitter.Emit(resolved);
+            return BytecodeEmitter.Emit(resolved, true, includeLineTable);
         }
 
         private static string CompileRoundTripAndExecute(string source, long maxSteps)
@@ -260,30 +265,37 @@ namespace Era.M1.Tests
         [Test]
         public void Versioning_M1StaysV10_And_M3EmitsV11WithParamKinds()
         {
-            ErabModule m1Mod = CompileToModule("function add using double a and double b returns double. return a + b.\nprint add(2.0, 3.0).\n");
-            Assert.Equal((ushort)1, m1Mod.MajorVersion, "M1 major");
-            Assert.Equal((ushort)0, m1Mod.MinorVersion, "Pure double M1 stays v1.0");
+            // Default emission produces v1.6 with line tables
+            ErabModule defaultV16 = CompileToModule("function add using double a and double b returns double. return a + b.\nprint add(2.0, 3.0).\n");
+            Assert.Equal((ushort)1, defaultV16.MajorVersion, "Default major");
+            Assert.Equal(ErabModule.V16MinorVersion, defaultV16.MinorVersion, "Default emit produces v1.6 with line tables");
+            Assert.True(defaultV16.LineTables.Count > 0, "Default v1.6 emit populates line tables");
 
-            ErabModule v11Mod = CompileToModule("function neg using bool b returns bool { return !b; }\nprint neg(false).\n");
+            // Without line tables, minimum feature version gating is preserved (v1.0, v1.1, v1.3)
+            ErabModule m1Mod = CompileToModule("function add using double a and double b returns double. return a + b.\nprint add(2.0, 3.0).\n", false);
+            Assert.Equal((ushort)1, m1Mod.MajorVersion, "M1 major");
+            Assert.Equal((ushort)0, m1Mod.MinorVersion, "Pure double M1 stays v1.0 without line table");
+
+            ErabModule v11Mod = CompileToModule("function neg using bool b returns bool { return !b; }\nprint neg(false).\n", false);
             Assert.Equal((ushort)1, v11Mod.MajorVersion, "M3 major");
-            Assert.Equal((ushort)1, v11Mod.MinorVersion, "M3 emits v1.1");
+            Assert.Equal((ushort)1, v11Mod.MinorVersion, "M3 emits v1.1 without line table");
 
             byte[] serialized = ErabWriter.Serialize(v11Mod);
             ErabModule roundTripped = ErabReader.Deserialize(serialized);
             Assert.Equal((ushort)1, roundTripped.MinorVersion, "Round-trip MinorVersion");
             Assert.Equal(ErabValueKind.Bool, roundTripped.Functions[0].ParamKinds[0], "Round-trip ParamKind");
 
-            ErabModule v13Mod = CompileToModule("function add using int a and int b returns int { return a + b; }\nprint add(2, 3);\n");
-            Assert.Equal((ushort)3, v13Mod.MinorVersion, "v0.2.0 int emits v1.3");
+            ErabModule v13Mod = CompileToModule("function add using int a and int b returns int { return a + b; }\nprint add(2, 3);\n", false);
+            Assert.Equal((ushort)3, v13Mod.MinorVersion, "v0.2.0 int emits v1.3 without line table");
         }
 
         [Test]
         public void Validator_CfgAdversarialRejections()
         {
-            // 1. Version 1.6 rejected vs 1.0..1.5 accepted
+            // 1. Version 1.7 rejected vs 1.0..1.6 accepted
             ErabModule badVer = new ErabModule();
             badVer.MajorVersion = 1;
-            badVer.MinorVersion = 6;
+            badVer.MinorVersion = 7;
             uint fnSym = badVer.InternSymbol("f");
             badVer.Functions.Add(new FunctionEntry(fnSym, 0, ReturnKind.Void, 0, 0, 1));
             badVer.Instructions.Add(new Instruction(Opcode.RET));
