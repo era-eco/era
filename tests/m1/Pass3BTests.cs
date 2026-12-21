@@ -312,7 +312,7 @@ namespace Era.M1.Tests
                 "print \"abc\".slice(2, 5);\n",
                 "bounds");
             AssertVmTraps(
-                "List<int> xs = new List<int>();\nxs.add(10);\nprint xs.get(-1);\n",
+                "List<int> xs = new List<int>();\nxs.add(10);\nint idx = -1;\nprint xs.get(idx);\n",
                 "bounds");
         }
 

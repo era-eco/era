@@ -312,6 +312,7 @@ namespace Era.M1.Compiler.Sema
         private readonly Dictionary<string, FunctionSignature> _builtinHelpers;
         private readonly Stack<int> _activeCatchSlots;
         private readonly Stack<EraType> _activeCatchTypes;
+        private readonly List<Diagnostic> _guardianDiagnostics;
 
         private SemanticAnalyzer()
         {
@@ -325,6 +326,7 @@ namespace Era.M1.Compiler.Sema
             _builtinHelpers = new Dictionary<string, FunctionSignature>(StringComparer.Ordinal);
             _activeCatchSlots = new Stack<int>();
             _activeCatchTypes = new Stack<EraType>();
+            _guardianDiagnostics = new List<Diagnostic>();
         }
 
         public static ResolvedProgram Analyze(ProgramNode program)
@@ -533,7 +535,17 @@ namespace Era.M1.Compiler.Sema
                 entryFuncIndex = -1;
             }
 
-            return new ResolvedProgram(_resolvedTypeDecls, resolvedFunctions, entryFuncIndex);
+            var programWithoutDiagnostics = new ResolvedProgram(_resolvedTypeDecls, resolvedFunctions, entryFuncIndex);
+            List<Diagnostic> guardianDiagnostics = GuardianAnalyzer.Analyze(programWithoutDiagnostics, _guardianDiagnostics);
+            for (int i = 0; i < guardianDiagnostics.Count; i++)
+            {
+                if (guardianDiagnostics[i].Severity == DiagnosticSeverity.Error)
+                {
+                    throw new SemanticException(guardianDiagnostics[i], guardianDiagnostics);
+                }
+            }
+
+            return new ResolvedProgram(_resolvedTypeDecls, resolvedFunctions, entryFuncIndex, guardianDiagnostics);
         }
 
         private FunctionSignature RegisterConcreteFunction(
@@ -1120,22 +1132,45 @@ namespace Era.M1.Compiler.Sema
         {
             var resolved = new List<ResolvedStmt>(statements.Count);
             guaranteesTermination = false;
+            bool reportedUnreachable = false;
+            string terminatorKind = null;
 
             for (int i = 0; i < statements.Count; i++)
             {
                 StmtNode stmt = statements[i];
                 if (guaranteesTermination)
                 {
-                    throw new SemanticException("Unreachable statement after return, break, or continue", stmt.Span);
+                    if (!reportedUnreachable)
+                    {
+                        _guardianDiagnostics.Add(GuardianAnalyzer.CreateUnreachableWarning(stmt.Span, terminatorKind));
+                        reportedUnreachable = true;
+                    }
+
+                    bool ignoredTerminates;
+                    AnalyzeSingleStmt(stmt, scope, allowReturn, expectedReturnType, currentFunctionName, currentType, typeSubst, loopDepth, out ignoredTerminates);
+                    continue;
                 }
 
                 bool stmtTerminates;
                 ResolvedStmt analyzed = AnalyzeSingleStmt(stmt, scope, allowReturn, expectedReturnType, currentFunctionName, currentType, typeSubst, loopDepth, out stmtTerminates);
                 resolved.Add(analyzed);
-                if (stmtTerminates) guaranteesTermination = true;
+                if (stmtTerminates)
+                {
+                    guaranteesTermination = true;
+                    terminatorKind = DescribeTerminatorKind(stmt);
+                }
             }
 
             return resolved;
+        }
+
+        private static string DescribeTerminatorKind(StmtNode stmt)
+        {
+            if (stmt is ReturnStmt) return "return";
+            if (stmt is BreakStmt) return "break";
+            if (stmt is ContinueStmt) return "continue";
+            if (stmt is ThrowStmt) return "throw";
+            return null;
         }
 
         private ResolvedStmt AnalyzeSingleStmt(

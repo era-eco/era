@@ -180,7 +180,7 @@ namespace Era.M1.Tests
             bool modTrapped = false;
             try
             {
-                CompileRoundTripAndExecute("print 10 % 0.\n");
+                CompileRoundTripAndExecute("int z = 0; print 10 % z;\n");
             }
             catch (VmRuntimeException ex)
             {

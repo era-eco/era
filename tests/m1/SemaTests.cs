@@ -106,8 +106,16 @@ namespace Era.M1.Tests
             ExpectSemanticError("function v. return 1.", "return value in void");
             ExpectSemanticError("function f returns int. return.", "bare return in int func");
             ExpectSemanticError("function f returns int { x = 1; }", "missing return in int func");
-            ExpectSemanticError("function f returns int { return 1; x = 2; }", "unreachable after return in int func");
-            ExpectSemanticError("function v { return; print 1; }", "unreachable after return in void func");
+
+            ResolvedProgram unreachableInt = AnalyzeSource("function f returns int { return 1; x = 2; }");
+            Assert.Equal(1, unreachableInt.Diagnostics.Count, "unreachable after return in int func warning count");
+            Assert.Equal(DiagnosticSeverity.Warning, unreachableInt.Diagnostics[0].Severity, "unreachable after return in int func severity");
+            Assert.Equal(GuardianAnalyzer.CodeUnreachableCode, unreachableInt.Diagnostics[0].Code, "unreachable after return in int func code");
+
+            ResolvedProgram unreachableVoid = AnalyzeSource("function v { return; print 1; }");
+            Assert.Equal(1, unreachableVoid.Diagnostics.Count, "unreachable after return in void func warning count");
+            Assert.Equal(DiagnosticSeverity.Warning, unreachableVoid.Diagnostics[0].Severity, "unreachable after return in void func severity");
+            Assert.Equal(GuardianAnalyzer.CodeUnreachableCode, unreachableVoid.Diagnostics[0].Code, "unreachable after return in void func code");
         }
 
         [Test]

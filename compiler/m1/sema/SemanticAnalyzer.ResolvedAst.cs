@@ -45,17 +45,28 @@ namespace Era.M1.Compiler.Sema
         public List<ResolvedTypeDecl> Types { get; private set; }
         public List<ResolvedFunction> Functions { get; private set; }
         public int EntryFuncIndex { get; private set; }
+        public List<Diagnostic> Diagnostics { get; private set; }
 
         public ResolvedProgram(List<ResolvedFunction> functions, int entryFuncIndex)
-            : this(new List<ResolvedTypeDecl>(), functions, entryFuncIndex)
+            : this(new List<ResolvedTypeDecl>(), functions, entryFuncIndex, null)
         {
         }
 
         public ResolvedProgram(List<ResolvedTypeDecl> types, List<ResolvedFunction> functions, int entryFuncIndex)
+            : this(types, functions, entryFuncIndex, null)
+        {
+        }
+
+        public ResolvedProgram(
+            List<ResolvedTypeDecl> types,
+            List<ResolvedFunction> functions,
+            int entryFuncIndex,
+            List<Diagnostic> diagnostics)
         {
             Types = types ?? new List<ResolvedTypeDecl>();
             Functions = functions ?? new List<ResolvedFunction>();
             EntryFuncIndex = entryFuncIndex;
+            Diagnostics = diagnostics != null ? new List<Diagnostic>(diagnostics) : new List<Diagnostic>();
         }
     }
 

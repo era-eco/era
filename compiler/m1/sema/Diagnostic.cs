@@ -327,26 +327,60 @@ namespace Era.M1.Compiler.Sema
         }
     }
 
+    public enum DiagnosticSeverity
+    {
+        Error,
+        Warning
+    }
+
     public sealed class Diagnostic
     {
         public string Phase { get; private set; }
+        public DiagnosticSeverity Severity { get; private set; }
         public string Message { get; private set; }
+        public string Hint { get; private set; }
+        public string Code { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public Diagnostic(string phase, string message, SourceSpan span)
+            : this(phase, DiagnosticSeverity.Error, message, span, null, null)
+        {
+        }
+
+        public Diagnostic(string phase, DiagnosticSeverity severity, string message, SourceSpan span)
+            : this(phase, severity, message, span, null, null)
+        {
+        }
+
+        public Diagnostic(string phase, DiagnosticSeverity severity, string message, SourceSpan span, string hint, string code)
         {
             Phase = phase ?? "semantic";
+            Severity = severity;
             Message = message ?? string.Empty;
+            Hint = hint;
+            Code = code;
             Span = span;
+        }
+
+        public bool IsGuardian
+        {
+            get { return string.Equals(Phase, "guardian", StringComparison.Ordinal); }
         }
 
         public override string ToString()
         {
-            return string.Format("{0}:{1}:{2}: {3} error: {4}",
+            if (IsGuardian || !string.IsNullOrEmpty(Hint))
+            {
+                return GuardianFormatter.Format(this, null, null, Severity);
+            }
+
+            string severityText = Severity == DiagnosticSeverity.Warning ? "warning" : "error";
+            return string.Format("{0}:{1}:{2}: {3} {4}: {5}",
                 Span.File,
                 Span.Line,
                 Span.Column,
                 Phase,
+                severityText,
                 Message);
         }
     }
@@ -355,12 +389,33 @@ namespace Era.M1.Compiler.Sema
     {
         public SourceSpan Span { get; private set; }
         public Diagnostic Diagnostic { get; private set; }
+        public List<Diagnostic> Diagnostics { get; private set; }
 
         public SemanticException(string message, SourceSpan span)
-            : base(message)
+            : this(new Diagnostic("semantic", DiagnosticSeverity.Error, message, span, null, null), null)
         {
-            Span = span;
-            Diagnostic = new Diagnostic("semantic", message, span);
+        }
+
+        public SemanticException(Diagnostic diagnostic)
+            : this(diagnostic, null)
+        {
+        }
+
+        public SemanticException(Diagnostic diagnostic, List<Diagnostic> allDiagnostics)
+            : base(diagnostic != null ? diagnostic.Message : string.Empty)
+        {
+            Diagnostic primary = diagnostic ?? new Diagnostic("semantic", DiagnosticSeverity.Error, string.Empty, default(SourceSpan), null, null);
+            Span = primary.Span;
+            Diagnostic = primary;
+            if (allDiagnostics != null && allDiagnostics.Count > 0)
+            {
+                Diagnostics = new List<Diagnostic>(allDiagnostics);
+            }
+            else
+            {
+                Diagnostics = new List<Diagnostic>(1);
+                Diagnostics.Add(primary);
+            }
         }
     }
 }

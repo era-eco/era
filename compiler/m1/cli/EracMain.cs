@@ -43,6 +43,8 @@ namespace Era.M1.Compiler.Cli
             string inputPath = null;
             string outputPath = null;
             bool outputExplicit = false;
+            bool strictMode = false;
+            bool checkOnly = false;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -62,6 +64,24 @@ namespace Era.M1.Compiler.Cli
                     outputExplicit = true;
                     outputPath = args[++i];
                 }
+                else if (string.Equals(arg, "--strict", StringComparison.Ordinal))
+                {
+                    if (strictMode)
+                    {
+                        Console.Error.WriteLine("erac: error: duplicate '--strict' option");
+                        return 2;
+                    }
+                    strictMode = true;
+                }
+                else if (string.Equals(arg, "--check", StringComparison.Ordinal))
+                {
+                    if (checkOnly)
+                    {
+                        Console.Error.WriteLine("erac: error: duplicate '--check' option");
+                        return 2;
+                    }
+                    checkOnly = true;
+                }
                 else if (arg != null && arg.Length > 0 && arg[0] == '-')
                 {
                     Console.Error.WriteLine("erac: error: unknown option: " + arg);
@@ -80,6 +100,13 @@ namespace Era.M1.Compiler.Cli
                 }
             }
 
+            if (checkOnly && outputExplicit)
+            {
+                Console.Error.WriteLine("erac: error: cannot combine '--check' with '-o'");
+                PrintUsage(Console.Error);
+                return 2;
+            }
+
             if (string.IsNullOrEmpty(inputPath))
             {
                 Console.Error.WriteLine("erac: error: missing input file");
@@ -93,61 +120,64 @@ namespace Era.M1.Compiler.Cli
                 return 2;
             }
 
-            if (!outputExplicit)
+            if (!checkOnly)
             {
+                if (!outputExplicit)
+                {
+                    try
+                    {
+                        outputPath = Path.ChangeExtension(inputPath, ".erab");
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        Console.Error.WriteLine("erac: error: invalid input path: " + ex.Message);
+                        return 2;
+                    }
+                }
+
+                if (string.IsNullOrEmpty(outputPath) || outputPath.Trim().Length == 0)
+                {
+                    Console.Error.WriteLine("erac: error: invalid output path");
+                    return 2;
+                }
+
                 try
                 {
-                    outputPath = Path.ChangeExtension(inputPath, ".erab");
+                    Path.GetFullPath(outputPath);
                 }
-                catch (ArgumentException ex)
+                catch (Exception ex)
                 {
-                    Console.Error.WriteLine("erac: error: invalid input path: " + ex.Message);
+                    if (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+                    {
+                        Console.Error.WriteLine("erac: error: invalid output path: " + ex.Message);
+                        return 2;
+                    }
+                    throw;
+                }
+
+                if (Directory.Exists(outputPath))
+                {
+                    Console.Error.WriteLine("erac: error: output path is a directory: " + outputPath);
                     return 2;
                 }
-            }
 
-            if (string.IsNullOrEmpty(outputPath) || outputPath.Trim().Length == 0)
-            {
-                Console.Error.WriteLine("erac: error: invalid output path");
-                return 2;
-            }
-
-            try
-            {
-                Path.GetFullPath(outputPath);
-            }
-            catch (Exception ex)
-            {
-                if (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+                try
                 {
-                    Console.Error.WriteLine("erac: error: invalid output path: " + ex.Message);
-                    return 2;
+                    string parentDir = Path.GetDirectoryName(outputPath);
+                    if (!string.IsNullOrEmpty(parentDir) && !Directory.Exists(parentDir))
+                    {
+                        Directory.CreateDirectory(parentDir);
+                    }
                 }
-                throw;
-            }
-
-            if (Directory.Exists(outputPath))
-            {
-                Console.Error.WriteLine("erac: error: output path is a directory: " + outputPath);
-                return 2;
-            }
-
-            try
-            {
-                string parentDir = Path.GetDirectoryName(outputPath);
-                if (!string.IsNullOrEmpty(parentDir) && !Directory.Exists(parentDir))
+                catch (Exception ex)
                 {
-                    Directory.CreateDirectory(parentDir);
+                    if (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+                    {
+                        Console.Error.WriteLine("erac: error: cannot create output directory: " + ex.Message);
+                        return 2;
+                    }
+                    throw;
                 }
-            }
-            catch (Exception ex)
-            {
-                if (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
-                {
-                    Console.Error.WriteLine("erac: error: cannot create output directory: " + ex.Message);
-                    return 2;
-                }
-                throw;
             }
 
             string source;
@@ -165,12 +195,27 @@ namespace Era.M1.Compiler.Cli
                 throw;
             }
 
+            var lineCache = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
             try
             {
                 ProgramNode ast = ModuleLoader.LoadSource(source, inputPath);
 
                 ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
+                if (EmitDiagnostics(resolved.Diagnostics, inputPath, source, strictMode, lineCache))
+                {
+                    if (!checkOnly)
+                    {
+                        TryDeleteStaleOutput(outputPath);
+                    }
+                    return 1;
+                }
+
                 ErabModule module = BytecodeEmitter.Emit(resolved);
+                if (checkOnly)
+                {
+                    return 0;
+                }
 
                 byte[] bytes = ErabWriter.Serialize(module);
                 WriteOutputBytes(outputPath, bytes);
@@ -179,25 +224,37 @@ namespace Era.M1.Compiler.Cli
             catch (LexerException ex)
             {
                 Console.Error.WriteLine(new Diagnostic("lexical", ex.Message, ex.Span).ToString());
-                TryDeleteStaleOutput(outputPath);
+                if (!checkOnly)
+                {
+                    TryDeleteStaleOutput(outputPath);
+                }
                 return 1;
             }
             catch (ParseException ex)
             {
                 Console.Error.WriteLine(new Diagnostic("syntax", ex.Message, ex.Span).ToString());
-                TryDeleteStaleOutput(outputPath);
+                if (!checkOnly)
+                {
+                    TryDeleteStaleOutput(outputPath);
+                }
                 return 1;
             }
             catch (SemanticException ex)
             {
-                Console.Error.WriteLine(ex.Diagnostic.ToString());
-                TryDeleteStaleOutput(outputPath);
+                EmitDiagnostics(ex.Diagnostics, inputPath, source, strictMode, lineCache);
+                if (!checkOnly)
+                {
+                    TryDeleteStaleOutput(outputPath);
+                }
                 return 1;
             }
             catch (ErabLoadException ex)
             {
                 Console.Error.WriteLine(string.Format("{0}:1:1: codegen error: {1}", inputPath, ex.Message));
-                TryDeleteStaleOutput(outputPath);
+                if (!checkOnly)
+                {
+                    TryDeleteStaleOutput(outputPath);
+                }
                 return 1;
             }
             catch (Exception ex)
@@ -209,6 +266,48 @@ namespace Era.M1.Compiler.Cli
                 }
                 throw;
             }
+        }
+
+        private static bool EmitDiagnostics(
+            List<Diagnostic> diagnostics,
+            string inputPath,
+            string source,
+            bool strictMode,
+            Dictionary<string, string[]> lineCache)
+        {
+            if (diagnostics == null || diagnostics.Count == 0)
+            {
+                return false;
+            }
+
+            bool hasError = false;
+            for (int i = 0; i < diagnostics.Count; i++)
+            {
+                Diagnostic diag = diagnostics[i];
+                if (diag == null)
+                {
+                    continue;
+                }
+
+                DiagnosticSeverity effective = (strictMode && diag.Severity == DiagnosticSeverity.Warning)
+                    ? DiagnosticSeverity.Error
+                    : diag.Severity;
+                if (effective == DiagnosticSeverity.Error)
+                {
+                    hasError = true;
+                }
+
+                if (diag.IsGuardian || !string.IsNullOrEmpty(diag.Hint))
+                {
+                    Console.Error.WriteLine(GuardianFormatter.Format(diag, inputPath, source, effective, lineCache));
+                }
+                else
+                {
+                    Console.Error.WriteLine(diag.ToString());
+                }
+            }
+
+            return hasError;
         }
 
         private static void WriteOutputBytes(string outputPath, byte[] bytes)
@@ -235,7 +334,7 @@ namespace Era.M1.Compiler.Cli
 
         private static void PrintUsage(TextWriter writer)
         {
-            writer.WriteLine("Usage: erac <file> [-o <out.erab>]");
+            writer.WriteLine("Usage: erac [--check] [--strict] <file> [-o <out.erab>]");
         }
 
         private static void PrintHelp(TextWriter writer)
@@ -243,12 +342,14 @@ namespace Era.M1.Compiler.Cli
             writer.WriteLine("ERA Compiler (erac) " + Version);
             writer.WriteLine();
             writer.WriteLine("Usage:");
-            writer.WriteLine("  erac <file.era> [-o <out.erab>]");
+            writer.WriteLine("  erac [--check] [--strict] <file.era> [-o <out.erab>]");
             writer.WriteLine("  erac --version | -v");
             writer.WriteLine("  erac --help | -h");
             writer.WriteLine();
             writer.WriteLine("Options:");
             writer.WriteLine("  -o <out.erab>   Write compiled bytecode to <out.erab>");
+            writer.WriteLine("  --check         Check the file without writing bytecode output");
+            writer.WriteLine("  --strict        Treat warnings as errors");
             writer.WriteLine("  -v, --version   Print compiler version and exit");
             writer.WriteLine("  -h, --help      Show this help message and exit");
         }
