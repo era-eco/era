@@ -44,7 +44,8 @@ Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`,
 - After merging the swarm wave 1 branches (`swarm/docs`, `swarm/vscode`, `swarm/errors`, `swarm/guardian`), 2026-12-21: `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; `tests\m1\run_tests.ps1` **161 passed, 0 failed, 161 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**. The `.vsix` was packaged and smoke-tested on the `swarm/vscode` branch, not re-packaged after the merge.
 - After merging `swarm/cosmos` and the follow-up fixes (one combined migrate note; `era load` docs), 2026-12-21: `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; `tests\m1\run_tests.ps1` **165 passed, 0 failed, 165 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**. Old commands, `era cosmos migrate` (including refuse-to-overwrite) and the website example were also run by hand.
 - `dotnet build Era.sln --configuration Release`, 2026-12-15: `0 Warning(s), 0 Error(s)`.
-- Not verified for this work: Linux CI and release packaging.
+- GitHub Actions "ERA Linux CI" on `ubuntu-latest` for `preview-0.2` at `29a1568`, 2026-12-21 ([run 50856509502](https://github.com/era-eco/era/actions/runs/50856509502)): `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; M1 suite **165 passed, 0 failed, 165 total**; CLI/packaging and benchmark smoke checks passed.
+- Not verified for this work: release packaging.
 
 ### Known limitations
 - `era load <name>` without `--from` finds the bundled Nebulae only from a folder inside the ERA repository or with `ERA_ROOT` set to it. The EDK zip does not include `nebulae/` yet, and there is no online catalogue.

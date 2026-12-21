@@ -31,6 +31,6 @@ These are stated so the date decision is made on evidence:
 
 ## Still open
 
-- How the C runtime is built and tested on this machine (choices are in the wave 2 plan).
+- ~~How the C runtime is built and tested on this machine.~~ Settled 2026-12-21 by the product owner: GitHub Actions on Linux, with `era-eco/era` made private first (WSL could not be installed). See the wave 2 plan.
 - Whether Claude writes the C runtime's GC core itself (proposed 2026-12-20, not decided).
 - The beta version number.

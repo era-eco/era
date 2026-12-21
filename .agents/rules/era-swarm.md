@@ -14,7 +14,9 @@ These rules add to `AGENTS.md` at the repository root. If they ever disagree, `A
 
 ## Branches and commits
 - Work in your own working copy, on a branch named `swarm/<your-name>` made from `preview-0.2`.
-- Commit only to your own branch. Never push, never merge, never commit to `main` or `preview-0.2`. The human reviewer merges.
+- Commit only to your own branch. Never commit to `main` or `preview-0.2`, and never merge into them. The reviewer merges.
+- You may push only your own branch, with `git push origin swarm/<your-name>`, so GitHub Actions can build and test it. Never push any other branch or a tag, and never force-push.
+- Do not merge other branches into yours unless your brief says so.
 - Small commits, each with a clear message. End every commit message with a `Co-Authored-By:` line for your model.
 - Never commit secrets, tokens, keys, or personal data.
 
@@ -27,7 +29,8 @@ These rules add to `AGENTS.md` at the repository root. If they ever disagree, `A
 
 ## Building and testing (Windows)
 - Windows Smart App Control on this machine blocks unsigned `.exe` and `.dll` files built locally, so never try to run `bin\...\*.exe` directly, and never try to run anything GCC builds on Windows. Never try to turn Smart App Control off.
-- The C runtime is built and tested in WSL (Ubuntu): `wsl -e bash -lc "cmake -S <your working copy as /mnt/c/...>/runtime/c -B ~/era-build/<your-name> -G Ninja && cmake --build ~/era-build/<your-name> && ctest --test-dir ~/era-build/<your-name> --output-on-failure"`. Keep build folders in the WSL home folder, not in the working copy.
+- The C runtime is built and tested in GitHub Actions on Linux (WSL could not be installed on this machine). Push your branch, then read the run with the GitHub CLI at `C:\Program Files\GitHub CLI\gh.exe`: `run list --branch swarm/<your-name>`, `run watch <run-id> --exit-status`, and `run view <run-id> --log-failed`. A C check counts only when you have seen its GitHub Actions run pass; put the run link in your report.
+- The repository is private, so Actions minutes are limited: push when you have something worth checking, not after every small edit, and start long fuzz runs only when your brief says so.
 - Build check: `dotnet build Era.sln --configuration Release` must report `0 Warning(s), 0 Error(s)`.
 - Run ERA programs with `.\era.cmd run <file.era>` and compile with `.\erac.cmd <file.era>` from the repository root (PowerShell).
 - The full suites run through PowerShell: `tests\m1\run_tests.ps1` (about 8 minutes) and `ude\tests\run_ude_tests.ps1`. **Only `@verifier` runs the full suites**, one at a time. Workers run the build and their own `.era` probe programs.
