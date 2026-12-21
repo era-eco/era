@@ -9,32 +9,115 @@ using System.Text;
 namespace Era.M1.Loader
 {
     // ------------------------------------------------------------------
-    // Era Spaces: manifest, lockfile, index, path and catalog primitives.
-    // Pure BCL, C# 5. Shared by erac (module resolution), era (runtime
-    // bridge + CLI) and the UDE. No network or process access in this file.
+    // Era Cosmos / Nebula / Star: manifest, lockfile, index, path and
+    // catalog primitives. Pure BCL, C# 5. Shared by erac (module resolution),
+    // era (runtime bridge + CLI) and the UDE. No network or process access.
     // ------------------------------------------------------------------
 
-    public class SpaceJsonException : Exception
+    /// <summary>
+    /// Thread-scoped collector for one-line legacy-name notes printed to stderr.
+    /// Deduplicates identical notes within a scope and lets tests capture stderr cleanly.
+    /// </summary>
+    public static class CosmosDeprecation
     {
-        public SpaceJsonException(string message)
+        [ThreadStatic]
+        private static TextWriter _writer;
+        [ThreadStatic]
+        private static HashSet<string> _emitted;
+        [ThreadStatic]
+        private static bool _suppress;
+
+        public static bool HasActiveScope
+        {
+            get { return _emitted != null; }
+        }
+
+        public static IDisposable BeginScope(TextWriter writer)
+        {
+            return new Scope(writer, false);
+        }
+
+        public static IDisposable BeginSuppressScope()
+        {
+            return new Scope(null, true);
+        }
+
+        public static void EmitNote(string message)
+        {
+            if (string.IsNullOrEmpty(message) || _suppress)
+            {
+                return;
+            }
+            if (_emitted != null && !_emitted.Add(message))
+            {
+                return;
+            }
+            TextWriter w = _writer ?? Console.Error;
+            if (w != null)
+            {
+                w.WriteLine(message);
+            }
+        }
+
+        private sealed class Scope : IDisposable
+        {
+            private readonly TextWriter _prevWriter;
+            private readonly HashSet<string> _prevEmitted;
+            private readonly bool _prevSuppress;
+            private bool _disposed;
+
+            public Scope(TextWriter writer, bool suppress)
+            {
+                _prevWriter = _writer;
+                _prevEmitted = _emitted;
+                _prevSuppress = _suppress;
+                if (suppress)
+                {
+                    _suppress = true;
+                }
+                else
+                {
+                    _writer = writer;
+                    _emitted = new HashSet<string>(StringComparer.Ordinal);
+                    _suppress = false;
+                }
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+                _disposed = true;
+                _writer = _prevWriter;
+                _emitted = _prevEmitted;
+                _suppress = _prevSuppress;
+            }
+        }
+    }
+
+    public class NebulaJsonException : Exception
+    {
+        public NebulaJsonException(string message)
             : base(message)
         {
         }
 
-        public SpaceJsonException(string message, Exception innerException)
+        public NebulaJsonException(string message, Exception innerException)
             : base(message, innerException)
         {
         }
     }
 
-    public class SpaceManifestException : Exception
+    public class NebulaManifestException : Exception
     {
-        public SpaceManifestException(string message)
+        public NebulaManifestException(string message)
             : base(message)
         {
         }
 
-        public SpaceManifestException(string message, Exception innerException)
+        public NebulaManifestException(string message, Exception innerException)
             : base(message, innerException)
         {
         }
@@ -44,7 +127,7 @@ namespace Era.M1.Loader
     /// Insertion-ordered JSON object. Parsed objects preserve source order;
     /// serialization writes keys in insertion order (deterministic).
     /// </summary>
-    public sealed class SpaceJsonObject
+    public sealed class NebulaJsonObject
     {
         private readonly List<string> _keys = new List<string>();
         private readonly Dictionary<string, object> _values = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -184,12 +267,12 @@ namespace Era.M1.Loader
             return defaultValue;
         }
 
-        public SpaceJsonObject GetObject(string key)
+        public NebulaJsonObject GetObject(string key)
         {
             object value;
             if (TryGetValue(key, out value))
             {
-                return value as SpaceJsonObject;
+                return value as NebulaJsonObject;
             }
             return null;
         }
@@ -238,7 +321,7 @@ namespace Era.M1.Loader
         public SortedDictionary<string, string> GetStringMap(string key)
         {
             var result = new SortedDictionary<string, string>(StringComparer.Ordinal);
-            SpaceJsonObject obj = GetObject(key);
+            NebulaJsonObject obj = GetObject(key);
             if (obj == null)
             {
                 return result;
@@ -258,10 +341,10 @@ namespace Era.M1.Loader
 
     /// <summary>
     /// Lightweight JSON parser and deterministic pretty writer.
-    /// Objects parse to <see cref="SpaceJsonObject"/>, arrays to List&lt;object&gt;,
+    /// Objects parse to <see cref="NebulaJsonObject"/>, arrays to List&lt;object&gt;,
     /// integers to long (double when out of range or fractional), plus string/bool/null.
     /// </summary>
-    public static class SpaceJson
+    public static class NebulaJson
     {
         private const int MaxDepth = 128;
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
@@ -270,24 +353,24 @@ namespace Era.M1.Loader
         {
             if (text == null)
             {
-                throw new SpaceJsonException("JSON text is null.");
+                throw new NebulaJsonException("JSON text is null.");
             }
             var parser = new Parser(text);
             return parser.ParseDocument();
         }
 
-        public static SpaceJsonObject ParseObject(string text)
+        public static NebulaJsonObject ParseObject(string text)
         {
             object value = Parse(text);
-            var obj = value as SpaceJsonObject;
+            var obj = value as NebulaJsonObject;
             if (obj == null)
             {
-                throw new SpaceJsonException("Expected a JSON object at the document root.");
+                throw new NebulaJsonException("Expected a JSON object at the document root.");
             }
             return obj;
         }
 
-        public static SpaceJsonObject ReadObjectFile(string path)
+        public static NebulaJsonObject ReadObjectFile(string path)
         {
             string text;
             try
@@ -296,19 +379,19 @@ namespace Era.M1.Loader
             }
             catch (IOException ex)
             {
-                throw new SpaceJsonException("Cannot read '" + path + "': " + ex.Message, ex);
+                throw new NebulaJsonException("Cannot read '" + path + "': " + ex.Message, ex);
             }
             catch (UnauthorizedAccessException ex)
             {
-                throw new SpaceJsonException("Cannot read '" + path + "': " + ex.Message, ex);
+                throw new NebulaJsonException("Cannot read '" + path + "': " + ex.Message, ex);
             }
             try
             {
                 return ParseObject(text);
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceJsonException("Invalid JSON in '" + path + "': " + ex.Message, ex);
+                throw new NebulaJsonException("Invalid JSON in '" + path + "': " + ex.Message, ex);
             }
         }
 
@@ -482,7 +565,7 @@ namespace Era.M1.Loader
         {
             if (depth > MaxDepth)
             {
-                throw new SpaceJsonException("JSON nesting too deep.");
+                throw new NebulaJsonException("JSON nesting too deep.");
             }
             if (value == null)
             {
@@ -520,7 +603,7 @@ namespace Era.M1.Loader
                 sb.Append(FormatNumber((float)value));
                 return;
             }
-            var obj = value as SpaceJsonObject;
+            var obj = value as NebulaJsonObject;
             if (obj != null)
             {
                 if (obj.Count == 0)
@@ -635,7 +718,7 @@ namespace Era.M1.Loader
                 return value;
             }
 
-            private SpaceJsonException Error(string message)
+            private NebulaJsonException Error(string message)
             {
                 int line = 1;
                 int col = 1;
@@ -651,7 +734,7 @@ namespace Era.M1.Loader
                         col++;
                     }
                 }
-                return new SpaceJsonException(string.Format(CultureInfo.InvariantCulture, "{0} at line {1}, column {2}.", message, line, col));
+                return new NebulaJsonException(string.Format(CultureInfo.InvariantCulture, "{0} at line {1}, column {2}.", message, line, col));
             }
 
             private void SkipWhitespace()
@@ -716,9 +799,9 @@ namespace Era.M1.Loader
                 _pos += literal.Length;
             }
 
-            private SpaceJsonObject ParseObject(int depth)
+            private NebulaJsonObject ParseObject(int depth)
             {
-                var obj = new SpaceJsonObject();
+                var obj = new NebulaJsonObject();
                 _pos++;
                 SkipWhitespace();
                 if (_pos < _text.Length && _text[_pos] == '}')
@@ -945,7 +1028,7 @@ namespace Era.M1.Loader
     // Versions and constraints
     // ------------------------------------------------------------------
 
-    public sealed class SpaceVersion : IComparable<SpaceVersion>
+    public sealed class NebulaVersion : IComparable<NebulaVersion>
     {
         public readonly int Major;
         public readonly int Minor;
@@ -953,7 +1036,7 @@ namespace Era.M1.Loader
         public readonly string Prerelease;
         public readonly string Original;
 
-        public SpaceVersion(int major, int minor, int patch, string prerelease)
+        public NebulaVersion(int major, int minor, int patch, string prerelease)
         {
             Major = major;
             Minor = minor;
@@ -963,7 +1046,7 @@ namespace Era.M1.Loader
                 (Prerelease.Length > 0 ? "-" + Prerelease : string.Empty);
         }
 
-        private SpaceVersion(int major, int minor, int patch, string prerelease, string original)
+        private NebulaVersion(int major, int minor, int patch, string prerelease, string original)
         {
             Major = major;
             Minor = minor;
@@ -973,7 +1056,7 @@ namespace Era.M1.Loader
         }
 
         /// <summary>Parses "1", "1.2", "1.2.3", optional leading 'v', "-prerelease" and ignored "+build".</summary>
-        public static bool TryParse(string text, out SpaceVersion version)
+        public static bool TryParse(string text, out NebulaVersion version)
         {
             version = null;
             if (string.IsNullOrEmpty(text))
@@ -1015,13 +1098,13 @@ namespace Era.M1.Loader
                     return false;
                 }
             }
-            version = new SpaceVersion(nums[0], nums[1], nums[2], pre, text.Trim());
+            version = new NebulaVersion(nums[0], nums[1], nums[2], pre, text.Trim());
             return true;
         }
 
         public static bool IsValid(string text)
         {
-            SpaceVersion v;
+            NebulaVersion v;
             return TryParse(text, out v);
         }
 
@@ -1037,7 +1120,7 @@ namespace Era.M1.Loader
             return s.Length > 0;
         }
 
-        public int CompareTo(SpaceVersion other)
+        public int CompareTo(NebulaVersion other)
         {
             if (other == null)
             {
@@ -1076,8 +1159,8 @@ namespace Era.M1.Loader
         /// <summary>Compares two version strings; unparsable versions sort before parsable ones, then ordinally.</summary>
         public static int Compare(string a, string b)
         {
-            SpaceVersion va;
-            SpaceVersion vb;
+            NebulaVersion va;
+            NebulaVersion vb;
             bool okA = TryParse(a, out va);
             bool okB = TryParse(b, out vb);
             if (okA && okB)
@@ -1106,7 +1189,7 @@ namespace Era.M1.Loader
     /// "^1.2.3", "~1.2.3", "&gt;=1.0.0", "&gt;1", "&lt;2", "&lt;=1.5", "=1.0.0".
     /// Space- or comma-separated comparators are AND-ed.
     /// </summary>
-    public static class SpaceVersionConstraint
+    public static class NebulaVersionConstraint
     {
         public static bool IsAny(string constraint)
         {
@@ -1128,8 +1211,8 @@ namespace Era.M1.Loader
             string[] parts = Split(constraint);
             for (int i = 0; i < parts.Length; i++)
             {
-                SpaceVersion lower;
-                SpaceVersion upper;
+                NebulaVersion lower;
+                NebulaVersion upper;
                 bool lowerInclusive;
                 bool upperInclusive;
                 if (!TryParseComparator(parts[i], out lower, out lowerInclusive, out upper, out upperInclusive))
@@ -1142,8 +1225,8 @@ namespace Era.M1.Loader
 
         public static bool Satisfies(string version, string constraint)
         {
-            SpaceVersion v;
-            if (!SpaceVersion.TryParse(version, out v))
+            NebulaVersion v;
+            if (!NebulaVersion.TryParse(version, out v))
             {
                 return IsAny(constraint) || string.Equals((constraint ?? string.Empty).Trim(), version, StringComparison.Ordinal);
             }
@@ -1158,8 +1241,8 @@ namespace Era.M1.Loader
             }
             for (int i = 0; i < parts.Length; i++)
             {
-                SpaceVersion lower;
-                SpaceVersion upper;
+                NebulaVersion lower;
+                NebulaVersion upper;
                 bool lowerInclusive;
                 bool upperInclusive;
                 if (!TryParseComparator(parts[i], out lower, out lowerInclusive, out upper, out upperInclusive))
@@ -1191,7 +1274,7 @@ namespace Era.M1.Loader
             return constraint.Split(new char[] { ' ', ',', '\t' }, StringSplitOptions.RemoveEmptyEntries);
         }
 
-        private static bool TryParseComparator(string token, out SpaceVersion lower, out bool lowerInclusive, out SpaceVersion upper, out bool upperInclusive)
+        private static bool TryParseComparator(string token, out NebulaVersion lower, out bool lowerInclusive, out NebulaVersion upper, out bool upperInclusive)
         {
             lower = null;
             upper = null;
@@ -1255,7 +1338,7 @@ namespace Era.M1.Loader
                     }
                     break;
                 }
-                if (!SpaceVersion.IsDigits(p) || !int.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out nums[i]))
+                if (!NebulaVersion.IsDigits(p) || !int.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out nums[i]))
                 {
                     return false;
                 }
@@ -1265,15 +1348,15 @@ namespace Era.M1.Loader
             {
                 return op.Length == 0;
             }
-            var baseVersion = new SpaceVersion(nums[0], nums[1], nums[2], specified == 3 ? pre : string.Empty);
-            SpaceVersion wildcardUpper = null;
+            var baseVersion = new NebulaVersion(nums[0], nums[1], nums[2], specified == 3 ? pre : string.Empty);
+            NebulaVersion wildcardUpper = null;
             if (specified == 1)
             {
-                wildcardUpper = new SpaceVersion(nums[0] + 1, 0, 0, null);
+                wildcardUpper = new NebulaVersion(nums[0] + 1, 0, 0, null);
             }
             else if (specified == 2)
             {
-                wildcardUpper = new SpaceVersion(nums[0], nums[1] + 1, 0, null);
+                wildcardUpper = new NebulaVersion(nums[0], nums[1] + 1, 0, null);
             }
 
             switch (op)
@@ -1323,26 +1406,26 @@ namespace Era.M1.Loader
                     lower = baseVersion;
                     if (nums[0] > 0 || specified == 1)
                     {
-                        upper = new SpaceVersion(nums[0] + 1, 0, 0, null);
+                        upper = new NebulaVersion(nums[0] + 1, 0, 0, null);
                     }
                     else if (nums[1] > 0 || specified == 2)
                     {
-                        upper = new SpaceVersion(0, nums[1] + 1, 0, null);
+                        upper = new NebulaVersion(0, nums[1] + 1, 0, null);
                     }
                     else
                     {
-                        upper = new SpaceVersion(0, 0, nums[2] + 1, null);
+                        upper = new NebulaVersion(0, 0, nums[2] + 1, null);
                     }
                     return true;
                 case "~":
                     lower = baseVersion;
                     if (specified >= 2)
                     {
-                        upper = new SpaceVersion(nums[0], nums[1] + 1, 0, null);
+                        upper = new NebulaVersion(nums[0], nums[1] + 1, 0, null);
                     }
                     else
                     {
-                        upper = new SpaceVersion(nums[0] + 1, 0, 0, null);
+                        upper = new NebulaVersion(nums[0] + 1, 0, 0, null);
                     }
                     return true;
                 default:
@@ -1352,10 +1435,10 @@ namespace Era.M1.Loader
     }
 
     // ------------------------------------------------------------------
-    // space.json (per-Space package manifest)
+    // nebula.json (per-Nebula package manifest; legacy space.json accepted)
     // ------------------------------------------------------------------
 
-    public sealed class SpacePlatformArtifact
+    public sealed class NebulaPlatformArtifact
     {
         public string Platform;
         public string Path;
@@ -1363,9 +1446,9 @@ namespace Era.M1.Loader
         public string Url;
         public long Size;
 
-        public static SpacePlatformArtifact FromJson(SpaceJsonObject o)
+        public static NebulaPlatformArtifact FromJson(NebulaJsonObject o)
         {
-            var a = new SpacePlatformArtifact();
+            var a = new NebulaPlatformArtifact();
             a.Platform = o.GetString("platform");
             a.Path = o.GetString("path");
             a.Sha256 = o.GetString("sha256");
@@ -1374,9 +1457,9 @@ namespace Era.M1.Loader
             return a;
         }
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("platform", Platform ?? string.Empty);
             if (!string.IsNullOrEmpty(Path))
             {
@@ -1435,7 +1518,7 @@ namespace Era.M1.Loader
         }
     }
 
-    public sealed class SpaceAdapterSpec
+    public sealed class NebulaAdapterSpec
     {
         public const string KindInprocReference = "inproc_reference";
         public const string KindLocalRuntime = "local_runtime";
@@ -1458,10 +1541,10 @@ namespace Era.M1.Loader
         public int TimeoutMs;
         public bool Experimental;
         public SortedDictionary<string, string> Env = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        public List<SpacePlatformArtifact> Platforms = new List<SpacePlatformArtifact>();
+        public List<NebulaPlatformArtifact> Platforms = new List<NebulaPlatformArtifact>();
 
         /// <summary>Unrecognized adapter keys, preserved verbatim for adapter-specific options.</summary>
-        public SpaceJsonObject Extra = new SpaceJsonObject();
+        public NebulaJsonObject Extra = new NebulaJsonObject();
 
         public static IList<string> KnownKinds
         {
@@ -1480,9 +1563,9 @@ namespace Era.M1.Loader
             return false;
         }
 
-        public static SpaceAdapterSpec FromJson(SpaceJsonObject o)
+        public static NebulaAdapterSpec FromJson(NebulaJsonObject o)
         {
-            var a = new SpaceAdapterSpec();
+            var a = new NebulaAdapterSpec();
             if (o == null)
             {
                 return a;
@@ -1504,10 +1587,10 @@ namespace Era.M1.Loader
             {
                 for (int i = 0; i < plats.Count; i++)
                 {
-                    var po = plats[i] as SpaceJsonObject;
+                    var po = plats[i] as NebulaJsonObject;
                     if (po != null)
                     {
-                        a.Platforms.Add(SpacePlatformArtifact.FromJson(po));
+                        a.Platforms.Add(NebulaPlatformArtifact.FromJson(po));
                     }
                 }
             }
@@ -1537,9 +1620,9 @@ namespace Era.M1.Loader
             return a;
         }
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("kind", Kind ?? string.Empty);
             if (!string.IsNullOrEmpty(Entry))
             {
@@ -1601,7 +1684,7 @@ namespace Era.M1.Loader
             return o;
         }
 
-        public SpacePlatformArtifact FindArtifact(string platformId)
+        public NebulaPlatformArtifact FindArtifact(string platformId)
         {
             if (Platforms == null)
             {
@@ -1617,16 +1700,18 @@ namespace Era.M1.Loader
             return null;
         }
 
-        public SpacePlatformArtifact FindArtifactForCurrentPlatform()
+        public NebulaPlatformArtifact FindArtifactForCurrentPlatform()
         {
-            return FindArtifact(SpacePlatformArtifact.CurrentPlatformId());
+            return FindArtifact(NebulaPlatformArtifact.CurrentPlatformId());
         }
     }
 
-    public sealed class SpaceManifest
+    public sealed class NebulaManifest
     {
-        public const string FileName = "space.json";
-        public const string CurrentAbiVersion = "space-abi-1";
+        public const string FileName = "nebula.json";
+        public const string LegacyFileName = "space.json";
+        public const string CurrentAbiVersion = "nebula-abi-1";
+        public const string LegacyAbiVersion = "space-abi-1";
         public const int CurrentSchemaVersion = 1;
 
         public int SchemaVersion = CurrentSchemaVersion;
@@ -1643,47 +1728,76 @@ namespace Era.M1.Loader
         public List<string> Capabilities = new List<string>();
 
         /// <summary>Primary adapter ("adapter" key).</summary>
-        public SpaceAdapterSpec Adapter;
+        public NebulaAdapterSpec Adapter;
 
         /// <summary>Alternative adapters ("adapters" key), selectable with --adapter.</summary>
-        public List<SpaceAdapterSpec> Adapters = new List<SpaceAdapterSpec>();
+        public List<NebulaAdapterSpec> Adapters = new List<NebulaAdapterSpec>();
 
-        /// <summary>Era module name (e.g. "EchoSpace", "era.space.echo") to facade path relative to the Space root.</summary>
-        public SortedDictionary<string, string> Exports = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        /// <summary>Era Star (module) name (e.g. "EchoSpace", "era.nebula.echo") to facade path relative to the Nebula root.</summary>
+        public SortedDictionary<string, string> Stars = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
-        /// <summary>Space id to version constraint.</summary>
+        /// <summary>Nebula id to version constraint.</summary>
         public SortedDictionary<string, string> Dependencies = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
         /// <summary>Optional integrity map: relative file path to lowercase SHA-256 hex.</summary>
         public SortedDictionary<string, string> Files = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
         /// <summary>Unrecognized top-level keys (preserved).</summary>
-        public SpaceJsonObject Extra = new SpaceJsonObject();
+        public NebulaJsonObject Extra = new NebulaJsonObject();
 
-        /// <summary>Directory containing space.json (set by Load/LoadFromDirectory; not serialized).</summary>
+        /// <summary>Directory containing nebula.json (set by Load/LoadFromDirectory; not serialized).</summary>
         public string RootDirectory;
 
-        public static SpaceManifest Parse(string json)
+        public static bool IsSupportedAbiVersion(string abiVersion)
         {
-            SpaceJsonObject o;
+            return string.Equals(abiVersion, CurrentAbiVersion, StringComparison.Ordinal) ||
+                   string.Equals(abiVersion, LegacyAbiVersion, StringComparison.Ordinal);
+        }
+
+        public static string FindManifestPath(string directory)
+        {
+            if (string.IsNullOrEmpty(directory))
+            {
+                return null;
+            }
+            string primary = System.IO.Path.Combine(directory, FileName);
+            if (File.Exists(primary))
+            {
+                return primary;
+            }
+            string legacy = System.IO.Path.Combine(directory, LegacyFileName);
+            if (File.Exists(legacy))
+            {
+                return legacy;
+            }
+            return null;
+        }
+
+        public static NebulaManifest Parse(string json)
+        {
+            NebulaJsonObject o;
             try
             {
-                o = SpaceJson.ParseObject(json);
+                o = NebulaJson.ParseObject(json);
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceManifestException("Invalid space.json: " + ex.Message, ex);
+                throw new NebulaManifestException("Invalid nebula.json: " + ex.Message, ex);
             }
             return FromJson(o);
         }
 
-        public static SpaceManifest FromJson(SpaceJsonObject o)
+        public static NebulaManifest FromJson(NebulaJsonObject o)
         {
-            var m = new SpaceManifest();
+            var m = new NebulaManifest();
             m.SchemaVersion = (int)o.GetInt64("schemaVersion", CurrentSchemaVersion);
             m.Id = o.GetString("id");
             m.Version = o.GetString("version");
             m.AbiVersion = o.GetString("abiVersion");
+            if (string.Equals(m.AbiVersion, LegacyAbiVersion, StringComparison.Ordinal))
+            {
+                CosmosDeprecation.EmitNote("note: 'space-abi-1' is now 'nebula-abi-1' (run 'era cosmos migrate')");
+            }
             m.DisplayName = o.GetString("name");
             m.Description = o.GetString("description");
             m.License = o.GetString("license");
@@ -1692,20 +1806,29 @@ namespace Era.M1.Loader
             m.Aliases = o.GetStringList("aliases");
             m.Tags = o.GetStringList("tags");
             m.Capabilities = o.GetStringList("capabilities");
-            SpaceJsonObject adapter = o.GetObject("adapter");
+            NebulaJsonObject adapter = o.GetObject("adapter");
             if (adapter != null)
             {
-                m.Adapter = SpaceAdapterSpec.FromJson(adapter);
+                m.Adapter = NebulaAdapterSpec.FromJson(adapter);
+                if (string.Equals(m.Adapter.Protocol, LegacyAbiVersion, StringComparison.Ordinal))
+                {
+                    CosmosDeprecation.EmitNote("note: 'space-abi-1' is now 'nebula-abi-1' (run 'era cosmos migrate')");
+                }
             }
             List<object> adapters = o.GetArray("adapters");
             if (adapters != null)
             {
                 for (int i = 0; i < adapters.Count; i++)
                 {
-                    var ao = adapters[i] as SpaceJsonObject;
+                    var ao = adapters[i] as NebulaJsonObject;
                     if (ao != null)
                     {
-                        m.Adapters.Add(SpaceAdapterSpec.FromJson(ao));
+                        NebulaAdapterSpec spec = NebulaAdapterSpec.FromJson(ao);
+                        if (string.Equals(spec.Protocol, LegacyAbiVersion, StringComparison.Ordinal))
+                        {
+                            CosmosDeprecation.EmitNote("note: 'space-abi-1' is now 'nebula-abi-1' (run 'era cosmos migrate')");
+                        }
+                        m.Adapters.Add(spec);
                     }
                 }
             }
@@ -1714,7 +1837,19 @@ namespace Era.M1.Loader
                 m.Adapter = m.Adapters[0];
                 m.Adapters.RemoveAt(0);
             }
-            m.Exports = o.GetStringMap("exports");
+            if (o.ContainsKey("stars"))
+            {
+                m.Stars = o.GetStringMap("stars");
+            }
+            else if (o.ContainsKey("exports"))
+            {
+                CosmosDeprecation.EmitNote("note: '\"exports\"' in nebula.json is now '\"stars\"' (run 'era cosmos migrate')");
+                m.Stars = o.GetStringMap("exports");
+            }
+            else
+            {
+                m.Stars = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            }
             m.Dependencies = o.GetStringMap("dependencies");
             m.Files = o.GetStringMap("files");
             IList<string> keys = o.Keys;
@@ -1736,6 +1871,7 @@ namespace Era.M1.Loader
                     case "capabilities":
                     case "adapter":
                     case "adapters":
+                    case "stars":
                     case "exports":
                     case "dependencies":
                     case "files":
@@ -1748,35 +1884,40 @@ namespace Era.M1.Loader
             return m;
         }
 
-        public static SpaceManifest Load(string path)
+        public static NebulaManifest Load(string path)
         {
             string full = System.IO.Path.GetFullPath(path);
             if (!File.Exists(full))
             {
-                throw new SpaceManifestException("Space manifest not found: " + full);
+                throw new NebulaManifestException("Nebula manifest not found: " + full);
             }
-            SpaceJsonObject o;
+            if (string.Equals(System.IO.Path.GetFileName(full), LegacyFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                CosmosDeprecation.EmitNote("note: 'space.json' is now 'nebula.json' (run 'era cosmos migrate')");
+            }
+            NebulaJsonObject o;
             try
             {
-                o = SpaceJson.ReadObjectFile(full);
+                o = NebulaJson.ReadObjectFile(full);
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceManifestException(ex.Message, ex);
+                throw new NebulaManifestException(ex.Message, ex);
             }
-            SpaceManifest m = FromJson(o);
+            NebulaManifest m = FromJson(o);
             m.RootDirectory = System.IO.Path.GetDirectoryName(full);
             return m;
         }
 
-        public static SpaceManifest LoadFromDirectory(string directory)
+        public static NebulaManifest LoadFromDirectory(string directory)
         {
-            return Load(System.IO.Path.Combine(directory, FileName));
+            string found = FindManifestPath(directory);
+            return Load(found ?? System.IO.Path.Combine(directory, FileName));
         }
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("schemaVersion", (long)SchemaVersion);
             o.Set("id", Id ?? string.Empty);
             o.Set("version", Version ?? string.Empty);
@@ -1823,7 +1964,7 @@ namespace Era.M1.Loader
                 }
                 o.Set("adapters", list);
             }
-            o.Set("exports", Exports ?? new SortedDictionary<string, string>(StringComparer.Ordinal));
+            o.Set("stars", Stars ?? new SortedDictionary<string, string>(StringComparer.Ordinal));
             if (Dependencies != null && Dependencies.Count > 0)
             {
                 o.Set("dependencies", Dependencies);
@@ -1845,13 +1986,13 @@ namespace Era.M1.Loader
 
         public string ToJson()
         {
-            return SpaceJson.Serialize(ToJsonObject());
+            return NebulaJson.Serialize(ToJsonObject());
         }
 
         /// <summary>All adapters, primary first.</summary>
-        public List<SpaceAdapterSpec> AllAdapters()
+        public List<NebulaAdapterSpec> AllAdapters()
         {
-            var list = new List<SpaceAdapterSpec>();
+            var list = new List<NebulaAdapterSpec>();
             if (Adapter != null)
             {
                 list.Add(Adapter);
@@ -1864,13 +2005,13 @@ namespace Era.M1.Loader
         }
 
         /// <summary>Returns the primary adapter when <paramref name="preferredKind"/> is null/empty, otherwise the adapter of that kind (or null).</summary>
-        public SpaceAdapterSpec SelectAdapter(string preferredKind)
+        public NebulaAdapterSpec SelectAdapter(string preferredKind)
         {
             if (string.IsNullOrEmpty(preferredKind))
             {
                 return Adapter;
             }
-            List<SpaceAdapterSpec> all = AllAdapters();
+            List<NebulaAdapterSpec> all = AllAdapters();
             for (int i = 0; i < all.Count; i++)
             {
                 if (string.Equals(all[i].Kind, preferredKind, StringComparison.OrdinalIgnoreCase))
@@ -1881,10 +2022,10 @@ namespace Era.M1.Loader
             return null;
         }
 
-        /// <summary>True when the Space or the given adapter (primary when null) is flagged experimental.</summary>
-        public bool IsExperimental(SpaceAdapterSpec adapter)
+        /// <summary>True when the Nebula or the given adapter (primary when null) is flagged experimental.</summary>
+        public bool IsExperimental(NebulaAdapterSpec adapter)
         {
-            SpaceAdapterSpec a = adapter ?? Adapter;
+            NebulaAdapterSpec a = adapter ?? Adapter;
             return Experimental || (a != null && a.Experimental);
         }
 
@@ -1895,9 +2036,13 @@ namespace Era.M1.Loader
                 return false;
             }
             string n = nameOrAlias.Trim();
-            if (n.StartsWith(SpaceProjectIndex.ModulePrefix, StringComparison.OrdinalIgnoreCase))
+            if (n.StartsWith(CosmosProjectIndex.ModulePrefix, StringComparison.OrdinalIgnoreCase))
             {
-                n = n.Substring(SpaceProjectIndex.ModulePrefix.Length);
+                n = n.Substring(CosmosProjectIndex.ModulePrefix.Length);
+            }
+            else if (n.StartsWith(CosmosProjectIndex.LegacyModulePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                n = n.Substring(CosmosProjectIndex.LegacyModulePrefix.Length);
             }
             if (string.Equals(Id, n, StringComparison.OrdinalIgnoreCase))
             {
@@ -1913,9 +2058,9 @@ namespace Era.M1.Loader
                     }
                 }
             }
-            if (Exports != null)
+            if (Stars != null)
             {
-                foreach (KeyValuePair<string, string> kv in Exports)
+                foreach (KeyValuePair<string, string> kv in Stars)
                 {
                     if (string.Equals(kv.Key, nameOrAlias.Trim(), StringComparison.OrdinalIgnoreCase))
                     {
@@ -1926,20 +2071,20 @@ namespace Era.M1.Loader
             return false;
         }
 
-        /// <summary>Absolute facade path for an export name (exact, then case-insensitive), or null.</summary>
-        public string ResolveExport(string exportName)
+        /// <summary>Absolute facade path for a Star (module) name (exact, then case-insensitive), or null.</summary>
+        public string ResolveStar(string starName)
         {
-            if (Exports == null || string.IsNullOrEmpty(RootDirectory) || string.IsNullOrEmpty(exportName))
+            if (Stars == null || string.IsNullOrEmpty(RootDirectory) || string.IsNullOrEmpty(starName))
             {
                 return null;
             }
             string rel;
-            if (!Exports.TryGetValue(exportName, out rel))
+            if (!Stars.TryGetValue(starName, out rel))
             {
                 rel = null;
-                foreach (KeyValuePair<string, string> kv in Exports)
+                foreach (KeyValuePair<string, string> kv in Stars)
                 {
-                    if (string.Equals(kv.Key, exportName, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(kv.Key, starName, StringComparison.OrdinalIgnoreCase))
                     {
                         rel = kv.Value;
                         break;
@@ -1950,7 +2095,7 @@ namespace Era.M1.Loader
             {
                 return null;
             }
-            return SpacePathResolver.CombineRelative(RootDirectory, rel);
+            return CosmosPathResolver.CombineRelative(RootDirectory, rel);
         }
 
         /// <summary>Validates schema; returns human-readable errors (empty when valid).</summary>
@@ -1961,40 +2106,40 @@ namespace Era.M1.Loader
             {
                 errors.Add(string.Format(CultureInfo.InvariantCulture, "Unsupported schemaVersion {0} (expected {1}).", SchemaVersion, CurrentSchemaVersion));
             }
-            if (!SpaceCatalog.IsValidSpaceId(Id))
+            if (!NebulaCatalog.IsValidNebulaId(Id))
             {
                 errors.Add("Invalid or missing 'id' (lowercase letters, digits, '.', '-', '_'; e.g. \"space.echo\").");
             }
-            if (!SpaceVersion.IsValid(Version))
+            if (!NebulaVersion.IsValid(Version))
             {
                 errors.Add("Invalid or missing 'version' (expected semantic version such as \"1.0.0\").");
             }
-            if (!string.Equals(AbiVersion, CurrentAbiVersion, StringComparison.Ordinal))
+            if (!IsSupportedAbiVersion(AbiVersion))
             {
-                errors.Add("Unsupported 'abiVersion' '" + (AbiVersion ?? "<missing>") + "' (expected \"" + CurrentAbiVersion + "\").");
+                errors.Add("Unsupported 'abiVersion' '" + (AbiVersion ?? "<missing>") + "' (expected \"" + CurrentAbiVersion + "\" or legacy \"" + LegacyAbiVersion + "\").");
             }
             if (Adapter == null)
             {
                 errors.Add("Missing 'adapter' object.");
             }
-            List<SpaceAdapterSpec> all = AllAdapters();
+            List<NebulaAdapterSpec> all = AllAdapters();
             for (int i = 0; i < all.Count; i++)
             {
-                SpaceAdapterSpec a = all[i];
-                if (!SpaceAdapterSpec.IsKnownKind(a.Kind))
+                NebulaAdapterSpec a = all[i];
+                if (!NebulaAdapterSpec.IsKnownKind(a.Kind))
                 {
-                    errors.Add("Unknown adapter kind '" + (a.Kind ?? "<missing>") + "' (expected one of: " + string.Join(", ", new List<string>(SpaceAdapterSpec.KnownKinds).ToArray()) + ").");
+                    errors.Add("Unknown adapter kind '" + (a.Kind ?? "<missing>") + "' (expected one of: " + string.Join(", ", new List<string>(NebulaAdapterSpec.KnownKinds).ToArray()) + ").");
                     continue;
                 }
-                if (a.Kind == SpaceAdapterSpec.KindLocalRuntime && string.IsNullOrEmpty(a.Command) && string.IsNullOrEmpty(a.Entry))
+                if (a.Kind == NebulaAdapterSpec.KindLocalRuntime && string.IsNullOrEmpty(a.Command) && string.IsNullOrEmpty(a.Entry))
                 {
                     errors.Add("Adapter 'local_runtime' requires 'command' or 'entry'.");
                 }
-                if (a.Kind == SpaceAdapterSpec.KindService && string.IsNullOrEmpty(a.Url))
+                if (a.Kind == NebulaAdapterSpec.KindService && string.IsNullOrEmpty(a.Url))
                 {
                     errors.Add("Adapter 'service' requires 'url'.");
                 }
-                if (a.Kind == SpaceAdapterSpec.KindNativeFfi && string.IsNullOrEmpty(a.Library) && (a.Platforms == null || a.Platforms.Count == 0))
+                if (a.Kind == NebulaAdapterSpec.KindNativeFfi && string.IsNullOrEmpty(a.Library) && (a.Platforms == null || a.Platforms.Count == 0))
                 {
                     errors.Add("Adapter 'native_ffi' requires 'library' or 'platforms'.");
                 }
@@ -2002,16 +2147,16 @@ namespace Era.M1.Loader
                 {
                     for (int p = 0; p < a.Platforms.Count; p++)
                     {
-                        SpacePlatformArtifact art = a.Platforms[p];
+                        NebulaPlatformArtifact art = a.Platforms[p];
                         if (string.IsNullOrEmpty(art.Platform))
                         {
                             errors.Add("Adapter platform artifact is missing 'platform'.");
                         }
-                        if (!string.IsNullOrEmpty(art.Path) && !SpacePathResolver.IsSafeRelativePath(art.Path))
+                        if (!string.IsNullOrEmpty(art.Path) && !CosmosPathResolver.IsSafeRelativePath(art.Path))
                         {
                             errors.Add("Adapter platform artifact path '" + art.Path + "' must be a safe relative path.");
                         }
-                        if (!string.IsNullOrEmpty(art.Sha256) && !SpaceJson.IsSha256Hex(art.Sha256))
+                        if (!string.IsNullOrEmpty(art.Sha256) && !NebulaJson.IsSha256Hex(art.Sha256))
                         {
                             errors.Add("Adapter platform artifact sha256 for '" + art.Platform + "' is not a 64-character hex digest.");
                         }
@@ -2028,17 +2173,17 @@ namespace Era.M1.Loader
                     }
                 }
             }
-            if (Exports != null)
+            if (Stars != null)
             {
-                foreach (KeyValuePair<string, string> kv in Exports)
+                foreach (KeyValuePair<string, string> kv in Stars)
                 {
                     if (string.IsNullOrEmpty(kv.Key))
                     {
-                        errors.Add("Export names must not be empty.");
+                        errors.Add("Star names must not be empty.");
                     }
-                    if (!SpacePathResolver.IsSafeRelativePath(kv.Value) || !kv.Value.EndsWith(".era", StringComparison.OrdinalIgnoreCase))
+                    if (!CosmosPathResolver.IsSafeRelativePath(kv.Value) || !kv.Value.EndsWith(".era", StringComparison.OrdinalIgnoreCase))
                     {
-                        errors.Add("Export '" + kv.Key + "' must map to a safe relative '.era' facade path (got '" + kv.Value + "').");
+                        errors.Add("Star '" + kv.Key + "' must map to a safe relative '.era' facade path (got '" + kv.Value + "').");
                     }
                 }
             }
@@ -2046,17 +2191,17 @@ namespace Era.M1.Loader
             {
                 foreach (KeyValuePair<string, string> kv in Dependencies)
                 {
-                    if (!SpaceCatalog.IsValidSpaceId(kv.Key))
+                    if (!NebulaCatalog.IsValidNebulaId(kv.Key))
                     {
                         errors.Add("Invalid dependency id '" + kv.Key + "'.");
                     }
-                    if (!SpaceVersionConstraint.IsValid(kv.Value))
+                    if (!NebulaVersionConstraint.IsValid(kv.Value))
                     {
                         errors.Add("Invalid version constraint '" + kv.Value + "' for dependency '" + kv.Key + "'.");
                     }
                     if (string.Equals(kv.Key, Id, StringComparison.Ordinal))
                     {
-                        errors.Add("A Space cannot depend on itself.");
+                        errors.Add("A Nebula cannot depend on itself.");
                     }
                 }
             }
@@ -2064,11 +2209,11 @@ namespace Era.M1.Loader
             {
                 foreach (KeyValuePair<string, string> kv in Files)
                 {
-                    if (!SpacePathResolver.IsSafeRelativePath(kv.Key))
+                    if (!CosmosPathResolver.IsSafeRelativePath(kv.Key))
                     {
                         errors.Add("Integrity entry '" + kv.Key + "' must be a safe relative path.");
                     }
-                    if (!SpaceJson.IsSha256Hex(kv.Value))
+                    if (!NebulaJson.IsSha256Hex(kv.Value))
                     {
                         errors.Add("Integrity hash for '" + kv.Key + "' is not a 64-character hex SHA-256 digest.");
                     }
@@ -2079,49 +2224,62 @@ namespace Era.M1.Loader
     }
 
     // ------------------------------------------------------------------
-    // era.space.json (project manifest)
+    // era.cosmos.json (project manifest; legacy era.space.json accepted)
     // ------------------------------------------------------------------
 
-    public sealed class SpaceProjectManifest
+    public sealed class CosmosProjectManifest
     {
-        public const string FileName = "era.space.json";
+        public const string FileName = "era.cosmos.json";
+        public const string LegacyFileName = "era.space.json";
         public const int CurrentSchemaVersion = 1;
 
         public int SchemaVersion = CurrentSchemaVersion;
         public string Name;
 
-        /// <summary>Direct Space dependencies: id to version constraint ("*" for any).</summary>
-        public SortedDictionary<string, string> Spaces = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        /// <summary>Direct Nebula dependencies: id to version constraint ("*" for any).</summary>
+        public SortedDictionary<string, string> Nebulae = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
-        /// <summary>Optional adapter kind override per Space id.</summary>
+        /// <summary>Optional adapter kind override per Nebula id.</summary>
         public SortedDictionary<string, string> Adapters = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
-        /// <summary>Optional explicit source per Space id (directory, .zip path or https URL).</summary>
+        /// <summary>Optional explicit source per Nebula id (directory, .zip path or https URL).</summary>
         public SortedDictionary<string, string> Sources = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
         public bool AllowExperimental = true;
-        public SpaceJsonObject Extra = new SpaceJsonObject();
+        public NebulaJsonObject Extra = new NebulaJsonObject();
 
-        public static SpaceProjectManifest Parse(string json)
+        public static CosmosProjectManifest Parse(string json)
         {
-            SpaceJsonObject o;
+            NebulaJsonObject o;
             try
             {
-                o = SpaceJson.ParseObject(json);
+                o = NebulaJson.ParseObject(json);
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceManifestException("Invalid " + FileName + ": " + ex.Message, ex);
+                throw new NebulaManifestException("Invalid " + FileName + ": " + ex.Message, ex);
             }
             return FromJson(o);
         }
 
-        public static SpaceProjectManifest FromJson(SpaceJsonObject o)
+        public static CosmosProjectManifest FromJson(NebulaJsonObject o)
         {
-            var m = new SpaceProjectManifest();
+            var m = new CosmosProjectManifest();
             m.SchemaVersion = (int)o.GetInt64("schemaVersion", CurrentSchemaVersion);
             m.Name = o.GetString("name");
-            m.Spaces = o.GetStringMap("spaces");
+            if (o.ContainsKey("nebulae"))
+            {
+                m.Nebulae = o.GetStringMap("nebulae");
+            }
+            else if (o.ContainsKey("spaces"))
+            {
+                CosmosDeprecation.EmitNote("note: '\"spaces\"' in era.cosmos.json is now '\"nebulae\"' (run 'era cosmos migrate')");
+                m.Nebulae = o.GetStringMap("spaces");
+            }
+            else
+            {
+                m.Nebulae = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            }
             m.Adapters = o.GetStringMap("adapters");
             m.Sources = o.GetStringMap("sources");
             m.AllowExperimental = o.GetBool("allowExperimental", true);
@@ -2132,6 +2290,7 @@ namespace Era.M1.Loader
                 {
                     case "schemaVersion":
                     case "name":
+                    case "nebulae":
                     case "spaces":
                     case "adapters":
                     case "sources":
@@ -2145,29 +2304,33 @@ namespace Era.M1.Loader
             return m;
         }
 
-        public static SpaceProjectManifest Load(string path)
+        public static CosmosProjectManifest Load(string path)
         {
+            if (string.Equals(Path.GetFileName(path), LegacyFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                CosmosDeprecation.EmitNote("note: 'era.space.json' is now 'era.cosmos.json' (run 'era cosmos migrate')");
+            }
             try
             {
-                return FromJson(SpaceJson.ReadObjectFile(path));
+                return FromJson(NebulaJson.ReadObjectFile(path));
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceManifestException(ex.Message, ex);
+                throw new NebulaManifestException(ex.Message, ex);
             }
         }
 
         public void Save(string path)
         {
-            SpaceJson.WriteFileAtomic(path, ToJsonObject());
+            NebulaJson.WriteFileAtomic(path, ToJsonObject());
         }
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("schemaVersion", (long)SchemaVersion);
             o.Set("name", Name ?? string.Empty);
-            o.Set("spaces", Spaces);
+            o.Set("nebulae", Nebulae);
             if (Adapters != null && Adapters.Count > 0)
             {
                 o.Set("adapters", Adapters);
@@ -2190,22 +2353,22 @@ namespace Era.M1.Loader
 
         public string ToJson()
         {
-            return SpaceJson.Serialize(ToJsonObject());
+            return NebulaJson.Serialize(ToJsonObject());
         }
     }
 
     // ------------------------------------------------------------------
-    // era.space.lock
+    // era.cosmos.lock (legacy era.space.lock accepted)
     // ------------------------------------------------------------------
 
-    public sealed class SpaceLockEntry
+    public sealed class CosmosLockEntry
     {
         public string Id;
         public string Version;
         public string Requested;
         public string Source;
 
-        /// <summary>Deterministic SHA-256 tree hash of the installed Space directory.</summary>
+        /// <summary>Deterministic SHA-256 tree hash of the installed Nebula directory.</summary>
         public string Sha256;
 
         /// <summary>SHA-256 of the downloaded/archived artifact (zip or URL), when applicable.</summary>
@@ -2217,9 +2380,9 @@ namespace Era.M1.Loader
         public bool Direct;
         public List<string> Dependencies = new List<string>();
 
-        public static SpaceLockEntry FromJson(SpaceJsonObject o)
+        public static CosmosLockEntry FromJson(NebulaJsonObject o)
         {
-            var e = new SpaceLockEntry();
+            var e = new CosmosLockEntry();
             e.Id = o.GetString("id");
             e.Version = o.GetString("version");
             e.Requested = o.GetString("requested", "*");
@@ -2227,16 +2390,20 @@ namespace Era.M1.Loader
             e.Sha256 = o.GetString("sha256");
             e.ArchiveSha256 = o.GetString("archiveSha256");
             e.Adapter = o.GetString("adapter");
-            e.AbiVersion = o.GetString("abiVersion", SpaceManifest.CurrentAbiVersion);
+            e.AbiVersion = o.GetString("abiVersion", NebulaManifest.CurrentAbiVersion);
+            if (string.Equals(e.AbiVersion, NebulaManifest.LegacyAbiVersion, StringComparison.Ordinal))
+            {
+                CosmosDeprecation.EmitNote("note: 'space-abi-1' is now 'nebula-abi-1' (run 'era cosmos migrate')");
+            }
             e.Experimental = o.GetBool("experimental", false);
             e.Direct = o.GetBool("direct", true);
             e.Dependencies = o.GetStringList("dependencies");
             return e;
         }
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("id", Id ?? string.Empty);
             o.Set("version", Version ?? string.Empty);
             o.Set("requested", string.IsNullOrEmpty(Requested) ? "*" : Requested);
@@ -2247,7 +2414,7 @@ namespace Era.M1.Loader
                 o.Set("archiveSha256", ArchiveSha256);
             }
             o.Set("adapter", Adapter ?? string.Empty);
-            o.Set("abiVersion", AbiVersion ?? SpaceManifest.CurrentAbiVersion);
+            o.Set("abiVersion", AbiVersion ?? NebulaManifest.CurrentAbiVersion);
             o.Set("experimental", Experimental);
             o.Set("direct", Direct);
             var deps = new List<string>(Dependencies ?? new List<string>());
@@ -2257,104 +2424,118 @@ namespace Era.M1.Loader
         }
     }
 
-    public sealed class SpaceLockfile
+    public sealed class CosmosLockfile
     {
-        public const string FileName = "era.space.lock";
+        public const string FileName = "era.cosmos.lock";
+        public const string LegacyFileName = "era.space.lock";
         public const int CurrentLockfileVersion = 1;
 
         public int LockfileVersion = CurrentLockfileVersion;
-        public List<SpaceLockEntry> Entries = new List<SpaceLockEntry>();
+        public List<CosmosLockEntry> Entries = new List<CosmosLockEntry>();
 
-        public static SpaceLockfile Parse(string json)
+        public static CosmosLockfile Parse(string json)
         {
-            SpaceJsonObject o;
+            NebulaJsonObject o;
             try
             {
-                o = SpaceJson.ParseObject(json);
+                o = NebulaJson.ParseObject(json);
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceManifestException("Invalid " + FileName + ": " + ex.Message, ex);
+                throw new NebulaManifestException("Invalid " + FileName + ": " + ex.Message, ex);
             }
             return FromJson(o);
         }
 
-        public static SpaceLockfile FromJson(SpaceJsonObject o)
+        public static CosmosLockfile FromJson(NebulaJsonObject o)
         {
-            var l = new SpaceLockfile();
+            var l = new CosmosLockfile();
             l.LockfileVersion = (int)o.GetInt64("lockfileVersion", CurrentLockfileVersion);
             if (l.LockfileVersion != CurrentLockfileVersion)
             {
-                throw new SpaceManifestException(string.Format(CultureInfo.InvariantCulture, "Unsupported lockfileVersion {0}.", l.LockfileVersion));
+                throw new NebulaManifestException(string.Format(CultureInfo.InvariantCulture, "Unsupported lockfileVersion {0}.", l.LockfileVersion));
             }
-            List<object> spaces = o.GetArray("spaces");
-            if (spaces != null)
+            if (string.Equals(o.GetString("abiVersion"), NebulaManifest.LegacyAbiVersion, StringComparison.Ordinal))
             {
-                for (int i = 0; i < spaces.Count; i++)
+                CosmosDeprecation.EmitNote("note: 'space-abi-1' is now 'nebula-abi-1' (run 'era cosmos migrate')");
+            }
+            List<object> items = o.GetArray("nebulae");
+            if (items == null && o.ContainsKey("spaces"))
+            {
+                CosmosDeprecation.EmitNote("note: '\"spaces\"' in era.cosmos.lock is now '\"nebulae\"' (run 'era cosmos migrate')");
+                items = o.GetArray("spaces");
+            }
+            if (items != null)
+            {
+                for (int i = 0; i < items.Count; i++)
                 {
-                    var so = spaces[i] as SpaceJsonObject;
+                    var so = items[i] as NebulaJsonObject;
                     if (so != null)
                     {
-                        l.Entries.Add(SpaceLockEntry.FromJson(so));
+                        l.Entries.Add(CosmosLockEntry.FromJson(so));
                     }
                 }
             }
             return l;
         }
 
-        public static SpaceLockfile Load(string path)
+        public static CosmosLockfile Load(string path)
         {
+            if (string.Equals(Path.GetFileName(path), LegacyFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                CosmosDeprecation.EmitNote("note: 'era.space.lock' is now 'era.cosmos.lock' (run 'era cosmos migrate')");
+            }
             try
             {
-                return FromJson(SpaceJson.ReadObjectFile(path));
+                return FromJson(NebulaJson.ReadObjectFile(path));
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceManifestException(ex.Message, ex);
+                throw new NebulaManifestException(ex.Message, ex);
             }
         }
 
-        public static SpaceLockfile LoadOrEmpty(string path)
+        public static CosmosLockfile LoadOrEmpty(string path)
         {
             if (!File.Exists(path))
             {
-                return new SpaceLockfile();
+                return new CosmosLockfile();
             }
             return Load(path);
         }
 
         public void Save(string path)
         {
-            SpaceJson.WriteFileAtomic(path, ToJsonObject());
+            NebulaJson.WriteFileAtomic(path, ToJsonObject());
         }
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var sorted = new List<SpaceLockEntry>(Entries);
+            var sorted = new List<CosmosLockEntry>(Entries);
             sorted.Sort(CompareEntries);
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("lockfileVersion", (long)LockfileVersion);
-            o.Set("abiVersion", SpaceManifest.CurrentAbiVersion);
+            o.Set("abiVersion", NebulaManifest.CurrentAbiVersion);
             var list = new List<object>();
             for (int i = 0; i < sorted.Count; i++)
             {
                 list.Add(sorted[i].ToJsonObject());
             }
-            o.Set("spaces", list);
+            o.Set("nebulae", list);
             return o;
         }
 
         public string ToJson()
         {
-            return SpaceJson.Serialize(ToJsonObject());
+            return NebulaJson.Serialize(ToJsonObject());
         }
 
-        private static int CompareEntries(SpaceLockEntry a, SpaceLockEntry b)
+        private static int CompareEntries(CosmosLockEntry a, CosmosLockEntry b)
         {
             return string.CompareOrdinal(a.Id, b.Id);
         }
 
-        public SpaceLockEntry Find(string id)
+        public CosmosLockEntry Find(string id)
         {
             for (int i = 0; i < Entries.Count; i++)
             {
@@ -2366,7 +2547,7 @@ namespace Era.M1.Loader
             return null;
         }
 
-        public void Upsert(SpaceLockEntry entry)
+        public void Upsert(CosmosLockEntry entry)
         {
             for (int i = 0; i < Entries.Count; i++)
             {
@@ -2394,15 +2575,16 @@ namespace Era.M1.Loader
     }
 
     // ------------------------------------------------------------------
-    // .era/space/index.json (project) and <home>/active.json (global)
+    // .era/cosmos/index.json (project; legacy .era/space/index.json accepted)
+    // and <home>/active.json (global)
     // ------------------------------------------------------------------
 
-    public sealed class SpaceIndexEntry
+    public sealed class CosmosIndexEntry
     {
         public string Id;
         public string Version;
 
-        /// <summary>Absolute path of the installed Space directory (store/&lt;id&gt;/&lt;version&gt;).</summary>
+        /// <summary>Absolute path of the installed Nebula directory (store/&lt;id&gt;/&lt;version&gt;).</summary>
         public string Path;
 
         /// <summary>Selected adapter kind.</summary>
@@ -2410,56 +2592,68 @@ namespace Era.M1.Loader
 
         public bool Experimental;
         public List<string> Aliases = new List<string>();
-        public SortedDictionary<string, string> Exports = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        public SortedDictionary<string, string> Stars = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
-        public static SpaceIndexEntry FromJson(SpaceJsonObject o)
+        public static CosmosIndexEntry FromJson(NebulaJsonObject o)
         {
-            var e = new SpaceIndexEntry();
+            var e = new CosmosIndexEntry();
             e.Id = o.GetString("id");
             e.Version = o.GetString("version");
             e.Path = o.GetString("path");
             e.Adapter = o.GetString("adapter");
             e.Experimental = o.GetBool("experimental", false);
             e.Aliases = o.GetStringList("aliases");
-            e.Exports = o.GetStringMap("exports");
+            if (o.ContainsKey("stars"))
+            {
+                e.Stars = o.GetStringMap("stars");
+            }
+            else if (o.ContainsKey("exports"))
+            {
+                CosmosDeprecation.EmitNote("note: '\"exports\"' in cosmos index is now '\"stars\"' (run 'era cosmos migrate')");
+                e.Stars = o.GetStringMap("exports");
+            }
+            else
+            {
+                e.Stars = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            }
             return e;
         }
 
-        public static SpaceIndexEntry FromManifest(SpaceManifest manifest, string installedPath, string adapterKind)
+        public static CosmosIndexEntry FromManifest(NebulaManifest manifest, string installedPath, string adapterKind)
         {
-            var e = new SpaceIndexEntry();
+            var e = new CosmosIndexEntry();
             e.Id = manifest.Id;
             e.Version = manifest.Version;
             e.Path = installedPath;
-            SpaceAdapterSpec a = manifest.SelectAdapter(adapterKind) ?? manifest.Adapter;
+            NebulaAdapterSpec a = manifest.SelectAdapter(adapterKind) ?? manifest.Adapter;
             e.Adapter = a != null ? a.Kind : adapterKind;
             e.Experimental = manifest.IsExperimental(a);
             e.Aliases = new List<string>(manifest.Aliases ?? new List<string>());
-            e.Exports = new SortedDictionary<string, string>(manifest.Exports ?? new SortedDictionary<string, string>(StringComparer.Ordinal), StringComparer.Ordinal);
+            e.Stars = new SortedDictionary<string, string>(manifest.Stars ?? new SortedDictionary<string, string>(StringComparer.Ordinal), StringComparer.Ordinal);
             return e;
         }
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("id", Id ?? string.Empty);
             o.Set("version", Version ?? string.Empty);
             o.Set("path", Path ?? string.Empty);
             o.Set("adapter", Adapter ?? string.Empty);
             o.Set("experimental", Experimental);
             o.Set("aliases", new List<string>(Aliases ?? new List<string>()));
-            o.Set("exports", Exports ?? new SortedDictionary<string, string>(StringComparer.Ordinal));
+            o.Set("stars", Stars ?? new SortedDictionary<string, string>(StringComparer.Ordinal));
             return o;
         }
 
-        /// <summary>Loads the installed space.json (RootDirectory = Path).</summary>
-        public SpaceManifest LoadManifest()
+        /// <summary>Loads the installed nebula.json (or legacy space.json) with RootDirectory = Path.</summary>
+        public NebulaManifest LoadManifest()
         {
             if (string.IsNullOrEmpty(Path))
             {
-                throw new SpaceManifestException("Space '" + Id + "' has no installed path in the index.");
+                throw new NebulaManifestException("Nebula '" + Id + "' has no installed path in the index.");
             }
-            return SpaceManifest.LoadFromDirectory(Path);
+            return NebulaManifest.LoadFromDirectory(Path);
         }
 
         public bool MatchesName(string nameOrAlias)
@@ -2469,9 +2663,13 @@ namespace Era.M1.Loader
                 return false;
             }
             string n = nameOrAlias.Trim();
-            if (n.StartsWith(SpaceProjectIndex.ModulePrefix, StringComparison.OrdinalIgnoreCase))
+            if (n.StartsWith(CosmosProjectIndex.ModulePrefix, StringComparison.OrdinalIgnoreCase))
             {
-                n = n.Substring(SpaceProjectIndex.ModulePrefix.Length);
+                n = n.Substring(CosmosProjectIndex.ModulePrefix.Length);
+            }
+            else if (n.StartsWith(CosmosProjectIndex.LegacyModulePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                n = n.Substring(CosmosProjectIndex.LegacyModulePrefix.Length);
             }
             if (string.Equals(Id, n, StringComparison.OrdinalIgnoreCase))
             {
@@ -2490,69 +2688,83 @@ namespace Era.M1.Loader
             return false;
         }
 
-        /// <summary>Absolute facade path for an export (exact then case-insensitive), or null.</summary>
-        public string ResolveExportPath(string exportName)
+        /// <summary>Absolute facade path for a Star (exact then case-insensitive), or null.</summary>
+        public string ResolveStarPath(string starName)
         {
-            if (Exports == null || string.IsNullOrEmpty(Path) || string.IsNullOrEmpty(exportName))
+            if (Stars == null || string.IsNullOrEmpty(Path) || string.IsNullOrEmpty(starName))
             {
                 return null;
             }
             string rel;
-            if (Exports.TryGetValue(exportName, out rel))
+            if (Stars.TryGetValue(starName, out rel))
             {
-                return SpacePathResolver.CombineRelative(Path, rel);
+                return CosmosPathResolver.CombineRelative(Path, rel);
             }
-            foreach (KeyValuePair<string, string> kv in Exports)
+            foreach (KeyValuePair<string, string> kv in Stars)
             {
-                if (string.Equals(kv.Key, exportName, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(kv.Key, starName, StringComparison.OrdinalIgnoreCase))
                 {
-                    return SpacePathResolver.CombineRelative(Path, kv.Value);
+                    return CosmosPathResolver.CombineRelative(Path, kv.Value);
                 }
             }
             return null;
         }
 
-        /// <summary>Default facade: export "era.space.&lt;id&gt;" when present, else the first export by name.</summary>
+        /// <summary>Default facade: Star "era.nebula.&lt;id&gt;" (or legacy "era.space.&lt;id&gt;") when present, else the first Star by name.</summary>
         public string DefaultFacadePath()
         {
-            if (Exports == null || Exports.Count == 0 || string.IsNullOrEmpty(Path))
+            if (Stars == null || Stars.Count == 0 || string.IsNullOrEmpty(Path))
             {
                 return null;
             }
             string rel;
-            if (Exports.TryGetValue(SpaceProjectIndex.ModulePrefix + Id, out rel))
+            if (Stars.TryGetValue(CosmosProjectIndex.ModulePrefix + Id, out rel))
             {
-                return SpacePathResolver.CombineRelative(Path, rel);
+                return CosmosPathResolver.CombineRelative(Path, rel);
             }
-            foreach (KeyValuePair<string, string> kv in Exports)
+            if (Stars.TryGetValue(CosmosProjectIndex.LegacyModulePrefix + Id, out rel))
             {
-                return SpacePathResolver.CombineRelative(Path, kv.Value);
+                return CosmosPathResolver.CombineRelative(Path, rel);
+            }
+            foreach (KeyValuePair<string, string> kv in Stars)
+            {
+                return CosmosPathResolver.CombineRelative(Path, kv.Value);
             }
             return null;
         }
     }
 
-    public sealed class SpaceProjectIndex
+    public sealed class CosmosProjectIndex
     {
-        public const string ModulePrefix = "era.space.";
+        public const string ModulePrefix = "era.nebula.";
+        public const string LegacyModulePrefix = "era.space.";
         public const int CurrentIndexVersion = 1;
 
         public int IndexVersion = CurrentIndexVersion;
-        public List<SpaceIndexEntry> Spaces = new List<SpaceIndexEntry>();
+        public List<CosmosIndexEntry> Nebulae = new List<CosmosIndexEntry>();
 
-        public static SpaceProjectIndex FromJson(SpaceJsonObject o)
+        public static CosmosProjectIndex FromJson(NebulaJsonObject o)
         {
-            var idx = new SpaceProjectIndex();
+            var idx = new CosmosProjectIndex();
             idx.IndexVersion = (int)o.GetInt64("indexVersion", CurrentIndexVersion);
-            List<object> spaces = o.GetArray("spaces");
-            if (spaces != null)
+            if (string.Equals(o.GetString("abiVersion"), NebulaManifest.LegacyAbiVersion, StringComparison.Ordinal))
             {
-                for (int i = 0; i < spaces.Count; i++)
+                CosmosDeprecation.EmitNote("note: 'space-abi-1' is now 'nebula-abi-1' (run 'era cosmos migrate')");
+            }
+            List<object> items = o.GetArray("nebulae");
+            if (items == null && o.ContainsKey("spaces"))
+            {
+                CosmosDeprecation.EmitNote("note: '\"spaces\"' in cosmos index is now '\"nebulae\"' (run 'era cosmos migrate')");
+                items = o.GetArray("spaces");
+            }
+            if (items != null)
+            {
+                for (int i = 0; i < items.Count; i++)
                 {
-                    var so = spaces[i] as SpaceJsonObject;
+                    var so = items[i] as NebulaJsonObject;
                     if (so != null)
                     {
-                        idx.Spaces.Add(SpaceIndexEntry.FromJson(so));
+                        idx.Nebulae.Add(CosmosIndexEntry.FromJson(so));
                     }
                 }
             }
@@ -2560,103 +2772,109 @@ namespace Era.M1.Loader
         }
 
         /// <summary>Loads an index file; returns an empty index when the file does not exist.</summary>
-        public static SpaceProjectIndex Load(string path)
+        public static CosmosProjectIndex Load(string path)
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
-                return new SpaceProjectIndex();
+                return new CosmosProjectIndex();
+            }
+            string normalized = path.Replace('\\', '/');
+            if (normalized.EndsWith("/.era/space/index.json", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalized, ".era/space/index.json", StringComparison.OrdinalIgnoreCase))
+            {
+                CosmosDeprecation.EmitNote("note: '.era/space/index.json' is now '.era/cosmos/index.json' (run 'era cosmos migrate')");
             }
             try
             {
-                return FromJson(SpaceJson.ReadObjectFile(path));
+                return FromJson(NebulaJson.ReadObjectFile(path));
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceManifestException(ex.Message, ex);
+                throw new NebulaManifestException(ex.Message, ex);
             }
         }
 
-        public static SpaceProjectIndex LoadForProject(string projectRoot)
+        public static CosmosProjectIndex LoadForProject(string projectRoot)
         {
-            return Load(SpacePathResolver.GetProjectIndexPath(projectRoot));
+            return Load(CosmosPathResolver.ResolveProjectIndexPath(projectRoot));
         }
 
         public void Save(string path)
         {
-            SpaceJson.WriteFileAtomic(path, ToJsonObject());
+            NebulaJson.WriteFileAtomic(path, ToJsonObject());
         }
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var sorted = new List<SpaceIndexEntry>(Spaces);
+            var sorted = new List<CosmosIndexEntry>(Nebulae);
             sorted.Sort(CompareEntries);
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("indexVersion", (long)IndexVersion);
-            o.Set("abiVersion", SpaceManifest.CurrentAbiVersion);
+            o.Set("abiVersion", NebulaManifest.CurrentAbiVersion);
             var list = new List<object>();
             for (int i = 0; i < sorted.Count; i++)
             {
                 list.Add(sorted[i].ToJsonObject());
             }
-            o.Set("spaces", list);
+            o.Set("nebulae", list);
             return o;
         }
 
-        private static int CompareEntries(SpaceIndexEntry a, SpaceIndexEntry b)
+        private static int CompareEntries(CosmosIndexEntry a, CosmosIndexEntry b)
         {
             return string.CompareOrdinal(a.Id, b.Id);
         }
 
-        public void Upsert(SpaceIndexEntry entry)
+        public void Upsert(CosmosIndexEntry entry)
         {
-            for (int i = 0; i < Spaces.Count; i++)
+            for (int i = 0; i < Nebulae.Count; i++)
             {
-                if (string.Equals(Spaces[i].Id, entry.Id, StringComparison.Ordinal))
+                if (string.Equals(Nebulae[i].Id, entry.Id, StringComparison.Ordinal))
                 {
-                    Spaces[i] = entry;
+                    Nebulae[i] = entry;
                     return;
                 }
             }
-            Spaces.Add(entry);
+            Nebulae.Add(entry);
         }
 
         public bool Remove(string id)
         {
-            for (int i = 0; i < Spaces.Count; i++)
+            for (int i = 0; i < Nebulae.Count; i++)
             {
-                if (string.Equals(Spaces[i].Id, id, StringComparison.Ordinal))
+                if (string.Equals(Nebulae[i].Id, id, StringComparison.Ordinal))
                 {
-                    Spaces.RemoveAt(i);
+                    Nebulae.RemoveAt(i);
                     return true;
                 }
             }
             return false;
         }
 
-        /// <summary>Finds an entry by id, alias, "era.space.&lt;id&gt;", or a catalog alias of its id.</summary>
-        public bool TryFindSpace(string idOrAlias, out SpaceIndexEntry entry)
+        /// <summary>Finds an entry by id, alias, "era.nebula.&lt;id&gt;", "era.space.&lt;id&gt;", or a catalog alias of its id.</summary>
+        public bool TryFindNebula(string idOrAlias, out CosmosIndexEntry entry)
         {
             entry = null;
             if (string.IsNullOrEmpty(idOrAlias))
             {
                 return false;
             }
-            for (int i = 0; i < Spaces.Count; i++)
+            for (int i = 0; i < Nebulae.Count; i++)
             {
-                if (Spaces[i].MatchesName(idOrAlias))
+                if (Nebulae[i].MatchesName(idOrAlias))
                 {
-                    entry = Spaces[i];
+                    entry = Nebulae[i];
                     return true;
                 }
             }
-            SpaceCatalogEntry cat;
-            if (SpaceCatalog.TryResolve(idOrAlias, out cat))
+            NebulaCatalogEntry cat;
+            if (NebulaCatalog.TryResolve(idOrAlias, out cat))
             {
-                for (int i = 0; i < Spaces.Count; i++)
+                for (int i = 0; i < Nebulae.Count; i++)
                 {
-                    if (string.Equals(Spaces[i].Id, cat.Id, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(Nebulae[i].Id, cat.Id, StringComparison.OrdinalIgnoreCase))
                     {
-                        entry = Spaces[i];
+                        entry = Nebulae[i];
                         return true;
                     }
                 }
@@ -2665,10 +2883,10 @@ namespace Era.M1.Loader
         }
 
         /// <summary>
-        /// Resolves an Era module spec ("EchoSpace", "era.space.echo", "echo", "space.echo")
-        /// to an existing facade .era file of an indexed Space.
+        /// Resolves an Era Star (module) spec ("EchoSpace", "era.nebula.echo", "era.space.echo", "echo", "space.echo")
+        /// to an existing facade .era file of an indexed Nebula.
         /// </summary>
-        public bool TryResolveModule(string moduleSpec, out string facadePath, out SpaceIndexEntry entry)
+        public bool TryResolveModule(string moduleSpec, out string facadePath, out CosmosIndexEntry entry)
         {
             facadePath = null;
             entry = null;
@@ -2677,41 +2895,63 @@ namespace Era.M1.Loader
                 return false;
             }
             string spec = moduleSpec.Trim();
-            // 1. Exact export name match.
-            for (int i = 0; i < Spaces.Count; i++)
+            bool isLegacyPrefix = spec.StartsWith(LegacyModulePrefix, StringComparison.OrdinalIgnoreCase);
+            string altSpec = isLegacyPrefix
+                ? (ModulePrefix + spec.Substring(LegacyModulePrefix.Length))
+                : (spec.StartsWith(ModulePrefix, StringComparison.OrdinalIgnoreCase)
+                    ? (LegacyModulePrefix + spec.Substring(ModulePrefix.Length))
+                    : null);
+            // 1. Exact Star name match.
+            for (int i = 0; i < Nebulae.Count; i++)
             {
-                SpaceIndexEntry e = Spaces[i];
+                CosmosIndexEntry e = Nebulae[i];
                 string rel;
-                if (e.Exports != null && e.Exports.TryGetValue(spec, out rel))
+                if (e.Stars != null && e.Stars.TryGetValue(spec, out rel))
                 {
-                    string p = SpacePathResolver.CombineRelative(e.Path, rel);
+                    string p = CosmosPathResolver.CombineRelative(e.Path, rel);
                     if (p != null && File.Exists(p))
                     {
+                        if (isLegacyPrefix)
+                        {
+                            CosmosDeprecation.EmitNote("note: '" + spec + "' is now '" + altSpec + "'");
+                        }
                         facadePath = p;
                         entry = e;
                         return true;
                     }
                 }
             }
-            // 2. Case-insensitive export name match.
-            for (int i = 0; i < Spaces.Count; i++)
+            // 2. Case-insensitive Star name match (and prefix-swapped fallback).
+            for (int i = 0; i < Nebulae.Count; i++)
             {
-                SpaceIndexEntry e = Spaces[i];
-                string p = e.ResolveExportPath(spec);
+                CosmosIndexEntry e = Nebulae[i];
+                string p = e.ResolveStarPath(spec);
+                if (p == null && altSpec != null)
+                {
+                    p = e.ResolveStarPath(altSpec);
+                }
                 if (p != null && File.Exists(p))
                 {
+                    if (isLegacyPrefix)
+                    {
+                        CosmosDeprecation.EmitNote("note: '" + spec + "' is now '" + altSpec + "'");
+                    }
                     facadePath = p;
                     entry = e;
                     return true;
                 }
             }
-            // 3. Id / alias / era.space.<id> / catalog alias -> default facade.
-            SpaceIndexEntry found;
-            if (TryFindSpace(spec, out found))
+            // 3. Id / alias / era.nebula.<id> / era.space.<id> / catalog alias -> default facade.
+            CosmosIndexEntry found;
+            if (TryFindNebula(spec, out found))
             {
                 string p = found.DefaultFacadePath();
                 if (p != null && File.Exists(p))
                 {
+                    if (isLegacyPrefix)
+                    {
+                        CosmosDeprecation.EmitNote("note: '" + spec + "' is now '" + altSpec + "'");
+                    }
                     facadePath = p;
                     entry = found;
                     return true;
@@ -2725,25 +2965,36 @@ namespace Era.M1.Loader
     // Paths
     // ------------------------------------------------------------------
 
-    public static class SpacePathResolver
+    public static class CosmosPathResolver
     {
-        public const string SpaceHomeEnvVar = "ERA_SPACE_HOME";
+        public const string CosmosHomeEnvVar = "ERA_COSMOS_HOME";
+        public const string LegacySpaceHomeEnvVar = "ERA_SPACE_HOME";
         public const string ActiveIndexFileName = "active.json";
-        public const string ProjectSpaceDirectory = ".era";
+        public const string ProjectEraDirectory = ".era";
 
         public static bool IsWindows
         {
             get { return Path.DirectorySeparatorChar == '\\'; }
         }
 
-        /// <summary>ERA_SPACE_HOME, else %LOCALAPPDATA%\Era\spaces (Windows) or ~/.era/spaces (Unix).</summary>
-        public static string GetSpaceHome()
+        /// <summary>
+        /// ERA_COSMOS_HOME (or legacy ERA_SPACE_HOME with note), else %LOCALAPPDATA%\Era\nebulae (Windows)
+        /// or ~/.era/nebulae (Unix), falling back to an existing legacy spaces folder when nebulae does not exist.
+        /// </summary>
+        public static string GetCosmosHome()
         {
-            string env = Environment.GetEnvironmentVariable(SpaceHomeEnvVar);
+            string env = Environment.GetEnvironmentVariable(CosmosHomeEnvVar);
             if (!string.IsNullOrEmpty(env) && env.Trim().Length > 0)
             {
                 return Path.GetFullPath(env.Trim());
             }
+            string legacyEnv = Environment.GetEnvironmentVariable(LegacySpaceHomeEnvVar);
+            if (!string.IsNullOrEmpty(legacyEnv) && legacyEnv.Trim().Length > 0)
+            {
+                CosmosDeprecation.EmitNote("note: 'ERA_SPACE_HOME' is now 'ERA_COSMOS_HOME'");
+                return Path.GetFullPath(legacyEnv.Trim());
+            }
+            string baseDir;
             if (IsWindows)
             {
                 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -2755,61 +3006,132 @@ namespace Era.M1.Loader
                 {
                     local = Path.GetTempPath();
                 }
-                return Path.Combine(Path.Combine(local, "Era"), "spaces");
+                baseDir = Path.Combine(local, "Era");
             }
-            string home = Environment.GetEnvironmentVariable("HOME");
-            if (string.IsNullOrEmpty(home))
+            else
             {
-                home = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+                string home = Environment.GetEnvironmentVariable("HOME");
+                if (string.IsNullOrEmpty(home))
+                {
+                    home = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+                }
+                if (string.IsNullOrEmpty(home))
+                {
+                    home = Path.GetTempPath();
+                }
+                baseDir = Path.Combine(home, ".era");
             }
-            if (string.IsNullOrEmpty(home))
+            string preferred = Path.Combine(baseDir, "nebulae");
+            string legacy = Path.Combine(baseDir, "spaces");
+            if (!Directory.Exists(preferred) && Directory.Exists(legacy))
             {
-                home = Path.GetTempPath();
+                CosmosDeprecation.EmitNote("note: cache folder '" + legacy + "' is now '" + preferred + "'");
+                return legacy;
             }
-            return Path.Combine(Path.Combine(home, ".era"), "spaces");
+            return preferred;
         }
 
-        public static string GetStoreDirectory(string spaceHome)
+        public static string GetStoreDirectory(string cosmosHome)
         {
-            return Path.Combine(spaceHome, "store");
+            return Path.Combine(cosmosHome, "store");
         }
 
-        public static string GetStagingDirectory(string spaceHome)
+        public static string GetStagingDirectory(string cosmosHome)
         {
-            return Path.Combine(spaceHome, "staging");
+            return Path.Combine(cosmosHome, "staging");
         }
 
-        public static string GetCacheDirectory(string spaceHome)
+        public static string GetCacheDirectory(string cosmosHome)
         {
-            return Path.Combine(spaceHome, "cache");
+            return Path.Combine(cosmosHome, "cache");
         }
 
-        public static string GetActiveIndexPath(string spaceHome)
+        public static string GetActiveIndexPath(string cosmosHome)
         {
-            return Path.Combine(spaceHome, ActiveIndexFileName);
+            return Path.Combine(cosmosHome, ActiveIndexFileName);
         }
 
-        public static string GetInstallDirectory(string spaceHome, string id, string version)
+        public static string GetInstallDirectory(string cosmosHome, string id, string version)
         {
-            return Path.Combine(Path.Combine(GetStoreDirectory(spaceHome), id), version);
+            return Path.Combine(Path.Combine(GetStoreDirectory(cosmosHome), id), version);
         }
 
         public static string GetProjectManifestPath(string projectRoot)
         {
-            return Path.Combine(projectRoot, SpaceProjectManifest.FileName);
+            return Path.Combine(projectRoot, CosmosProjectManifest.FileName);
+        }
+
+        public static string GetLegacyProjectManifestPath(string projectRoot)
+        {
+            return Path.Combine(projectRoot, CosmosProjectManifest.LegacyFileName);
+        }
+
+        public static string ResolveProjectManifestPath(string projectRoot)
+        {
+            string primary = GetProjectManifestPath(projectRoot);
+            if (File.Exists(primary))
+            {
+                return primary;
+            }
+            string legacy = GetLegacyProjectManifestPath(projectRoot);
+            if (File.Exists(legacy))
+            {
+                return legacy;
+            }
+            return primary;
         }
 
         public static string GetLockfilePath(string projectRoot)
         {
-            return Path.Combine(projectRoot, SpaceLockfile.FileName);
+            return Path.Combine(projectRoot, CosmosLockfile.FileName);
+        }
+
+        public static string GetLegacyLockfilePath(string projectRoot)
+        {
+            return Path.Combine(projectRoot, CosmosLockfile.LegacyFileName);
+        }
+
+        public static string ResolveLockfilePath(string projectRoot)
+        {
+            string primary = GetLockfilePath(projectRoot);
+            if (File.Exists(primary))
+            {
+                return primary;
+            }
+            string legacy = GetLegacyLockfilePath(projectRoot);
+            if (File.Exists(legacy))
+            {
+                return legacy;
+            }
+            return primary;
         }
 
         public static string GetProjectIndexPath(string projectRoot)
         {
-            return Path.Combine(Path.Combine(Path.Combine(projectRoot, ProjectSpaceDirectory), "space"), "index.json");
+            return Path.Combine(Path.Combine(Path.Combine(projectRoot, ProjectEraDirectory), "cosmos"), "index.json");
         }
 
-        /// <summary>Walks up from startDir for era.space.json or .era/space/index.json; null if none.</summary>
+        public static string GetLegacyProjectIndexPath(string projectRoot)
+        {
+            return Path.Combine(Path.Combine(Path.Combine(projectRoot, ProjectEraDirectory), "space"), "index.json");
+        }
+
+        public static string ResolveProjectIndexPath(string projectRoot)
+        {
+            string primary = GetProjectIndexPath(projectRoot);
+            if (File.Exists(primary))
+            {
+                return primary;
+            }
+            string legacy = GetLegacyProjectIndexPath(projectRoot);
+            if (File.Exists(legacy))
+            {
+                return legacy;
+            }
+            return primary;
+        }
+
+        /// <summary>Walks up from startDir for era.cosmos.json, .era/cosmos/index.json, or their legacy equivalents; null if none.</summary>
         public static string FindProjectRoot(string startDir)
         {
             if (string.IsNullOrEmpty(startDir))
@@ -2836,7 +3158,10 @@ namespace Era.M1.Loader
             int guard = 0;
             while (!string.IsNullOrEmpty(dir) && guard++ < 256)
             {
-                if (File.Exists(GetProjectManifestPath(dir)) || File.Exists(GetProjectIndexPath(dir)))
+                if (File.Exists(GetProjectManifestPath(dir)) ||
+                    File.Exists(GetProjectIndexPath(dir)) ||
+                    File.Exists(GetLegacyProjectManifestPath(dir)) ||
+                    File.Exists(GetLegacyProjectIndexPath(dir)))
                 {
                     return dir;
                 }
@@ -2851,11 +3176,11 @@ namespace Era.M1.Loader
         }
 
         /// <summary>
-        /// Resolves an Era module spec to a Space facade file using the project index
+        /// Resolves an Era Star (module) spec to a Nebula facade file using the project index
         /// (found by walking up from baseDir) and then the global active.json.
         /// Never throws for malformed index files (returns false).
         /// </summary>
-        public static bool TryResolveSpaceModule(string moduleSpec, string baseDir, out string facadePath, out SpaceIndexEntry entry)
+        public static bool TryResolveNebulaModule(string moduleSpec, string baseDir, out string facadePath, out CosmosIndexEntry entry)
         {
             facadePath = null;
             entry = null;
@@ -2864,14 +3189,14 @@ namespace Era.M1.Loader
                 return false;
             }
             string root = FindProjectRoot(baseDir);
-            if (root != null && TryResolveInIndex(GetProjectIndexPath(root), moduleSpec, out facadePath, out entry))
+            if (root != null && TryResolveInIndex(ResolveProjectIndexPath(root), moduleSpec, out facadePath, out entry))
             {
                 return true;
             }
             string active;
             try
             {
-                active = GetActiveIndexPath(GetSpaceHome());
+                active = GetActiveIndexPath(GetCosmosHome());
             }
             catch (ArgumentException)
             {
@@ -2880,8 +3205,8 @@ namespace Era.M1.Loader
             return TryResolveInIndex(active, moduleSpec, out facadePath, out entry);
         }
 
-        /// <summary>Finds an installed Space (project index first, then active.json) by id or alias.</summary>
-        public static bool TryFindInstalledSpace(string idOrAlias, string workingDirectory, out SpaceIndexEntry entry)
+        /// <summary>Finds an installed Nebula (project index first, then active.json) by id or alias.</summary>
+        public static bool TryFindInstalledNebula(string idOrAlias, string workingDirectory, out CosmosIndexEntry entry)
         {
             entry = null;
             if (string.IsNullOrEmpty(idOrAlias))
@@ -2889,14 +3214,14 @@ namespace Era.M1.Loader
                 return false;
             }
             string root = FindProjectRoot(workingDirectory);
-            if (root != null && TryFindInIndex(GetProjectIndexPath(root), idOrAlias, out entry))
+            if (root != null && TryFindInIndex(ResolveProjectIndexPath(root), idOrAlias, out entry))
             {
                 return true;
             }
             string active;
             try
             {
-                active = GetActiveIndexPath(GetSpaceHome());
+                active = GetActiveIndexPath(GetCosmosHome());
             }
             catch (ArgumentException)
             {
@@ -2905,22 +3230,22 @@ namespace Era.M1.Loader
             return TryFindInIndex(active, idOrAlias, out entry);
         }
 
-        private static bool TryResolveInIndex(string indexPath, string moduleSpec, out string facadePath, out SpaceIndexEntry entry)
+        private static bool TryResolveInIndex(string indexPath, string moduleSpec, out string facadePath, out CosmosIndexEntry entry)
         {
             facadePath = null;
             entry = null;
-            SpaceProjectIndex idx = TryLoadIndexQuietly(indexPath);
+            CosmosProjectIndex idx = TryLoadIndexQuietly(indexPath);
             return idx != null && idx.TryResolveModule(moduleSpec, out facadePath, out entry);
         }
 
-        private static bool TryFindInIndex(string indexPath, string idOrAlias, out SpaceIndexEntry entry)
+        private static bool TryFindInIndex(string indexPath, string idOrAlias, out CosmosIndexEntry entry)
         {
             entry = null;
-            SpaceProjectIndex idx = TryLoadIndexQuietly(indexPath);
-            return idx != null && idx.TryFindSpace(idOrAlias, out entry);
+            CosmosProjectIndex idx = TryLoadIndexQuietly(indexPath);
+            return idx != null && idx.TryFindNebula(idOrAlias, out entry);
         }
 
-        private static SpaceProjectIndex TryLoadIndexQuietly(string indexPath)
+        private static CosmosProjectIndex TryLoadIndexQuietly(string indexPath)
         {
             if (string.IsNullOrEmpty(indexPath) || !File.Exists(indexPath))
             {
@@ -2928,9 +3253,9 @@ namespace Era.M1.Loader
             }
             try
             {
-                return SpaceProjectIndex.Load(indexPath);
+                return CosmosProjectIndex.Load(indexPath);
             }
-            catch (SpaceManifestException)
+            catch (NebulaManifestException)
             {
                 return null;
             }
@@ -2994,30 +3319,30 @@ namespace Era.M1.Loader
     // Built-in catalog (names, aliases, bundles, suggestions)
     // ------------------------------------------------------------------
 
-    public sealed class SpaceCatalogEntry
+    public sealed class NebulaCatalogEntry
     {
         public readonly string Id;
         public readonly string PreferredAlias;
         public readonly string[] Aliases;
 
-        /// <summary>Era module names the Space facade is expected to export (e.g. "MatPlot").</summary>
-        public readonly string[] Exports;
+        /// <summary>Era Star (module) names the Nebula facade is expected to provide (e.g. "MatPlot").</summary>
+        public readonly string[] Stars;
 
         public readonly string Category;
         public readonly string Description;
         public readonly bool Experimental;
 
-        /// <summary>True when shipped with the Era repository as a reference Space (spaces/&lt;id&gt;).</summary>
+        /// <summary>True when shipped with the Era repository as a reference Nebula (nebulae/&lt;id&gt;).</summary>
         public readonly bool Builtin;
 
         public readonly string DefaultAdapterKind;
 
-        public SpaceCatalogEntry(string id, string preferredAlias, string[] aliases, string[] exports, string category, string description, bool experimental, bool builtin, string defaultAdapterKind)
+        public NebulaCatalogEntry(string id, string preferredAlias, string[] aliases, string[] stars, string category, string description, bool experimental, bool builtin, string defaultAdapterKind)
         {
             Id = id;
             PreferredAlias = preferredAlias;
             Aliases = aliases ?? new string[0];
-            Exports = exports ?? new string[0];
+            Stars = stars ?? new string[0];
             Category = category;
             Description = description;
             Experimental = experimental;
@@ -3026,97 +3351,97 @@ namespace Era.M1.Loader
         }
     }
 
-    public sealed class SpaceBundle
+    public sealed class NebulaBundle
     {
         public readonly string Name;
         public readonly string Description;
-        public readonly string[] SpaceIds;
+        public readonly string[] NebulaIds;
 
-        public SpaceBundle(string name, string description, string[] spaceIds)
+        public NebulaBundle(string name, string description, string[] nebulaIds)
         {
             Name = name;
             Description = description;
-            SpaceIds = spaceIds ?? new string[0];
+            NebulaIds = nebulaIds ?? new string[0];
         }
     }
 
-    public static class SpaceCatalog
+    public static class NebulaCatalog
     {
-        private static readonly SpaceCatalogEntry[] EntryList = BuildEntries();
-        private static readonly SpaceBundle[] BundleList = BuildBundles();
+        private static readonly NebulaCatalogEntry[] EntryList = BuildEntries();
+        private static readonly NebulaBundle[] BundleList = BuildBundles();
 
-        private static SpaceCatalogEntry[] BuildEntries()
+        private static NebulaCatalogEntry[] BuildEntries()
         {
-            const string Local = SpaceAdapterSpec.KindLocalRuntime;
-            const string Service = SpaceAdapterSpec.KindService;
-            return new SpaceCatalogEntry[]
+            const string Local = NebulaAdapterSpec.KindLocalRuntime;
+            const string Service = NebulaAdapterSpec.KindService;
+            return new NebulaCatalogEntry[]
             {
-                new SpaceCatalogEntry("space.echo", "echo", new string[] { "echo" }, new string[] { "EchoSpace", "era.space.echo" },
-                    "reference", "Deterministic reference Space (echo, vector math, stats) used to verify the Space bridge.", false, true, SpaceAdapterSpec.KindInprocReference),
-                new SpaceCatalogEntry("num.numpy", "numpy", new string[] { "numpy", "np" }, new string[] { "NumPy" },
+                new NebulaCatalogEntry("space.echo", "echo", new string[] { "echo", "nebula.echo" }, new string[] { "EchoSpace", "era.nebula.echo", "era.space.echo" },
+                    "reference", "Deterministic reference Nebula (echo, vector math, stats) used to verify the Nebula bridge.", false, true, NebulaAdapterSpec.KindInprocReference),
+                new NebulaCatalogEntry("num.numpy", "numpy", new string[] { "numpy", "np" }, new string[] { "NumPy" },
                     "numeric", "N-dimensional arrays and vectorized numerics.", true, false, Local),
-                new SpaceCatalogEntry("num.scipy", "scipy", new string[] { "scipy" }, new string[] { "SciPy" },
+                new NebulaCatalogEntry("num.scipy", "scipy", new string[] { "scipy" }, new string[] { "SciPy" },
                     "numeric", "Scientific computing: optimization, integration, signal, statistics.", true, false, Local),
-                new SpaceCatalogEntry("data.pandas", "pandas", new string[] { "pandas", "pd" }, new string[] { "Pandas", "DataFrame" },
+                new NebulaCatalogEntry("data.pandas", "pandas", new string[] { "pandas", "pd" }, new string[] { "Pandas", "DataFrame" },
                     "data", "Tabular data frames, IO and group-by analytics.", true, false, Local),
-                new SpaceCatalogEntry("data.polars", "polars", new string[] { "polars", "pl" }, new string[] { "Polars" },
+                new NebulaCatalogEntry("data.polars", "polars", new string[] { "polars", "pl" }, new string[] { "Polars" },
                     "data", "Fast columnar data frames.", true, false, Local),
-                new SpaceCatalogEntry("viz.matplotlib", "matplotlib", new string[] { "matplotlib", "matplot", "mpl", "plt" }, new string[] { "MatPlot", "Matplotlib" },
+                new NebulaCatalogEntry("viz.matplotlib", "matplotlib", new string[] { "matplotlib", "matplot", "mpl", "plt" }, new string[] { "MatPlot", "Matplotlib" },
                     "visualization", "2D plotting and charts.", true, false, Local),
-                new SpaceCatalogEntry("viz.seaborn", "seaborn", new string[] { "seaborn", "sns" }, new string[] { "Seaborn" },
+                new NebulaCatalogEntry("viz.seaborn", "seaborn", new string[] { "seaborn", "sns" }, new string[] { "Seaborn" },
                     "visualization", "Statistical data visualization.", true, false, Local),
-                new SpaceCatalogEntry("viz.plotly", "plotly", new string[] { "plotly" }, new string[] { "Plotly" },
+                new NebulaCatalogEntry("viz.plotly", "plotly", new string[] { "plotly" }, new string[] { "Plotly" },
                     "visualization", "Interactive charts.", true, false, Local),
-                new SpaceCatalogEntry("ml.sklearn", "sklearn", new string[] { "sklearn", "scikit", "scikit-learn" }, new string[] { "SkLearn", "ScikitLearn" },
+                new NebulaCatalogEntry("ml.sklearn", "sklearn", new string[] { "sklearn", "scikit", "scikit-learn" }, new string[] { "SkLearn", "ScikitLearn" },
                     "ml", "Classical machine learning: models, pipelines, metrics.", true, false, Local),
-                new SpaceCatalogEntry("ml.lightgbm", "lightgbm", new string[] { "lightgbm", "lgbm" }, new string[] { "LightGBM" },
+                new NebulaCatalogEntry("ml.lightgbm", "lightgbm", new string[] { "lightgbm", "lgbm" }, new string[] { "LightGBM" },
                     "ml", "Gradient boosting with LightGBM.", true, false, Local),
-                new SpaceCatalogEntry("ml.xgboost", "xgboost", new string[] { "xgboost", "xgb" }, new string[] { "XGBoost" },
+                new NebulaCatalogEntry("ml.xgboost", "xgboost", new string[] { "xgboost", "xgb" }, new string[] { "XGBoost" },
                     "ml", "Gradient boosting with XGBoost.", true, false, Local),
-                new SpaceCatalogEntry("dl.torch", "torch", new string[] { "torch", "pytorch" }, new string[] { "Torch", "PyTorch" },
+                new NebulaCatalogEntry("dl.torch", "torch", new string[] { "torch", "pytorch" }, new string[] { "Torch", "PyTorch" },
                     "deep-learning", "Tensors and neural networks with PyTorch.", true, false, Local),
-                new SpaceCatalogEntry("dl.tensorflow", "tensorflow", new string[] { "tensorflow", "tf" }, new string[] { "TensorFlow" },
+                new NebulaCatalogEntry("dl.tensorflow", "tensorflow", new string[] { "tensorflow", "tf" }, new string[] { "TensorFlow" },
                     "deep-learning", "Tensors and neural networks with TensorFlow.", true, false, Local),
-                new SpaceCatalogEntry("dl.jax", "jax", new string[] { "jax" }, new string[] { "Jax" },
+                new NebulaCatalogEntry("dl.jax", "jax", new string[] { "jax" }, new string[] { "Jax" },
                     "deep-learning", "Composable transformations of numerical programs.", true, false, Local),
-                new SpaceCatalogEntry("genai.transformers", "transformers", new string[] { "transformers", "hf" }, new string[] { "Transformers" },
+                new NebulaCatalogEntry("genai.transformers", "transformers", new string[] { "transformers", "hf" }, new string[] { "Transformers" },
                     "genai", "Pretrained transformer models.", true, false, Local),
-                new SpaceCatalogEntry("genai.tokenizers", "tokenizers", new string[] { "tokenizers" }, new string[] { "Tokenizers" },
+                new NebulaCatalogEntry("genai.tokenizers", "tokenizers", new string[] { "tokenizers" }, new string[] { "Tokenizers" },
                     "genai", "Fast text tokenization.", true, false, Local),
-                new SpaceCatalogEntry("genai.langchain", "langchain", new string[] { "langchain" }, new string[] { "LangChain" },
+                new NebulaCatalogEntry("genai.langchain", "langchain", new string[] { "langchain" }, new string[] { "LangChain" },
                     "genai", "LLM application orchestration.", true, false, Local),
-                new SpaceCatalogEntry("genai.openai", "openai", new string[] { "openai" }, new string[] { "OpenAI" },
+                new NebulaCatalogEntry("genai.openai", "openai", new string[] { "openai" }, new string[] { "OpenAI" },
                     "genai", "Hosted LLM API client (service adapter).", true, false, Service),
-                new SpaceCatalogEntry("cv.opencv", "opencv", new string[] { "opencv", "cv2" }, new string[] { "OpenCV" },
+                new NebulaCatalogEntry("cv.opencv", "opencv", new string[] { "opencv", "cv2" }, new string[] { "OpenCV" },
                     "vision", "Computer vision and image processing.", true, false, Local)
             };
         }
 
-        private static SpaceBundle[] BuildBundles()
+        private static NebulaBundle[] BuildBundles()
         {
-            return new SpaceBundle[]
+            return new NebulaBundle[]
             {
-                new SpaceBundle("DataScience", "NumPy, SciPy, pandas, Matplotlib and scikit-learn.",
+                new NebulaBundle("DataScience", "NumPy, SciPy, pandas, Matplotlib and scikit-learn.",
                     new string[] { "num.numpy", "num.scipy", "data.pandas", "viz.matplotlib", "ml.sklearn" }),
-                new SpaceBundle("DeepLearning", "NumPy, PyTorch, TensorFlow and Matplotlib.",
+                new NebulaBundle("DeepLearning", "NumPy, PyTorch, TensorFlow and Matplotlib.",
                     new string[] { "num.numpy", "dl.torch", "dl.tensorflow", "viz.matplotlib" }),
-                new SpaceBundle("GenAI", "Transformers, tokenizers, LangChain, OpenAI client and PyTorch.",
+                new NebulaBundle("GenAI", "Transformers, tokenizers, LangChain, OpenAI client and PyTorch.",
                     new string[] { "genai.transformers", "genai.tokenizers", "genai.langchain", "genai.openai", "dl.torch" })
             };
         }
 
-        public static IList<SpaceCatalogEntry> Entries
+        public static IList<NebulaCatalogEntry> Entries
         {
             get { return Array.AsReadOnly(EntryList); }
         }
 
-        public static IList<SpaceBundle> Bundles
+        public static IList<NebulaBundle> Bundles
         {
             get { return Array.AsReadOnly(BundleList); }
         }
 
         /// <summary>Lowercase segments of [a-z0-9_-] separated by '.', 1..128 chars.</summary>
-        public static bool IsValidSpaceId(string id)
+        public static bool IsValidNebulaId(string id)
         {
             if (string.IsNullOrEmpty(id) || id.Length > 128)
             {
@@ -3143,8 +3468,8 @@ namespace Era.M1.Loader
             return true;
         }
 
-        /// <summary>Resolves a canonical id, alias, export module name or "era.space.&lt;id|alias&gt;" (case-insensitive).</summary>
-        public static bool TryResolve(string nameOrAlias, out SpaceCatalogEntry entry)
+        /// <summary>Resolves a canonical id, alias, Star name or "era.nebula.&lt;id|alias&gt;" / "era.space.&lt;id|alias&gt;" (case-insensitive).</summary>
+        public static bool TryResolve(string nameOrAlias, out NebulaCatalogEntry entry)
         {
             entry = null;
             if (string.IsNullOrEmpty(nameOrAlias))
@@ -3156,18 +3481,22 @@ namespace Era.M1.Loader
             {
                 for (int i = 0; i < EntryList.Length; i++)
                 {
-                    SpaceCatalogEntry e = EntryList[i];
+                    NebulaCatalogEntry e = EntryList[i];
                     if (string.Equals(e.Id, n, StringComparison.OrdinalIgnoreCase) ||
                         ContainsIgnoreCase(e.Aliases, n) ||
-                        ContainsIgnoreCase(e.Exports, n))
+                        ContainsIgnoreCase(e.Stars, n))
                     {
                         entry = e;
                         return true;
                     }
                 }
-                if (pass == 0 && n.StartsWith(SpaceProjectIndex.ModulePrefix, StringComparison.OrdinalIgnoreCase))
+                if (pass == 0 && n.StartsWith(CosmosProjectIndex.ModulePrefix, StringComparison.OrdinalIgnoreCase))
                 {
-                    n = n.Substring(SpaceProjectIndex.ModulePrefix.Length);
+                    n = n.Substring(CosmosProjectIndex.ModulePrefix.Length);
+                }
+                else if (pass == 0 && n.StartsWith(CosmosProjectIndex.LegacyModulePrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    n = n.Substring(CosmosProjectIndex.LegacyModulePrefix.Length);
                 }
                 else
                 {
@@ -3177,14 +3506,14 @@ namespace Era.M1.Loader
             return false;
         }
 
-        public static SpaceCatalogEntry Find(string nameOrAlias)
+        public static NebulaCatalogEntry Find(string nameOrAlias)
         {
-            SpaceCatalogEntry e;
+            NebulaCatalogEntry e;
             return TryResolve(nameOrAlias, out e) ? e : null;
         }
 
         /// <summary>Bundle lookup ignoring case, '-', '_' and spaces ("DataScience", "data-science").</summary>
-        public static bool TryGetBundle(string name, out SpaceBundle bundle)
+        public static bool TryGetBundle(string name, out NebulaBundle bundle)
         {
             bundle = null;
             string key = NormalizeBundleName(name);
@@ -3224,15 +3553,15 @@ namespace Era.M1.Loader
 
         public static bool IsKnownName(string name)
         {
-            SpaceCatalogEntry e;
-            SpaceBundle b;
+            NebulaCatalogEntry e;
+            NebulaBundle b;
             return TryResolve(name, out e) || TryGetBundle(name, out b);
         }
 
         /// <summary>Preferred user-facing alias ("echo" for space.echo); falls back to the input.</summary>
         public static string GetPreferredAlias(string nameOrAlias)
         {
-            SpaceCatalogEntry e;
+            NebulaCatalogEntry e;
             if (TryResolve(nameOrAlias, out e))
             {
                 return string.IsNullOrEmpty(e.PreferredAlias) ? e.Id : e.PreferredAlias;
@@ -3240,21 +3569,28 @@ namespace Era.M1.Loader
             return nameOrAlias;
         }
 
-        /// <summary>"era load &lt;alias&gt; to Space".</summary>
+        /// <summary>"era load &lt;alias&gt;".</summary>
         public static string GetLoadHint(string nameOrAlias)
         {
-            return "era load " + GetPreferredAlias(nameOrAlias) + " to Space";
+            return "era load " + GetPreferredAlias(nameOrAlias);
         }
 
-        /// <summary>Compiler diagnostic for a recognized-but-not-loaded Space import, or null when unrecognized.</summary>
-        public static string FormatMissingSpaceMessage(string moduleSpec)
+        /// <summary>Compiler diagnostic for a recognized-but-not-loaded Nebula import, or null when unrecognized.</summary>
+        public static string FormatMissingNebulaMessage(string moduleSpec)
         {
-            SpaceCatalogEntry e;
+            NebulaCatalogEntry e;
             if (!TryResolve(moduleSpec, out e))
             {
                 return null;
             }
-            return "Cannot find Space '" + moduleSpec + "' (canonical: '" + e.Id + "'). Load it first with: " + GetLoadHint(moduleSpec);
+            string alias = string.IsNullOrEmpty(e.PreferredAlias) ? e.Id : e.PreferredAlias;
+            string trimmed = moduleSpec.Trim();
+            if (string.Equals(trimmed, alias, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, e.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                return "Nebula '" + alias + "' (package) is not loaded. Run: " + GetLoadHint(moduleSpec);
+            }
+            return "Nebula '" + alias + "' (package) is not loaded (needed for Star '" + trimmed + "'). Run: " + GetLoadHint(moduleSpec);
         }
 
         public static int Levenshtein(string a, string b)
@@ -3316,7 +3652,7 @@ namespace Era.M1.Loader
             return string.CompareOrdinal(x.Name, y.Name);
         }
 
-        /// <summary>Closest catalog names (aliases, ids, exports, bundles) by case-insensitive Levenshtein distance.</summary>
+        /// <summary>Closest catalog names (aliases, ids, stars, bundles) by case-insensitive Levenshtein distance.</summary>
         public static List<string> Suggest(string input, int maxResults)
         {
             var result = new List<string>();
@@ -3332,7 +3668,7 @@ namespace Era.M1.Loader
             {
                 names.AddRange(EntryList[i].Aliases);
                 names.Add(EntryList[i].Id);
-                names.AddRange(EntryList[i].Exports);
+                names.AddRange(EntryList[i].Stars);
             }
             for (int i = 0; i < BundleList.Length; i++)
             {
@@ -3364,11 +3700,11 @@ namespace Era.M1.Loader
             return result;
         }
 
-        /// <summary>"Unknown Space 'numpi'. Did you mean 'numpy'?" (+ search hint).</summary>
-        public static string FormatUnknownSpaceMessage(string input)
+        /// <summary>"Unknown Nebula 'numpi' (package). Did you mean 'numpy'?" (+ search hint).</summary>
+        public static string FormatUnknownNebulaMessage(string input)
         {
             var sb = new StringBuilder();
-            sb.Append("Unknown Space '").Append(input).Append("'.");
+            sb.Append("Unknown Nebula '").Append(input).Append("' (package).");
             List<string> suggestions = Suggest(input, 3);
             if (suggestions.Count == 1)
             {
@@ -3387,18 +3723,18 @@ namespace Era.M1.Loader
                 }
                 sb.Append('?');
             }
-            sb.Append(" Run 'era space search <term>' to browse available Spaces.");
+            sb.Append(" Run 'era cosmos search <term>' to browse available Nebulae.");
             return sb.ToString();
         }
 
-        /// <summary>Catalog entries whose id, alias, export, category or description contains the query (empty query = all).</summary>
-        public static List<SpaceCatalogEntry> Search(string query)
+        /// <summary>Catalog entries whose id, alias, Star, category or description contains the query (empty query = all).</summary>
+        public static List<NebulaCatalogEntry> Search(string query)
         {
-            var result = new List<SpaceCatalogEntry>();
+            var result = new List<NebulaCatalogEntry>();
             string q = (query ?? string.Empty).Trim();
             for (int i = 0; i < EntryList.Length; i++)
             {
-                SpaceCatalogEntry e = EntryList[i];
+                NebulaCatalogEntry e = EntryList[i];
                 if (q.Length == 0 || MatchesQuery(e, q))
                 {
                     result.Add(e);
@@ -3409,7 +3745,7 @@ namespace Era.M1.Loader
                 List<string> suggestions = Suggest(q, 5);
                 for (int s = 0; s < suggestions.Count; s++)
                 {
-                    SpaceCatalogEntry e;
+                    NebulaCatalogEntry e;
                     if (TryResolve(suggestions[s], out e) && !result.Contains(e))
                     {
                         result.Add(e);
@@ -3419,7 +3755,7 @@ namespace Era.M1.Loader
             return result;
         }
 
-        private static bool MatchesQuery(SpaceCatalogEntry e, string q)
+        private static bool MatchesQuery(NebulaCatalogEntry e, string q)
         {
             if (IndexOfIgnoreCase(e.Id, q) || IndexOfIgnoreCase(e.Category, q) || IndexOfIgnoreCase(e.Description, q))
             {
@@ -3432,9 +3768,9 @@ namespace Era.M1.Loader
                     return true;
                 }
             }
-            for (int i = 0; i < e.Exports.Length; i++)
+            for (int i = 0; i < e.Stars.Length; i++)
             {
-                if (IndexOfIgnoreCase(e.Exports[i], q))
+                if (IndexOfIgnoreCase(e.Stars[i], q))
                 {
                     return true;
                 }

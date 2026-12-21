@@ -166,15 +166,15 @@ type NDArray {
         return new NDArray(rows, cols, ndim, out);
     }
 
-    function scale using double factor returns NDArray throws InvalidArgumentError, SpaceError {
-        if _space_available("num.numpy") {
-            long handle = _space_open("num.numpy", "{}");
+    function scale using double factor returns NDArray throws InvalidArgumentError, NebulaError {
+        if _nebula_available("num.numpy") {
+            long handle = _nebula_open("num.numpy", "{}");
             List of double scaled = new List of double;
             try {
                 String meta = "{\"scale\":" + _str_from_number(factor) + "}";
-                scaled = _space_call_bin(handle, "scale", data, meta);
+                scaled = _nebula_call_bin(handle, "scale", data, meta);
             } finally {
-                _space_close(handle);
+                _nebula_close(handle);
             }
             return new NDArray(rows, cols, ndim, scaled);
         }
@@ -185,7 +185,7 @@ type NDArray {
         return new NDArray(rows, cols, ndim, out);
     }
 
-    function dot using NDArray other returns double throws InvalidArgumentError, SpaceError {
+    function dot using NDArray other returns double throws InvalidArgumentError, NebulaError {
         if other == null {
             throw new InvalidArgumentError("NDArray.dot requires a non-null NDArray.");
         }
@@ -195,7 +195,7 @@ type NDArray {
         if size == 0 {
             return 0.0;
         }
-        if _space_available("num.numpy") {
+        if _nebula_available("num.numpy") {
             List of double combined = new List of double;
             loop int i = 0; i < size; i++ {
                 combined.add(data.get(i));
@@ -203,12 +203,12 @@ type NDArray {
             loop int j = 0; j < size; j++ {
                 combined.add(other.data.get(j));
             }
-            long handle = _space_open("num.numpy", "{}");
+            long handle = _nebula_open("num.numpy", "{}");
             List of double res = new List of double;
             try {
-                res = _space_call_bin(handle, "dot", combined, "{}");
+                res = _nebula_call_bin(handle, "dot", combined, "{}");
             } finally {
-                _space_close(handle);
+                _nebula_close(handle);
             }
             return res.get(0);
         }
@@ -279,17 +279,17 @@ type NDArray {
         return new NDArray(1, 1, 1, single);
     }
 
-    function computeStats returns List of double throws InvalidArgumentError, SpaceError {
+    function computeStats returns List of double throws InvalidArgumentError, NebulaError {
         if size == 0 {
             throw new InvalidArgumentError("Cannot compute statistics on an empty NDArray.");
         }
-        if _space_available("num.numpy") {
-            long handle = _space_open("num.numpy", "{}");
+        if _nebula_available("num.numpy") {
+            long handle = _nebula_open("num.numpy", "{}");
             List of double stats = new List of double;
             try {
-                stats = _space_call_bin(handle, "stats", data, "{}");
+                stats = _nebula_call_bin(handle, "stats", data, "{}");
             } finally {
-                _space_close(handle);
+                _nebula_close(handle);
             }
             return stats;
         }
@@ -323,7 +323,7 @@ type NDArray {
         return out;
     }
 
-    function sum returns double throws InvalidArgumentError, SpaceError {
+    function sum returns double throws InvalidArgumentError, NebulaError {
         if size == 0 {
             return 0.0;
         }
@@ -331,27 +331,27 @@ type NDArray {
         return stats.get(1);
     }
 
-    function mean returns double throws InvalidArgumentError, SpaceError {
+    function mean returns double throws InvalidArgumentError, NebulaError {
         List of double stats = computeStats();
         return stats.get(2);
     }
 
-    function variance returns double throws InvalidArgumentError, SpaceError {
+    function variance returns double throws InvalidArgumentError, NebulaError {
         List of double stats = computeStats();
         return stats.get(5);
     }
 
-    function std returns double throws InvalidArgumentError, SpaceError {
+    function std returns double throws InvalidArgumentError, NebulaError {
         double v = variance();
         return _math_sqrt(v);
     }
 
-    function min returns double throws InvalidArgumentError, SpaceError {
+    function min returns double throws InvalidArgumentError, NebulaError {
         List of double stats = computeStats();
         return stats.get(3);
     }
 
-    function max returns double throws InvalidArgumentError, SpaceError {
+    function max returns double throws InvalidArgumentError, NebulaError {
         List of double stats = computeStats();
         return stats.get(4);
     }
@@ -496,7 +496,7 @@ type LinAlg {
         return x;
     }
 
-    static function norm using NDArray arr returns double throws InvalidArgumentError, SpaceError {
+    static function norm using NDArray arr returns double throws InvalidArgumentError, NebulaError {
         if arr == null {
             throw new InvalidArgumentError("LinAlg.norm requires a non-null NDArray.");
         }
@@ -677,19 +677,19 @@ type LinAlg {
 
 type NumPy {
     static function isAvailable returns bool {
-        return _space_available("num.numpy");
+        return _nebula_available("num.numpy");
     }
 
     static function info returns String {
-        return _space_info("num.numpy");
+        return _nebula_info("num.numpy");
     }
 
     static function openSession returns long {
-        return _space_open("num.numpy", "{}");
+        return _nebula_open("num.numpy", "{}");
     }
 
     static function closeSession using long handle returns void {
-        _space_close(handle);
+        _nebula_close(handle);
     }
 
     static function array using List of double values returns NDArray throws InvalidArgumentError {

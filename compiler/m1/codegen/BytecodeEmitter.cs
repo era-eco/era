@@ -212,7 +212,7 @@ namespace Era.M1.Compiler.Codegen
                 BytecodeOptimizer.OptimizeModule(module);
             }
 
-            if (ModuleContainsSpaceSyscall(module))
+            if (ModuleContainsNebulaSyscall(module))
             {
                 module.MinorVersion = ErabModule.V15MinorVersion;
             }
@@ -497,12 +497,12 @@ namespace Era.M1.Compiler.Codegen
             }
         }
 
-        private static bool ModuleContainsSpaceSyscall(ErabModule module)
+        private static bool ModuleContainsNebulaSyscall(ErabModule module)
         {
             for (int i = 0; i < module.Instructions.Count; i++)
             {
                 Instruction ins = module.Instructions[i];
-                if (ins.Op == Opcode.SYSCALL && ins.B >= NativeSyscalls.SpaceOpen)
+                if (ins.Op == Opcode.SYSCALL && ins.B >= NativeSyscalls.NebulaOpen)
                 {
                     return true;
                 }
@@ -580,7 +580,7 @@ namespace Era.M1.Compiler.Codegen
             if (expr is ResolvedSyscallExpr)
             {
                 var sc = (ResolvedSyscallExpr)expr;
-                return (sc.SyscallId >= NativeSyscalls.StrFromChar && sc.SyscallId < NativeSyscalls.SpaceOpen) || AnyExprRequiresV14(sc.Arguments);
+                return (sc.SyscallId >= NativeSyscalls.StrFromChar && sc.SyscallId < NativeSyscalls.NebulaOpen) || AnyExprRequiresV14(sc.Arguments);
             }
             if (expr is ResolvedUnaryExpr) return ExprRequiresV14(((ResolvedUnaryExpr)expr).Operand);
             if (expr is ResolvedBinaryExpr)

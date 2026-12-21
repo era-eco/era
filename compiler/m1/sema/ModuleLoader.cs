@@ -63,6 +63,24 @@ namespace Era.M1.Compiler.Sema
 
         public static ProgramNode LoadSource(string sourceText, string entryFilePath, params string[] extraSearchRoots)
         {
+            IDisposable deprecationScope = CosmosDeprecation.HasActiveScope
+                ? null
+                : CosmosDeprecation.BeginScope(Console.Error);
+            try
+            {
+                return LoadSourceCore(sourceText, entryFilePath, extraSearchRoots);
+            }
+            finally
+            {
+                if (deprecationScope != null)
+                {
+                    deprecationScope.Dispose();
+                }
+            }
+        }
+
+        private static ProgramNode LoadSourceCore(string sourceText, string entryFilePath, params string[] extraSearchRoots)
+        {
             string effectivePath = string.IsNullOrEmpty(entryFilePath) ? "program.era" : entryFilePath;
             string canonicalEntry = TryNormalizePathIfValid(entryFilePath);
 
@@ -257,6 +275,7 @@ namespace Era.M1.Compiler.Sema
             "NotFoundError",
             "TimeoutError",
             "ParseError",
+            "NebulaError",
             "SpaceError"
         };
 
@@ -388,10 +407,10 @@ namespace Era.M1.Compiler.Sema
             {
                 if (!req.IsPathLiteral)
                 {
-                    string spaceHint = FormatMissingSpaceDiagnostic(req.ModuleSpec);
-                    if (spaceHint != null)
+                    string nebulaHint = FormatMissingNebulaDiagnostic(req.ModuleSpec);
+                    if (nebulaHint != null)
                     {
-                        throw new SemanticException(spaceHint, req.Span);
+                        throw new SemanticException(nebulaHint, req.Span);
                     }
                 }
                 throw new SemanticException(
@@ -405,7 +424,7 @@ namespace Era.M1.Compiler.Sema
             }
         }
 
-        private static string FormatMissingSpaceDiagnostic(string moduleSpec)
+        private static string FormatMissingNebulaDiagnostic(string moduleSpec)
         {
             if (string.IsNullOrEmpty(moduleSpec))
             {
@@ -414,17 +433,7 @@ namespace Era.M1.Compiler.Sema
             string lookup = moduleSpec.EndsWith(".*", StringComparison.Ordinal)
                 ? moduleSpec.Substring(0, moduleSpec.Length - 2)
                 : moduleSpec;
-            SpaceCatalogEntry entry;
-            if (!SpaceCatalog.TryResolve(lookup, out entry) || entry == null)
-            {
-                return null;
-            }
-            string alias = SpaceCatalog.GetPreferredAlias(entry.Id);
-            return string.Format(
-                "Cannot find Space '{0}' (canonical: '{1}'). Load it first with: era load {2} to Space",
-                moduleSpec,
-                entry.Id,
-                alias);
+            return NebulaCatalog.FormatMissingNebulaMessage(lookup);
         }
 
         private static void LoadSingleResolvedFile(string resolvedPath, ImportRequest req, LoadContext ctx)
@@ -705,13 +714,13 @@ namespace Era.M1.Compiler.Sema
                 if (stdlibRoot != null && ProbeModuleNameOrBundleInDir(stdlibRoot, spec, results)) return results;
             }
 
-            // 6. Probe loaded Spaces (.era/space/index.json and %ERA_SPACE_HOME%/active.json)
-            if (ProbeSpaceModules(spec, importingDir, extraRoots, entryBaseDir, results)) return results;
+            // 6. Probe loaded Nebulae (.era/cosmos/index.json, legacy .era/space/index.json, and %ERA_COSMOS_HOME%/active.json)
+            if (ProbeCosmosModules(spec, importingDir, extraRoots, entryBaseDir, results)) return results;
 
             return results;
         }
 
-        private static bool ProbeSpaceModules(string moduleSpec, string baseDir, List<string> extraRoots, string entryBaseDir, List<string> results)
+        private static bool ProbeCosmosModules(string moduleSpec, string baseDir, List<string> extraRoots, string entryBaseDir, List<string> results)
         {
             if (string.IsNullOrEmpty(moduleSpec))
             {
@@ -722,14 +731,14 @@ namespace Era.M1.Compiler.Sema
             var visitedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             // 1. Project index from importing file's directory
-            if (TryProbeSpaceRoot(baseDir, moduleSpec, wantsBundle, visitedRoots, results))
+            if (TryProbeCosmosRoot(baseDir, moduleSpec, wantsBundle, visitedRoots, results))
             {
                 return true;
             }
 
-            // 1b. Project index from entry file's directory (for transitive Space imports inside cached facades)
+            // 1b. Project index from entry file's directory (for transitive Nebula imports inside cached facades)
             if (!string.IsNullOrEmpty(entryBaseDir) &&
-                TryProbeSpaceRoot(entryBaseDir, moduleSpec, wantsBundle, visitedRoots, results))
+                TryProbeCosmosRoot(entryBaseDir, moduleSpec, wantsBundle, visitedRoots, results))
             {
                 return true;
             }
@@ -739,7 +748,7 @@ namespace Era.M1.Compiler.Sema
             {
                 for (int i = 0; i < extraRoots.Count; i++)
                 {
-                    if (TryProbeSpaceRoot(extraRoots[i], moduleSpec, wantsBundle, visitedRoots, results))
+                    if (TryProbeCosmosRoot(extraRoots[i], moduleSpec, wantsBundle, visitedRoots, results))
                     {
                         return true;
                     }
@@ -747,24 +756,24 @@ namespace Era.M1.Compiler.Sema
             }
 
             // 3. Project index from current working directory
-            if (TryProbeSpaceRoot(Environment.CurrentDirectory, moduleSpec, wantsBundle, visitedRoots, results))
+            if (TryProbeCosmosRoot(Environment.CurrentDirectory, moduleSpec, wantsBundle, visitedRoots, results))
             {
                 return true;
             }
 
-            // 4. Global active.json fallback under %ERA_SPACE_HOME% (or default Space home)
+            // 4. Global active.json fallback under %ERA_COSMOS_HOME% (or legacy ERA_SPACE_HOME / default cache)
             string activePath = null;
             try
             {
-                activePath = SpacePathResolver.GetActiveIndexPath(SpacePathResolver.GetSpaceHome());
+                activePath = CosmosPathResolver.GetActiveIndexPath(CosmosPathResolver.GetCosmosHome());
             }
             catch (ArgumentException)
             {
                 return false;
             }
 
-            SpaceProjectIndex activeIndex = TryLoadSpaceIndexQuietly(activePath);
-            if (activeIndex != null && TryResolveSpaceInIndex(activeIndex, moduleSpec, wantsBundle, results))
+            CosmosProjectIndex activeIndex = TryLoadCosmosIndexQuietly(activePath);
+            if (activeIndex != null && TryResolveNebulaInIndex(activeIndex, moduleSpec, wantsBundle, results))
             {
                 return true;
             }
@@ -772,7 +781,7 @@ namespace Era.M1.Compiler.Sema
             return false;
         }
 
-        private static bool TryProbeSpaceRoot(
+        private static bool TryProbeCosmosRoot(
             string startDir,
             string moduleSpec,
             bool wantsBundle,
@@ -784,18 +793,18 @@ namespace Era.M1.Compiler.Sema
                 return false;
             }
 
-            string projectRoot = SpacePathResolver.FindProjectRoot(startDir);
+            string projectRoot = CosmosPathResolver.FindProjectRoot(startDir);
             if (string.IsNullOrEmpty(projectRoot) || !visitedRoots.Add(projectRoot))
             {
                 return false;
             }
 
-            string indexPath = SpacePathResolver.GetProjectIndexPath(projectRoot);
-            SpaceProjectIndex index = TryLoadSpaceIndexQuietly(indexPath);
-            return index != null && TryResolveSpaceInIndex(index, moduleSpec, wantsBundle, results);
+            string indexPath = CosmosPathResolver.ResolveProjectIndexPath(projectRoot);
+            CosmosProjectIndex index = TryLoadCosmosIndexQuietly(indexPath);
+            return index != null && TryResolveNebulaInIndex(index, moduleSpec, wantsBundle, results);
         }
 
-        private static SpaceProjectIndex TryLoadSpaceIndexQuietly(string indexPath)
+        private static CosmosProjectIndex TryLoadCosmosIndexQuietly(string indexPath)
         {
             if (string.IsNullOrEmpty(indexPath) || !File.Exists(indexPath))
             {
@@ -804,9 +813,9 @@ namespace Era.M1.Compiler.Sema
 
             try
             {
-                return SpaceProjectIndex.Load(indexPath);
+                return CosmosProjectIndex.Load(indexPath);
             }
-            catch (SpaceManifestException)
+            catch (NebulaManifestException)
             {
                 return null;
             }
@@ -824,8 +833,8 @@ namespace Era.M1.Compiler.Sema
             }
         }
 
-        private static bool TryResolveSpaceInIndex(
-            SpaceProjectIndex index,
+        private static bool TryResolveNebulaInIndex(
+            CosmosProjectIndex index,
             string moduleSpec,
             bool wantsBundle,
             List<string> results)
@@ -833,8 +842,8 @@ namespace Era.M1.Compiler.Sema
             if (wantsBundle)
             {
                 string trimmed = moduleSpec.Substring(0, moduleSpec.Length - 2);
-                SpaceIndexEntry bundleEntry;
-                if (index.TryFindSpace(trimmed, out bundleEntry) &&
+                CosmosIndexEntry bundleEntry;
+                if (index.TryFindNebula(trimmed, out bundleEntry) &&
                     bundleEntry != null &&
                     !string.IsNullOrEmpty(bundleEntry.Path))
                 {
@@ -854,7 +863,7 @@ namespace Era.M1.Compiler.Sema
             }
 
             string facadePath;
-            SpaceIndexEntry entry;
+            CosmosIndexEntry entry;
             if (index.TryResolveModule(moduleSpec, out facadePath, out entry) &&
                 entry != null &&
                 !string.IsNullOrEmpty(facadePath) &&

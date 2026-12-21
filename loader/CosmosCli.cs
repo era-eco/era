@@ -6,17 +6,22 @@ using System.IO;
 namespace Era.M1.Loader
 {
     /// <summary>
-    /// Command-line interface for Era Spaces:
-    ///   era load &lt;names&gt;[@ver] to Space [options]
-    ///   era unload &lt;names&gt; from Space [options]
-    ///   era space list|search|info|remove|update|sync|doctor|clean|init [args] [options]
+    /// Command-line interface for Era Cosmos / Nebulae / Stars:
+    ///   era load &lt;names&gt;[@ver] ... [into Cosmos] [options]
+    ///   era unload &lt;names&gt; ... [from Cosmos] [options]
+    ///   era cosmos list|search|info|remove|update|sync|doctor|clean|init|migrate [args] [options]
+    ///
+    /// Legacy Space forms remain supported for one release with a one-line note on stderr:
+    ///   era load &lt;names&gt;[@ver] ... to Space [options]
+    ///   era unload &lt;names&gt; ... from Space [options]
+    ///   era space ...
     ///
     /// Exit codes:
     ///   0 = success
-    ///   1 = runtime / checksum / frozen / experimental / manifest / IO error
-    ///   2 = CLI usage error or unknown Space (with Levenshtein suggestions)
+    ///   1 = runtime / checksum / frozen / experimental / manifest / migrate / IO error
+    ///   2 = CLI usage error or unknown Nebula (with Levenshtein suggestions)
     /// </summary>
-    public static class SpaceCli
+    public static class CosmosCli
     {
         public static int Run(string[] args, TextWriter stdout, TextWriter stderr, string workingDirectory = null)
         {
@@ -32,58 +37,66 @@ namespace Era.M1.Loader
                 return 2;
             }
 
-            try
+            using (CosmosDeprecation.BeginScope(errWriter))
             {
-                string cmd = args[0];
-                if (string.Equals(cmd, "load", StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    return RunLoad(Slice(args, 1), outWriter, errWriter, workDir);
+                    string cmd = args[0];
+                    if (string.Equals(cmd, "load", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return RunLoad(Slice(args, 1), outWriter, errWriter, workDir);
+                    }
+                    if (string.Equals(cmd, "unload", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return RunUnload(Slice(args, 1), outWriter, errWriter, workDir);
+                    }
+                    if (string.Equals(cmd, "cosmos", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return RunCosmosSubcommand(Slice(args, 1), outWriter, errWriter, workDir);
+                    }
+                    if (string.Equals(cmd, "space", StringComparison.OrdinalIgnoreCase))
+                    {
+                        CosmosDeprecation.EmitNote("note: 'era space' is now 'era cosmos'");
+                        return RunCosmosSubcommand(Slice(args, 1), outWriter, errWriter, workDir);
+                    }
+                    if (IsHelpFlag(cmd))
+                    {
+                        PrintHelp(outWriter);
+                        return 0;
+                    }
+                    errWriter.WriteLine("Unknown Cosmos command '" + cmd + "'. Expected 'load', 'unload', or 'cosmos'.");
+                    return 2;
                 }
-                if (string.Equals(cmd, "unload", StringComparison.OrdinalIgnoreCase))
+                catch (CosmosUsageException ex)
                 {
-                    return RunUnload(Slice(args, 1), true, outWriter, errWriter, workDir);
+                    errWriter.WriteLine("Error: " + ex.Message);
+                    return 2;
                 }
-                if (string.Equals(cmd, "space", StringComparison.OrdinalIgnoreCase))
+                catch (CosmosManagerException ex)
                 {
-                    return RunSpaceSubcommand(Slice(args, 1), outWriter, errWriter, workDir);
+                    errWriter.WriteLine("Error: " + ex.Message);
+                    return 1;
                 }
-                if (IsHelpFlag(cmd))
+                catch (NebulaManifestException ex)
                 {
-                    PrintHelp(outWriter);
-                    return 0;
+                    errWriter.WriteLine("Error: " + ex.Message);
+                    return 1;
                 }
-                errWriter.WriteLine("Unknown Space command '" + cmd + "'. Expected 'load', 'unload', or 'space'.");
-                return 2;
-            }
-            catch (SpaceUsageException ex)
-            {
-                errWriter.WriteLine("Error: " + ex.Message);
-                return 2;
-            }
-            catch (SpaceManagerException ex)
-            {
-                errWriter.WriteLine("Error: " + ex.Message);
-                return 1;
-            }
-            catch (SpaceManifestException ex)
-            {
-                errWriter.WriteLine("Error: " + ex.Message);
-                return 1;
-            }
-            catch (SpaceJsonException ex)
-            {
-                errWriter.WriteLine("Error: " + ex.Message);
-                return 1;
-            }
-            catch (IOException ex)
-            {
-                errWriter.WriteLine("Error: " + ex.Message);
-                return 1;
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                errWriter.WriteLine("Error: " + ex.Message);
-                return 1;
+                catch (NebulaJsonException ex)
+                {
+                    errWriter.WriteLine("Error: " + ex.Message);
+                    return 1;
+                }
+                catch (IOException ex)
+                {
+                    errWriter.WriteLine("Error: " + ex.Message);
+                    return 1;
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    errWriter.WriteLine("Error: " + ex.Message);
+                    return 1;
+                }
             }
         }
 
@@ -93,26 +106,27 @@ namespace Era.M1.Loader
             {
                 return;
             }
-            writer.WriteLine("Era Space Commands:");
-            writer.WriteLine("  era load <name>[@ver] ... to Space [options]");
-            writer.WriteLine("  era unload <name> ... from Space [--purge] [--global] [--dry-run]");
-            writer.WriteLine("  era space list [--global] [--json]");
-            writer.WriteLine("  era space search [query] [--json]");
-            writer.WriteLine("  era space info <name> [--json]");
-            writer.WriteLine("  era space remove <name> ... [--purge] [--global] [--dry-run]");
-            writer.WriteLine("  era space update [name ...] [--offline] [--no-experimental] [--dry-run]");
-            writer.WriteLine("  era space sync [--frozen] [--offline] [--no-experimental] [--from <dir>] [--dry-run]");
-            writer.WriteLine("  era space doctor [--json] [--global] [--no-experimental]");
-            writer.WriteLine("  era space clean [--all] [--dry-run]");
-            writer.WriteLine("  era space init [name] [--dir <path>] [--adapter <kind>] [--force]");
+            writer.WriteLine("Era Cosmos Commands (Cosmos = environment, Nebula = package, Star = module):");
+            writer.WriteLine("  era load <name>[@ver] ... [into Cosmos] [options]");
+            writer.WriteLine("  era unload <name> ... [from Cosmos] [--purge] [--global] [--dry-run]");
+            writer.WriteLine("  era cosmos list [--global] [--json]");
+            writer.WriteLine("  era cosmos search [query] [--json]");
+            writer.WriteLine("  era cosmos info <name> [--json]");
+            writer.WriteLine("  era cosmos remove <name> ... [--purge] [--global] [--dry-run]");
+            writer.WriteLine("  era cosmos update [name ...] [--offline] [--no-experimental] [--dry-run]");
+            writer.WriteLine("  era cosmos sync [--frozen] [--offline] [--no-experimental] [--from <dir>] [--dry-run]");
+            writer.WriteLine("  era cosmos doctor [--json] [--global] [--no-experimental]");
+            writer.WriteLine("  era cosmos clean [--all] [--dry-run]");
+            writer.WriteLine("  era cosmos init [name] [--dir <path>] [--adapter <kind>] [--force]");
+            writer.WriteLine("  era cosmos migrate [dir] [--dry-run] [--json]");
             writer.WriteLine();
             writer.WriteLine("Load Options:");
             writer.WriteLine("  --from <dir|zip|url>   Install from a local directory, .zip archive, or HTTPS URL");
-            writer.WriteLine("  --sha256 <hex>         Verify archive or Space tree SHA-256 checksum");
+            writer.WriteLine("  --sha256 <hex>         Verify archive or Nebula tree SHA-256 checksum");
             writer.WriteLine("  --adapter <kind>       Select adapter (inproc_reference, local_runtime, service, native_ffi)");
-            writer.WriteLine("  --frozen               Verify against era.space.lock without modifying it");
+            writer.WriteLine("  --frozen               Verify against era.cosmos.lock without modifying it");
             writer.WriteLine("  --offline              Disable network downloads");
-            writer.WriteLine("  --no-experimental      Reject experimental Spaces or adapters");
+            writer.WriteLine("  --no-experimental      Reject experimental Nebulae or adapters");
             writer.WriteLine("  --global               Install into global active.json instead of project manifest");
             writer.WriteLine("  --dry-run              Validate and plan without writing to store or project files");
             writer.WriteLine("  --json                 Emit machine-readable JSON output");
@@ -126,7 +140,7 @@ namespace Era.M1.Loader
                 return args.Length == 0 ? 2 : 0;
             }
 
-            var opts = new SpaceInstallOptions();
+            var opts = new CosmosInstallOptions();
             string sourceOverride = null;
             bool jsonOutput = false;
             var positional = new List<string>();
@@ -169,7 +183,7 @@ namespace Era.M1.Loader
                 }
                 else if (a.StartsWith("-", StringComparison.Ordinal))
                 {
-                    throw new SpaceUsageException("Unknown option for 'era load': " + a);
+                    throw new CosmosUsageException("Unknown option for 'era load': " + a);
                 }
                 else
                 {
@@ -177,30 +191,51 @@ namespace Era.M1.Loader
                 }
             }
 
-            int toIdx = FindPhraseIndex(positional, "to", "Space");
-            if (toIdx < 0)
+            int count = positional.Count;
+            int toSpaceIdx = FindPhraseIndex(positional, "to", "Space");
+            int intoCosmosIdx = FindPhraseIndex(positional, "into", "Cosmos");
+
+            if (toSpaceIdx >= 0)
             {
-                throw new SpaceUsageException("Expected 'to Space' clause. Usage: era load <name>[@ver] ... to Space [options]");
+                if (toSpaceIdx == 0)
+                {
+                    throw new CosmosUsageException("Specify at least one Nebula (package) name before 'to Space'.");
+                }
+                if (toSpaceIdx + 2 < positional.Count)
+                {
+                    throw new CosmosUsageException("Unexpected argument '" + positional[toSpaceIdx + 2] + "' after 'to Space'.");
+                }
+                CosmosDeprecation.EmitNote("note: 'era load ... to Space' is now 'era load <name>'");
+                count = toSpaceIdx;
             }
-            if (toIdx == 0)
+            else if (intoCosmosIdx >= 0)
             {
-                throw new SpaceUsageException("Specify at least one Space name before 'to Space'.");
-            }
-            if (toIdx + 2 < positional.Count)
-            {
-                throw new SpaceUsageException("Unexpected argument '" + positional[toIdx + 2] + "' after 'to Space'.");
+                if (intoCosmosIdx == 0)
+                {
+                    throw new CosmosUsageException("Specify at least one Nebula (package) name before 'into Cosmos'.");
+                }
+                if (intoCosmosIdx + 2 < positional.Count)
+                {
+                    throw new CosmosUsageException("Unexpected argument '" + positional[intoCosmosIdx + 2] + "' after 'into Cosmos'.");
+                }
+                count = intoCosmosIdx;
             }
 
-            var specs = ExpandSpaceSpecs(positional, toIdx);
+            if (count == 0)
+            {
+                throw new CosmosUsageException("Specify at least one Nebula (package) name. Usage: era load <name>[@ver] ... [options]");
+            }
+
+            var specs = ExpandNebulaSpecs(positional, count);
             if (specs.Count == 0)
             {
-                throw new SpaceUsageException("Specify at least one Space name before 'to Space'.");
+                throw new CosmosUsageException("Specify at least one Nebula (package) name. Usage: era load <name>[@ver] ... [options]");
             }
 
-            var results = new List<SpaceInstallResult>();
+            var results = new List<CosmosInstallResult>();
             for (int i = 0; i < specs.Count; i++)
             {
-                SpaceInstallResult res = SpaceManager.InstallFromSource(
+                CosmosInstallResult res = CosmosManager.InstallFromSource(
                     specs[i].Name,
                     specs[i].VersionConstraint,
                     sourceOverride,
@@ -211,13 +246,13 @@ namespace Era.M1.Loader
 
             if (jsonOutput)
             {
-                var root = new SpaceJsonObject();
+                var root = new NebulaJsonObject();
                 root.Set("ok", true);
                 root.Set("dryRun", opts.DryRun);
                 var list = new List<object>();
                 for (int i = 0; i < results.Count; i++)
                 {
-                    var item = new SpaceJsonObject();
+                    var item = new NebulaJsonObject();
                     item.Set("id", results[i].Manifest.Id);
                     item.Set("version", results[i].Manifest.Version);
                     item.Set("adapter", results[i].IndexEntry.Adapter);
@@ -226,20 +261,20 @@ namespace Era.M1.Loader
                     list.Add(item);
                 }
                 root.Set("loaded", list);
-                stdout.WriteLine(SpaceJson.Serialize(root));
+                stdout.WriteLine(NebulaJson.Serialize(root));
             }
             else
             {
                 for (int i = 0; i < results.Count; i++)
                 {
-                    SpaceInstallResult r = results[i];
+                    CosmosInstallResult r = results[i];
                     string verb = r.DryRun ? "Would load" : "Loaded";
                     stdout.WriteLine(
                         verb + " " + r.Manifest.Id + "@" + r.Manifest.Version +
                         " (adapter: " + r.IndexEntry.Adapter + ") -> " + r.InstalledPath);
                     for (int d = 0; d < r.Dependencies.Count; d++)
                     {
-                        SpaceInstallResult dep = r.Dependencies[d];
+                        CosmosInstallResult dep = r.Dependencies[d];
                         stdout.WriteLine("  dependency " + dep.Manifest.Id + "@" + dep.Manifest.Version + " -> " + dep.InstalledPath);
                     }
                 }
@@ -248,7 +283,7 @@ namespace Era.M1.Loader
             return 0;
         }
 
-        private static int RunUnload(string[] args, bool requireFromSpace, TextWriter stdout, TextWriter stderr, string workDir)
+        private static int RunUnload(string[] args, TextWriter stdout, TextWriter stderr, string workDir)
         {
             if (args.Length == 0 || HasHelpFlag(args))
             {
@@ -256,7 +291,7 @@ namespace Era.M1.Loader
                 return args.Length == 0 ? 2 : 0;
             }
 
-            var opts = new SpaceUnloadOptions();
+            var opts = new CosmosUnloadOptions();
             bool jsonOutput = false;
             var positional = new List<string>();
 
@@ -281,7 +316,7 @@ namespace Era.M1.Loader
                 }
                 else if (a.StartsWith("-", StringComparison.Ordinal))
                 {
-                    throw new SpaceUsageException("Unknown option: " + a);
+                    throw new CosmosUsageException("Unknown option: " + a);
                 }
                 else
                 {
@@ -290,49 +325,48 @@ namespace Era.M1.Loader
             }
 
             int count = positional.Count;
-            int fromIdx = FindPhraseIndex(positional, "from", "Space");
-            if (requireFromSpace)
+            int fromSpaceIdx = FindPhraseIndex(positional, "from", "Space");
+            int fromCosmosIdx = FindPhraseIndex(positional, "from", "Cosmos");
+
+            if (fromSpaceIdx >= 0)
             {
-                if (fromIdx < 0)
+                if (fromSpaceIdx + 2 < positional.Count)
                 {
-                    throw new SpaceUsageException("Expected 'from Space' clause. Usage: era unload <name> ... from Space [options]");
+                    throw new CosmosUsageException("Unexpected argument '" + positional[fromSpaceIdx + 2] + "' after 'from Space'.");
                 }
-                if (fromIdx + 2 < positional.Count)
-                {
-                    throw new SpaceUsageException("Unexpected argument '" + positional[fromIdx + 2] + "' after 'from Space'.");
-                }
-                count = fromIdx;
+                CosmosDeprecation.EmitNote("note: 'era unload ... from Space' is now 'era unload <name>'");
+                count = fromSpaceIdx;
             }
-            else if (fromIdx >= 0)
+            else if (fromCosmosIdx >= 0)
             {
-                if (fromIdx + 2 < positional.Count)
+                if (fromCosmosIdx + 2 < positional.Count)
                 {
-                    throw new SpaceUsageException("Unexpected argument '" + positional[fromIdx + 2] + "' after 'from Space'.");
+                    throw new CosmosUsageException("Unexpected argument '" + positional[fromCosmosIdx + 2] + "' after 'from Cosmos'.");
                 }
-                count = fromIdx;
+                count = fromCosmosIdx;
             }
 
             if (count == 0)
             {
-                throw new SpaceUsageException("Specify at least one Space name to unload/remove.");
+                throw new CosmosUsageException("Specify at least one Nebula (package) name to unload/remove.");
             }
 
-            var specs = ExpandSpaceSpecs(positional, count);
-            var results = new List<SpaceUnloadResult>();
+            var specs = ExpandNebulaSpecs(positional, count);
+            var results = new List<CosmosUnloadResult>();
             for (int i = 0; i < specs.Count; i++)
             {
-                results.Add(SpaceManager.Unload(specs[i].Name, workDir, opts));
+                results.Add(CosmosManager.Unload(specs[i].Name, workDir, opts));
             }
 
             if (jsonOutput)
             {
-                var root = new SpaceJsonObject();
+                var root = new NebulaJsonObject();
                 root.Set("ok", true);
                 root.Set("dryRun", opts.DryRun);
                 var list = new List<object>();
                 for (int i = 0; i < results.Count; i++)
                 {
-                    var item = new SpaceJsonObject();
+                    var item = new NebulaJsonObject();
                     item.Set("id", results[i].Id);
                     item.Set("version", results[i].Version ?? string.Empty);
                     item.Set("purged", results[i].PurgedFromStore);
@@ -340,13 +374,13 @@ namespace Era.M1.Loader
                     list.Add(item);
                 }
                 root.Set("unloaded", list);
-                stdout.WriteLine(SpaceJson.Serialize(root));
+                stdout.WriteLine(NebulaJson.Serialize(root));
             }
             else
             {
                 for (int i = 0; i < results.Count; i++)
                 {
-                    SpaceUnloadResult r = results[i];
+                    CosmosUnloadResult r = results[i];
                     string verb = opts.DryRun ? "Would unload" : "Unloaded";
                     string suffix = r.PurgedFromStore ? " (purged from store)" : string.Empty;
                     stdout.WriteLine(verb + " " + r.Id + (string.IsNullOrEmpty(r.Version) ? string.Empty : "@" + r.Version) + suffix);
@@ -356,7 +390,7 @@ namespace Era.M1.Loader
             return 0;
         }
 
-        private static int RunSpaceSubcommand(string[] args, TextWriter stdout, TextWriter stderr, string workDir)
+        private static int RunCosmosSubcommand(string[] args, TextWriter stdout, TextWriter stderr, string workDir)
         {
             if (args.Length == 0)
             {
@@ -385,7 +419,7 @@ namespace Era.M1.Loader
             }
             if (string.Equals(sub, "remove", StringComparison.OrdinalIgnoreCase))
             {
-                return RunUnload(rest, false, stdout, stderr, workDir);
+                return RunUnload(rest, stdout, stderr, workDir);
             }
             if (string.Equals(sub, "update", StringComparison.OrdinalIgnoreCase))
             {
@@ -407,9 +441,13 @@ namespace Era.M1.Loader
             {
                 return RunInit(rest, stdout, workDir);
             }
+            if (string.Equals(sub, "migrate", StringComparison.OrdinalIgnoreCase))
+            {
+                return RunMigrate(rest, stdout, workDir);
+            }
 
-            throw new SpaceUsageException(
-                "Unknown 'era space' subcommand '" + sub + "'. Expected: list, search, info, remove, update, sync, doctor, clean, init.");
+            throw new CosmosUsageException(
+                "Unknown 'era cosmos' subcommand '" + sub + "'. Expected: list, search, info, remove, update, sync, doctor, clean, init, migrate.");
         }
 
         private static int RunList(string[] args, TextWriter stdout, string workDir)
@@ -433,32 +471,32 @@ namespace Era.M1.Loader
                 }
                 else
                 {
-                    throw new SpaceUsageException("Unknown argument for 'era space list': " + args[i]);
+                    throw new CosmosUsageException("Unknown argument for 'era cosmos list': " + args[i]);
                 }
             }
 
-            List<SpaceListItem> items = SpaceManager.List(workDir, global, null);
+            List<CosmosListItem> items = CosmosManager.List(workDir, global, null);
             if (jsonOutput)
             {
-                var root = new SpaceJsonObject();
+                var root = new NebulaJsonObject();
                 var list = new List<object>();
                 for (int i = 0; i < items.Count; i++)
                 {
                     list.Add(items[i].ToJsonObject());
                 }
-                root.Set("spaces", list);
-                stdout.WriteLine(SpaceJson.Serialize(root));
+                root.Set("nebulae", list);
+                stdout.WriteLine(NebulaJson.Serialize(root));
                 return 0;
             }
 
             if (items.Count == 0)
             {
-                stdout.WriteLine("No Spaces loaded. Try: era load echo to Space");
+                stdout.WriteLine("No Nebulae (packages) loaded. Try: era load echo");
                 return 0;
             }
             for (int i = 0; i < items.Count; i++)
             {
-                SpaceListItem it = items[i];
+                CosmosListItem it = items[i];
                 string scope = it.Global ? "global" : (it.Direct ? "direct" : "dep");
                 string exp = it.Experimental ? " [experimental]" : string.Empty;
                 stdout.WriteLine(it.Id + "@" + it.Version + "  adapter=" + it.Adapter + "  (" + scope + ")" + exp);
@@ -483,7 +521,7 @@ namespace Era.M1.Loader
                 }
                 else if (args[i].StartsWith("-", StringComparison.Ordinal))
                 {
-                    throw new SpaceUsageException("Unknown option for 'era space search': " + args[i]);
+                    throw new CosmosUsageException("Unknown option for 'era cosmos search': " + args[i]);
                 }
                 else
                 {
@@ -492,9 +530,9 @@ namespace Era.M1.Loader
             }
 
             string query = string.Join(" ", queryParts.ToArray());
-            List<SpaceCatalogEntry> matches = SpaceManager.Search(query);
-            var matchingBundles = new List<SpaceBundle>();
-            IList<SpaceBundle> allBundles = SpaceCatalog.Bundles;
+            List<NebulaCatalogEntry> matches = CosmosManager.Search(query);
+            var matchingBundles = new List<NebulaBundle>();
+            IList<NebulaBundle> allBundles = NebulaCatalog.Bundles;
             for (int i = 0; i < allBundles.Count; i++)
             {
                 if (query.Length == 0 ||
@@ -507,45 +545,45 @@ namespace Era.M1.Loader
 
             if (jsonOutput)
             {
-                var root = new SpaceJsonObject();
+                var root = new NebulaJsonObject();
                 root.Set("query", query);
                 var entriesJson = new List<object>();
                 for (int i = 0; i < matches.Count; i++)
                 {
-                    var o = new SpaceJsonObject();
+                    var o = new NebulaJsonObject();
                     o.Set("id", matches[i].Id);
                     o.Set("alias", matches[i].PreferredAlias);
                     o.Set("aliases", new List<string>(matches[i].Aliases));
-                    o.Set("exports", new List<string>(matches[i].Exports));
+                    o.Set("stars", new List<string>(matches[i].Stars));
                     o.Set("category", matches[i].Category);
                     o.Set("description", matches[i].Description);
                     o.Set("experimental", matches[i].Experimental);
                     o.Set("builtin", matches[i].Builtin);
                     entriesJson.Add(o);
                 }
-                root.Set("spaces", entriesJson);
+                root.Set("nebulae", entriesJson);
                 var bundlesJson = new List<object>();
                 for (int i = 0; i < matchingBundles.Count; i++)
                 {
-                    var bo = new SpaceJsonObject();
+                    var bo = new NebulaJsonObject();
                     bo.Set("name", matchingBundles[i].Name);
                     bo.Set("description", matchingBundles[i].Description);
-                    bo.Set("spaces", new List<string>(matchingBundles[i].SpaceIds));
+                    bo.Set("nebulae", new List<string>(matchingBundles[i].NebulaIds));
                     bundlesJson.Add(bo);
                 }
                 root.Set("bundles", bundlesJson);
-                stdout.WriteLine(SpaceJson.Serialize(root));
+                stdout.WriteLine(NebulaJson.Serialize(root));
                 return 0;
             }
 
             if (matches.Count == 0 && matchingBundles.Count == 0)
             {
-                stdout.WriteLine("No Spaces matched '" + query + "'.");
+                stdout.WriteLine("No Nebulae (packages) matched '" + query + "'.");
                 return 0;
             }
             for (int i = 0; i < matches.Count; i++)
             {
-                SpaceCatalogEntry e = matches[i];
+                NebulaCatalogEntry e = matches[i];
                 string aliases = e.Aliases.Length > 0 ? " [" + string.Join(", ", e.Aliases) + "]" : string.Empty;
                 stdout.WriteLine(e.Id + aliases + " - " + e.Description);
             }
@@ -554,8 +592,8 @@ namespace Era.M1.Loader
                 stdout.WriteLine("Bundles:");
                 for (int i = 0; i < matchingBundles.Count; i++)
                 {
-                    SpaceBundle b = matchingBundles[i];
-                    stdout.WriteLine("  " + b.Name + " (" + string.Join(", ", b.SpaceIds) + ") - " + b.Description);
+                    NebulaBundle b = matchingBundles[i];
+                    stdout.WriteLine("  " + b.Name + " (" + string.Join(", ", b.NebulaIds) + ") - " + b.Description);
                 }
             }
             return 0;
@@ -578,7 +616,7 @@ namespace Era.M1.Loader
                 }
                 else if (args[i].StartsWith("-", StringComparison.Ordinal))
                 {
-                    throw new SpaceUsageException("Unknown option for 'era space info': " + args[i]);
+                    throw new CosmosUsageException("Unknown option for 'era cosmos info': " + args[i]);
                 }
                 else if (name == null)
                 {
@@ -586,23 +624,23 @@ namespace Era.M1.Loader
                 }
                 else
                 {
-                    throw new SpaceUsageException("Unexpected argument for 'era space info': " + args[i]);
+                    throw new CosmosUsageException("Unexpected argument for 'era cosmos info': " + args[i]);
                 }
             }
             if (string.IsNullOrEmpty(name))
             {
-                throw new SpaceUsageException("Usage: era space info <name> [--json]");
+                throw new CosmosUsageException("Usage: era cosmos info <name> [--json]");
             }
 
-            SpaceInfoReport report = SpaceManager.Info(name, workDir, null);
+            CosmosInfoReport report = CosmosManager.Info(name, workDir, null);
             if (jsonOutput)
             {
-                stdout.WriteLine(SpaceJson.Serialize(report.ToJsonObject()));
+                stdout.WriteLine(NebulaJson.Serialize(report.ToJsonObject()));
                 return 0;
             }
 
-            stdout.WriteLine("Space: " + report.Id);
-            stdout.WriteLine("Status: " + (report.Installed ? "installed" : "not loaded"));
+            stdout.WriteLine("Nebula (package): " + report.Id);
+            stdout.WriteLine("Status: " + (report.Installed ? "loaded" : "not loaded"));
             if (report.Manifest != null)
             {
                 stdout.WriteLine("Version: " + report.Manifest.Version);
@@ -616,10 +654,10 @@ namespace Era.M1.Loader
                     stdout.WriteLine("Adapter: " + report.IndexEntry.Adapter);
                     stdout.WriteLine("Path: " + report.IndexEntry.Path);
                 }
-                if (report.Manifest.Exports.Count > 0)
+                if (report.Manifest.Stars.Count > 0)
                 {
-                    var exportKeys = new List<string>(report.Manifest.Exports.Keys);
-                    stdout.WriteLine("Exports: " + string.Join(", ", exportKeys.ToArray()));
+                    var starKeys = new List<string>(report.Manifest.Stars.Keys);
+                    stdout.WriteLine("Stars (modules): " + string.Join(", ", starKeys.ToArray()));
                 }
             }
             else if (report.CatalogEntry != null)
@@ -630,18 +668,18 @@ namespace Era.M1.Loader
                 {
                     stdout.WriteLine("Aliases: " + string.Join(", ", report.CatalogEntry.Aliases));
                 }
-                if (report.CatalogEntry.Exports.Length > 0)
+                if (report.CatalogEntry.Stars.Length > 0)
                 {
-                    stdout.WriteLine("Exports: " + string.Join(", ", report.CatalogEntry.Exports));
+                    stdout.WriteLine("Stars (modules): " + string.Join(", ", report.CatalogEntry.Stars));
                 }
-                stdout.WriteLine("Load with: " + SpaceCatalog.GetLoadHint(report.Id));
+                stdout.WriteLine("Load with: " + NebulaCatalog.GetLoadHint(report.Id));
             }
             return 0;
         }
 
         private static int RunUpdate(string[] args, TextWriter stdout, string workDir)
         {
-            var opts = new SpaceInstallOptions();
+            var opts = new CosmosInstallOptions();
             bool jsonOutput = false;
             var names = new List<string>();
             string sourceOverride = null;
@@ -686,7 +724,7 @@ namespace Era.M1.Loader
                 }
                 else if (a.StartsWith("-", StringComparison.Ordinal))
                 {
-                    throw new SpaceUsageException("Unknown option for 'era space update': " + a);
+                    throw new CosmosUsageException("Unknown option for 'era cosmos update': " + a);
                 }
                 else
                 {
@@ -698,26 +736,26 @@ namespace Era.M1.Loader
                 opts.ExtraSourceDirs.Add(sourceOverride);
             }
 
-            List<SpaceInstallResult> results = SpaceManager.Update(names, workDir, opts);
+            List<CosmosInstallResult> results = CosmosManager.Update(names, workDir, opts);
             if (jsonOutput)
             {
-                var root = new SpaceJsonObject();
+                var root = new NebulaJsonObject();
                 root.Set("ok", true);
                 var list = new List<object>();
                 for (int i = 0; i < results.Count; i++)
                 {
-                    var o = new SpaceJsonObject();
+                    var o = new NebulaJsonObject();
                     o.Set("id", results[i].Manifest.Id);
                     o.Set("version", results[i].Manifest.Version);
                     list.Add(o);
                 }
                 root.Set("updated", list);
-                stdout.WriteLine(SpaceJson.Serialize(root));
+                stdout.WriteLine(NebulaJson.Serialize(root));
                 return 0;
             }
             if (results.Count == 0)
             {
-                stdout.WriteLine("No Spaces to update.");
+                stdout.WriteLine("No Nebulae to update.");
                 return 0;
             }
             for (int i = 0; i < results.Count; i++)
@@ -729,7 +767,7 @@ namespace Era.M1.Loader
 
         private static int RunSync(string[] args, TextWriter stdout, string workDir)
         {
-            var opts = new SpaceSyncOptions();
+            var opts = new CosmosSyncOptions();
             bool jsonOutput = false;
             for (int i = 0; i < args.Length; i++)
             {
@@ -764,25 +802,25 @@ namespace Era.M1.Loader
                 }
                 else
                 {
-                    throw new SpaceUsageException("Unknown argument for 'era space sync': " + a);
+                    throw new CosmosUsageException("Unknown argument for 'era cosmos sync': " + a);
                 }
             }
 
-            SpaceSyncResult res = SpaceManager.Sync(workDir, opts);
+            CosmosSyncResult res = CosmosManager.Sync(workDir, opts);
             if (jsonOutput)
             {
-                var root = new SpaceJsonObject();
+                var root = new NebulaJsonObject();
                 root.Set("ok", true);
                 root.Set("frozen", opts.Frozen);
                 root.Set("verified", (long)res.VerifiedCount);
                 root.Set("installed", (long)res.InstalledCount);
-                root.Set("spaces", res.SyncedIds);
-                stdout.WriteLine(SpaceJson.Serialize(root));
+                root.Set("nebulae", res.SyncedIds);
+                stdout.WriteLine(NebulaJson.Serialize(root));
                 return 0;
             }
             stdout.WriteLine(string.Format(
                 CultureInfo.InvariantCulture,
-                "Synced {0} Space(s) ({1} verified, {2} installed){3}.",
+                "Synced {0} Nebula(e) ({1} verified, {2} installed){3}.",
                 res.SyncedIds.Count,
                 res.VerifiedCount,
                 res.InstalledCount,
@@ -818,24 +856,24 @@ namespace Era.M1.Loader
                 }
                 else
                 {
-                    throw new SpaceUsageException("Unknown argument for 'era space doctor': " + a);
+                    throw new CosmosUsageException("Unknown argument for 'era cosmos doctor': " + a);
                 }
             }
 
-            SpaceDoctorReport report = SpaceManager.Doctor(workDir, global, noExperimental, null);
+            CosmosDoctorReport report = CosmosManager.Doctor(workDir, global, noExperimental, null);
             if (jsonOutput)
             {
                 stdout.WriteLine(report.ToJson());
             }
             else
             {
-                stdout.WriteLine("Era Space Doctor (" + report.AbiVersion + "): " + (report.Ok ? "OK" : "FAILED"));
-                stdout.WriteLine("  Space home: " + report.SpaceHome);
+                stdout.WriteLine("Era Cosmos Doctor (" + report.AbiVersion + "): " + (report.Ok ? "OK" : "FAILED"));
+                stdout.WriteLine("  Cosmos home: " + report.CosmosHome);
                 if (!string.IsNullOrEmpty(report.ProjectRoot))
                 {
                     stdout.WriteLine("  Project root: " + report.ProjectRoot);
                 }
-                stdout.WriteLine("  Spaces checked: " + report.CheckedCount.ToString(CultureInfo.InvariantCulture));
+                stdout.WriteLine("  Nebulae checked: " + report.CheckedCount.ToString(CultureInfo.InvariantCulture));
                 for (int i = 0; i < report.Warnings.Count; i++)
                 {
                     stdout.WriteLine("  [WARN] " + report.Warnings[i]);
@@ -876,21 +914,21 @@ namespace Era.M1.Loader
                 }
                 else
                 {
-                    throw new SpaceUsageException("Unknown argument for 'era space clean': " + a);
+                    throw new CosmosUsageException("Unknown argument for 'era cosmos clean': " + a);
                 }
             }
 
-            SpaceCleanResult res = SpaceManager.Clean(workDir, cleanAll, dryRun, null);
+            CosmosCleanResult res = CosmosManager.Clean(workDir, cleanAll, dryRun, null);
             if (jsonOutput)
             {
-                var root = new SpaceJsonObject();
+                var root = new NebulaJsonObject();
                 root.Set("ok", true);
                 root.Set("dryRun", dryRun);
                 root.Set("stagingRemoved", (long)res.StagingRemoved);
                 root.Set("cacheRemoved", (long)res.CacheRemoved);
                 root.Set("storeRemoved", (long)res.StoreRemoved);
                 root.Set("removed", res.RemovedPaths);
-                stdout.WriteLine(SpaceJson.Serialize(root));
+                stdout.WriteLine(NebulaJson.Serialize(root));
                 return 0;
             }
             string verb = dryRun ? "Would remove" : "Removed";
@@ -940,7 +978,7 @@ namespace Era.M1.Loader
                 }
                 else if (a.StartsWith("-", StringComparison.Ordinal))
                 {
-                    throw new SpaceUsageException("Unknown option for 'era space init': " + a);
+                    throw new CosmosUsageException("Unknown option for 'era cosmos init': " + a);
                 }
                 else if (name == null)
                 {
@@ -948,29 +986,29 @@ namespace Era.M1.Loader
                 }
                 else
                 {
-                    throw new SpaceUsageException("Unexpected argument for 'era space init': " + a);
+                    throw new CosmosUsageException("Unexpected argument for 'era cosmos init': " + a);
                 }
             }
 
-            SpaceInitResult res = SpaceManager.Init(name, dir, adapter, force);
+            CosmosInitResult res = CosmosManager.Init(name, dir, adapter, force);
             if (jsonOutput)
             {
-                var root = new SpaceJsonObject();
+                var root = new NebulaJsonObject();
                 root.Set("ok", true);
                 root.Set("isProject", res.IsProjectManifest);
-                root.Set("spaceId", res.SpaceId ?? string.Empty);
+                root.Set("nebulaId", res.NebulaId ?? string.Empty);
                 root.Set("directory", res.TargetDirectory);
                 root.Set("files", res.CreatedFiles);
-                stdout.WriteLine(SpaceJson.Serialize(root));
+                stdout.WriteLine(NebulaJson.Serialize(root));
                 return 0;
             }
             if (res.IsProjectManifest)
             {
-                stdout.WriteLine("Initialized Space project in " + res.TargetDirectory);
+                stdout.WriteLine("Initialized Cosmos project in " + res.TargetDirectory);
             }
             else
             {
-                stdout.WriteLine("Initialized Space '" + res.SpaceId + "' in " + res.TargetDirectory);
+                stdout.WriteLine("Initialized Nebula '" + res.NebulaId + "' (package) in " + res.TargetDirectory);
             }
             for (int i = 0; i < res.CreatedFiles.Count; i++)
             {
@@ -979,15 +1017,101 @@ namespace Era.M1.Loader
             return 0;
         }
 
-        private sealed class SpaceSpec
+        private static int RunMigrate(string[] args, TextWriter stdout, string workDir)
+        {
+            string targetDir = workDir;
+            bool hasTargetDir = false;
+            bool dryRun = false;
+            bool jsonOutput = false;
+
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i];
+                if (a == "--dry-run")
+                {
+                    dryRun = true;
+                }
+                else if (a == "--json")
+                {
+                    jsonOutput = true;
+                }
+                else if (IsHelpFlag(a))
+                {
+                    PrintHelp(stdout);
+                    return 0;
+                }
+                else if (a.StartsWith("-", StringComparison.Ordinal))
+                {
+                    throw new CosmosUsageException("Unknown option for 'era cosmos migrate': " + a);
+                }
+                else if (!hasTargetDir)
+                {
+                    hasTargetDir = true;
+                    targetDir = Path.IsPathRooted(a)
+                        ? Path.GetFullPath(a)
+                        : Path.GetFullPath(Path.Combine(workDir, a));
+                }
+                else
+                {
+                    throw new CosmosUsageException("Unexpected argument for 'era cosmos migrate': " + a);
+                }
+            }
+
+            CosmosMigrateResult res = CosmosManager.Migrate(targetDir, dryRun);
+            if (jsonOutput)
+            {
+                var root = new NebulaJsonObject();
+                root.Set("ok", true);
+                root.Set("dryRun", res.DryRun);
+                root.Set("directory", res.TargetDirectory);
+                var list = new List<object>();
+                for (int i = 0; i < res.MigratedFiles.Count; i++)
+                {
+                    CosmosMigratedFile mf = res.MigratedFiles[i];
+                    var o = new NebulaJsonObject();
+                    o.Set("from", mf.FromPath);
+                    o.Set("to", mf.ToPath);
+                    o.Set("rewrites", new List<string>(mf.Rewrites));
+                    list.Add(o);
+                }
+                root.Set("migrated", list);
+                stdout.WriteLine(NebulaJson.Serialize(root));
+                return 0;
+            }
+
+            if (res.MigratedFiles.Count == 0)
+            {
+                stdout.WriteLine("Nothing to migrate in " + res.TargetDirectory + " (already using Cosmos/Nebula names).");
+                return 0;
+            }
+
+            string verb = res.DryRun ? "Would migrate" : "Migrated";
+            for (int i = 0; i < res.MigratedFiles.Count; i++)
+            {
+                CosmosMigratedFile mf = res.MigratedFiles[i];
+                string rewriteSuffix = mf.Rewrites.Count > 0
+                    ? " (" + string.Join(", ", mf.Rewrites.ToArray()) + ")"
+                    : string.Empty;
+                stdout.WriteLine("  " + verb + " " + mf.FromPath + " -> " + mf.ToPath + rewriteSuffix);
+            }
+            stdout.WriteLine(string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} {1} file(s) in {2}.",
+                verb,
+                res.MigratedFiles.Count,
+                res.TargetDirectory));
+            return 0;
+        }
+
+        private sealed class NebulaSpec
         {
             public string Name;
             public string VersionConstraint;
         }
 
-        private static List<SpaceSpec> ExpandSpaceSpecs(List<string> positional, int count)
+        private static List<NebulaSpec> ExpandNebulaSpecs(List<string> positional, int count)
         {
-            var specs = new List<SpaceSpec>();
+            var specs = new List<NebulaSpec>();
             for (int i = 0; i < count; i++)
             {
                 string[] pieces = positional[i].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
@@ -1007,24 +1131,24 @@ namespace Era.M1.Loader
                         ver = raw.Substring(at + 1).Trim();
                         if (ver.Length == 0)
                         {
-                            throw new SpaceUsageException("Missing version after '@' in '" + raw + "'.");
+                            throw new CosmosUsageException("Missing version after '@' in '" + raw + "'.");
                         }
                     }
 
-                    SpaceBundle bundle;
-                    if (SpaceCatalog.TryGetBundle(name, out bundle))
+                    NebulaBundle bundle;
+                    if (NebulaCatalog.TryGetBundle(name, out bundle))
                     {
-                        for (int b = 0; b < bundle.SpaceIds.Length; b++)
+                        for (int b = 0; b < bundle.NebulaIds.Length; b++)
                         {
-                            var s = new SpaceSpec();
-                            s.Name = bundle.SpaceIds[b];
+                            var s = new NebulaSpec();
+                            s.Name = bundle.NebulaIds[b];
                             s.VersionConstraint = ver;
                             specs.Add(s);
                         }
                     }
                     else
                     {
-                        var s = new SpaceSpec();
+                        var s = new NebulaSpec();
                         s.Name = name;
                         s.VersionConstraint = ver;
                         specs.Add(s);
@@ -1056,7 +1180,7 @@ namespace Era.M1.Loader
                 string parsed = a.Substring(prefix.Length);
                 if (parsed.Length == 0)
                 {
-                    throw new SpaceUsageException("Option '" + flag + "' requires a non-empty value.");
+                    throw new CosmosUsageException("Option '" + flag + "' requires a non-empty value.");
                 }
                 value = parsed;
                 return true;
@@ -1065,7 +1189,7 @@ namespace Era.M1.Loader
             {
                 if (index + 1 >= args.Length)
                 {
-                    throw new SpaceUsageException("Option '" + flag + "' requires a value.");
+                    throw new CosmosUsageException("Option '" + flag + "' requires a value.");
                 }
                 index++;
                 value = args[index];

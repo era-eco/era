@@ -4488,27 +4488,27 @@ namespace Era.M1.Compiler.Sema
                     paramTypes = new EraType[] { EraType.Int32 };
                     returnType = EraType.String;
                     return;
-                case NativeSyscalls.SpaceOpen:
+                case NativeSyscalls.NebulaOpen:
                     paramTypes = new EraType[] { EraType.String, EraType.String };
                     returnType = EraType.Int64;
                     return;
-                case NativeSyscalls.SpaceCall:
+                case NativeSyscalls.NebulaCall:
                     paramTypes = new EraType[] { EraType.Int64, EraType.String, EraType.String };
                     returnType = EraType.String;
                     return;
-                case NativeSyscalls.SpaceCallBin:
+                case NativeSyscalls.NebulaCallBin:
                     paramTypes = new EraType[] { EraType.Int64, EraType.String, EraType.ListOf(EraType.Double), EraType.String };
                     returnType = EraType.ListOf(EraType.Double);
                     return;
-                case NativeSyscalls.SpaceClose:
+                case NativeSyscalls.NebulaClose:
                     paramTypes = new EraType[] { EraType.Int64 };
                     returnType = EraType.Void;
                     return;
-                case NativeSyscalls.SpaceInfo:
+                case NativeSyscalls.NebulaInfo:
                     paramTypes = new EraType[] { EraType.String };
                     returnType = EraType.String;
                     return;
-                case NativeSyscalls.SpaceAvailable:
+                case NativeSyscalls.NebulaAvailable:
                     paramTypes = new EraType[] { EraType.String };
                     returnType = EraType.Boolean;
                     return;

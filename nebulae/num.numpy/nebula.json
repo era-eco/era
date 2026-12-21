@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "num.numpy",
   "version": "1.0.0",
-  "abiVersion": "space-abi-1",
-  "name": "NumPy Numerical Space",
+  "abiVersion": "nebula-abi-1",
+  "name": "NumPy Numerical Nebula",
   "description": "N-dimensional numerical arrays, vectorized math, statistics, and linear algebra for ERA.",
   "license": "MIT",
   "experimental": false,
@@ -23,12 +23,13 @@
   ],
   "adapter": {
     "kind": "inproc_reference",
-    "protocol": "space-abi-1",
+    "protocol": "nebula-abi-1",
     "timeoutMs": 30000,
     "experimental": false
   },
-  "exports": {
+  "stars": {
     "NumPy": "facades/numpy.era",
+    "era.nebula.num.numpy": "facades/numpy.era",
     "era.space.num.numpy": "facades/numpy.era"
   }
 }

@@ -262,7 +262,7 @@ function main {
 
 ## 8. Error Handling (`try` / `catch` / `finally` / `throw` / `throws` / `fail`)
 
-Built-in error types live in `stdlib/errors/errors.era` (auto-loaded, or import explicitly with `use Errors`): `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError`, and `SpaceError`.
+Built-in error types live in `stdlib/errors/errors.era` (auto-loaded, or import explicitly with `use Errors`): `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError`, and `NebulaError` (the legacy alias `SpaceError` remains supported for one release).
 
 - Declare thrown error types on a function with `throws Type1, Type2`.
 - Raise an error with `throw new SomeError("message");`, rethrow inside `catch` with bare `throw;`, or raise a quick message error with `fail "message";`.
@@ -317,10 +317,11 @@ function main {
 
 ## 9. Modules (`use`)
 
-Import standard library modules, Core EDK packages, Spaces, or your own files with `use` at the top of a file:
+Import standard library modules, Core EDK packages, Nebulae (packages) and their Stars (modules), or your own files with `use` at the top of a file:
 
 - **Standard library:** `use System`, `use Math`, `use Io`, `use Collections`, `use Stream`, `use Time`, `use Errors`, `use Types`
 - **Core EDK packages:** `use era.base`, `use era.data`, `use era.logging`, `use era.security`, `use era.compiler` (or specific files such as `use era.data.json`)
+- **Nebulae (packages) and Stars (modules):** Load a Nebula into your project's Cosmos (environment) with `era load <name>`, then import a Star with `use` (for example `use EchoSpace` or `use NumPy`). Legacy `Space` commands and file names remain supported for one release with a one-line note.
 - **Local modules:** Dotted path `use helpers.math` (resolves `helpers/math.era` or `helpers/math/math.era`) or relative file path `use "./utils.era"`
 
 ```era

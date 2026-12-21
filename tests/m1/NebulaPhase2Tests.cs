@@ -12,7 +12,7 @@ using Era.M1.Vm;
 
 namespace Era.M1.Tests
 {
-    public sealed class SpacePhase2Tests
+    public sealed class NebulaPhase2Tests
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
@@ -20,22 +20,25 @@ namespace Era.M1.Tests
         {
             public readonly string Root;
             public readonly string ProjectDir;
-            public readonly string SpaceHome;
-            private readonly string _prevSpaceHome;
+            public readonly string CosmosHome;
+            private readonly string _prevCosmosHome;
+            private readonly string _prevLegacySpaceHome;
             private readonly string _prevEraRoot;
 
             public TempScope(string prefix, string repoRoot)
             {
                 Root = Path.Combine(
                     Path.GetTempPath(),
-                    "era_space_p2_" + prefix + "_" + Guid.NewGuid().ToString("N"));
+                    "era_nebula_p2_" + prefix + "_" + Guid.NewGuid().ToString("N"));
                 ProjectDir = Path.Combine(Root, "project");
-                SpaceHome = Path.Combine(Root, "space_home");
+                CosmosHome = Path.Combine(Root, "cosmos_home");
                 Directory.CreateDirectory(ProjectDir);
-                Directory.CreateDirectory(SpaceHome);
-                _prevSpaceHome = Environment.GetEnvironmentVariable(SpacePathResolver.SpaceHomeEnvVar);
+                Directory.CreateDirectory(CosmosHome);
+                _prevCosmosHome = Environment.GetEnvironmentVariable(CosmosPathResolver.CosmosHomeEnvVar);
+                _prevLegacySpaceHome = Environment.GetEnvironmentVariable(CosmosPathResolver.LegacySpaceHomeEnvVar);
                 _prevEraRoot = Environment.GetEnvironmentVariable("ERA_ROOT");
-                Environment.SetEnvironmentVariable(SpacePathResolver.SpaceHomeEnvVar, SpaceHome);
+                Environment.SetEnvironmentVariable(CosmosPathResolver.CosmosHomeEnvVar, CosmosHome);
+                Environment.SetEnvironmentVariable(CosmosPathResolver.LegacySpaceHomeEnvVar, null);
                 if (!string.IsNullOrEmpty(repoRoot))
                 {
                     Environment.SetEnvironmentVariable("ERA_ROOT", repoRoot);
@@ -56,7 +59,8 @@ namespace Era.M1.Tests
 
             public void Dispose()
             {
-                Environment.SetEnvironmentVariable(SpacePathResolver.SpaceHomeEnvVar, _prevSpaceHome);
+                Environment.SetEnvironmentVariable(CosmosPathResolver.CosmosHomeEnvVar, _prevCosmosHome);
+                Environment.SetEnvironmentVariable(CosmosPathResolver.LegacySpaceHomeEnvVar, _prevLegacySpaceHome);
                 Environment.SetEnvironmentVariable("ERA_ROOT", _prevEraRoot);
                 try
                 {
@@ -76,11 +80,11 @@ namespace Era.M1.Tests
             return text == null ? string.Empty : text.Replace("\r\n", "\n");
         }
 
-        private static int RunSpaceCli(string workDir, out string stdOut, out string stdErr, params string[] args)
+        private static int RunCosmosCli(string workDir, out string stdOut, out string stdErr, params string[] args)
         {
             StringWriter outSw = new StringWriter();
             StringWriter errSw = new StringWriter();
-            int code = SpaceCli.Run(args, outSw, errSw, workDir);
+            int code = CosmosCli.Run(args, outSw, errSw, workDir);
             stdOut = NormalizeLines(outSw.ToString());
             stdErr = NormalizeLines(errSw.ToString());
             return code;
@@ -111,7 +115,7 @@ namespace Era.M1.Tests
             ErabModule loaded = ErabReader.Deserialize(raw);
             ErabValidator.Validate(loaded);
 
-            SpaceRuntimePolicy policy = new SpaceRuntimePolicy();
+            CosmosRuntimePolicy policy = new CosmosRuntimePolicy();
             policy.WorkingDirectory = workingDirectory;
 
             StringWriter sw = new StringWriter();
@@ -127,27 +131,27 @@ namespace Era.M1.Tests
             return NormalizeLines(sw.ToString());
         }
 
-        private static void LoadPhase2Spaces(string projectDir, string repoRoot)
+        private static void LoadPhase2Nebulae(string projectDir, string repoRoot)
         {
-            string spacesDir = Path.Combine(repoRoot, "spaces");
-            string numpyDir = Path.Combine(spacesDir, "num.numpy");
-            string pandasDir = Path.Combine(spacesDir, "data.pandas");
-            string matplotDir = Path.Combine(spacesDir, "viz.matplotlib");
+            string nebulaeDir = Path.Combine(repoRoot, "nebulae");
+            string numpyDir = Path.Combine(nebulaeDir, "num.numpy");
+            string pandasDir = Path.Combine(nebulaeDir, "data.pandas");
+            string matplotDir = Path.Combine(nebulaeDir, "viz.matplotlib");
 
             string stdout;
             string stderr;
-            int c1 = RunSpaceCli(projectDir, out stdout, out stderr, "load", "numpy", "to", "Space", "--from", numpyDir);
+            int c1 = RunCosmosCli(projectDir, out stdout, out stderr, "load", "numpy", "--from", numpyDir);
             Assert.Equal(0, c1, "load numpy failed: " + stderr);
 
-            int c2 = RunSpaceCli(projectDir, out stdout, out stderr, "load", "pandas", "to", "Space", "--from", pandasDir);
+            int c2 = RunCosmosCli(projectDir, out stdout, out stderr, "load", "pandas", "--from", pandasDir);
             Assert.Equal(0, c2, "load pandas failed: " + stderr);
 
-            int c3 = RunSpaceCli(projectDir, out stdout, out stderr, "load", "matplot", "to", "Space", "--from", matplotDir);
+            int c3 = RunCosmosCli(projectDir, out stdout, out stderr, "load", "matplot", "--from", matplotDir);
             Assert.Equal(0, c3, "load matplot failed: " + stderr);
         }
 
         [Test]
-        public void SpacePhase2_Cli_InstallNumpyPandasMatplot_TransitiveDeps_LockAndDoctor()
+        public void NebulaPhase2_Cli_InstallNumpyPandasMatplot_TransitiveDeps_LockAndDoctor()
         {
             string repoRoot = TestToolRunner.FindRepoRoot();
             using (TempScope scope = new TempScope("cli_deps", repoRoot))
@@ -155,62 +159,62 @@ namespace Era.M1.Tests
                 string stdout;
                 string stderr;
 
-                // Installing pandas without --from resolves local repo spaces/data.pandas AND transitive num.numpy
-                int loadPandas = RunSpaceCli(scope.ProjectDir, out stdout, out stderr, "load", "pandas", "to", "Space");
+                // Installing pandas without --from resolves local repo nebulae/data.pandas AND transitive num.numpy
+                int loadPandas = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "pandas");
                 Assert.Equal(0, loadPandas, "era load pandas failed: " + stderr);
 
-                string indexPath = SpacePathResolver.GetProjectIndexPath(scope.ProjectDir);
-                string lockPath = SpacePathResolver.GetLockfilePath(scope.ProjectDir);
-                Assert.True(File.Exists(indexPath), ".era/space/index.json should exist after load pandas");
-                Assert.True(File.Exists(lockPath), "era.space.lock should exist after load pandas");
+                string indexPath = CosmosPathResolver.GetProjectIndexPath(scope.ProjectDir);
+                string lockPath = CosmosPathResolver.GetLockfilePath(scope.ProjectDir);
+                Assert.True(File.Exists(indexPath), ".era/cosmos/index.json should exist after load pandas");
+                Assert.True(File.Exists(lockPath), "era.cosmos.lock should exist after load pandas");
 
-                SpaceProjectIndex idxAfterPandas = SpaceProjectIndex.Load(indexPath);
-                SpaceIndexEntry pandasIdxEntry;
-                SpaceIndexEntry numpyIdxEntry;
-                Assert.True(idxAfterPandas.TryFindSpace("data.pandas", out pandasIdxEntry), "index must contain data.pandas");
-                Assert.True(idxAfterPandas.TryFindSpace("num.numpy", out numpyIdxEntry), "index must contain transitive dependency num.numpy");
+                CosmosProjectIndex idxAfterPandas = CosmosProjectIndex.Load(indexPath);
+                CosmosIndexEntry pandasIdxEntry;
+                CosmosIndexEntry numpyIdxEntry;
+                Assert.True(idxAfterPandas.TryFindNebula("data.pandas", out pandasIdxEntry), "index must contain data.pandas");
+                Assert.True(idxAfterPandas.TryFindNebula("num.numpy", out numpyIdxEntry), "index must contain transitive dependency num.numpy");
 
-                SpaceLockfile lockAfterPandas = SpaceLockfile.Load(lockPath);
-                SpaceLockEntry pandasLock = lockAfterPandas.Find("data.pandas");
-                SpaceLockEntry numpyLock = lockAfterPandas.Find("num.numpy");
+                CosmosLockfile lockAfterPandas = CosmosLockfile.Load(lockPath);
+                CosmosLockEntry pandasLock = lockAfterPandas.Find("data.pandas");
+                CosmosLockEntry numpyLock = lockAfterPandas.Find("num.numpy");
                 Assert.True(pandasLock != null, "lockfile must contain data.pandas");
                 Assert.True(numpyLock != null, "lockfile must contain transitive num.numpy");
                 Assert.True(pandasLock.Direct, "data.pandas should be marked direct");
                 Assert.False(numpyLock.Direct, "num.numpy should initially be marked transitive (Direct=false)");
 
                 // Now load numpy explicitly + matplot
-                int loadNumpyMatplot = RunSpaceCli(scope.ProjectDir, out stdout, out stderr, "load", "numpy", "matplot", "to", "Space");
+                int loadNumpyMatplot = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "numpy", "matplot");
                 Assert.Equal(0, loadNumpyMatplot, "era load numpy matplot failed: " + stderr);
 
-                SpaceProjectIndex idxFinal = SpaceProjectIndex.Load(indexPath);
-                SpaceIndexEntry finalNumpy;
-                SpaceIndexEntry finalPandas;
-                SpaceIndexEntry finalMatplot;
-                Assert.True(idxFinal.TryFindSpace("num.numpy", out finalNumpy), "final index contains num.numpy");
-                Assert.True(idxFinal.TryFindSpace("data.pandas", out finalPandas), "final index contains data.pandas");
-                Assert.True(idxFinal.TryFindSpace("viz.matplotlib", out finalMatplot), "final index contains viz.matplotlib");
+                CosmosProjectIndex idxFinal = CosmosProjectIndex.Load(indexPath);
+                CosmosIndexEntry finalNumpy;
+                CosmosIndexEntry finalPandas;
+                CosmosIndexEntry finalMatplot;
+                Assert.True(idxFinal.TryFindNebula("num.numpy", out finalNumpy), "final index contains num.numpy");
+                Assert.True(idxFinal.TryFindNebula("data.pandas", out finalPandas), "final index contains data.pandas");
+                Assert.True(idxFinal.TryFindNebula("viz.matplotlib", out finalMatplot), "final index contains viz.matplotlib");
 
-                SpaceLockfile lockFinal = SpaceLockfile.Load(lockPath);
+                CosmosLockfile lockFinal = CosmosLockfile.Load(lockPath);
                 Assert.True(lockFinal.Find("viz.matplotlib") != null, "final lockfile contains viz.matplotlib");
 
-                int syncFrozen = RunSpaceCli(scope.ProjectDir, out stdout, out stderr, "space", "sync", "--frozen");
-                Assert.Equal(0, syncFrozen, "space sync --frozen failed: " + stderr);
+                int syncFrozen = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "cosmos", "sync", "--frozen");
+                Assert.Equal(0, syncFrozen, "cosmos sync --frozen failed: " + stderr);
 
-                int doctorCode = RunSpaceCli(scope.ProjectDir, out stdout, out stderr, "space", "doctor", "--json");
-                Assert.Equal(0, doctorCode, "space doctor --json failed: " + stderr + "\n" + stdout);
-                SpaceJsonObject docObj = SpaceJson.ParseObject(stdout);
+                int doctorCode = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "cosmos", "doctor", "--json");
+                Assert.Equal(0, doctorCode, "cosmos doctor --json failed: " + stderr + "\n" + stdout);
+                NebulaJsonObject docObj = NebulaJson.ParseObject(stdout);
                 Assert.True(docObj.GetBool("ok", false), "doctor ok should be true");
-                Assert.Equal("space-abi-1", docObj.GetString("abiVersion"), "doctor abiVersion");
+                Assert.Equal("nebula-abi-1", docObj.GetString("abiVersion"), "doctor abiVersion");
             }
         }
 
         [Test]
-        public void SpacePhase2_NumPy_And_LinAlg_EndToEnd()
+        public void NebulaPhase2_NumPy_And_LinAlg_EndToEnd()
         {
             string repoRoot = TestToolRunner.FindRepoRoot();
             using (TempScope scope = new TempScope("numpy_e2e", repoRoot))
             {
-                LoadPhase2Spaces(scope.ProjectDir, repoRoot);
+                LoadPhase2Nebulae(scope.ProjectDir, repoRoot);
 
                 string src =
                     "use NumPy\n" +
@@ -268,12 +272,12 @@ namespace Era.M1.Tests
         }
 
         [Test]
-        public void SpacePhase2_Pandas_DataFrame_Operations_And_Errors()
+        public void NebulaPhase2_Pandas_DataFrame_Operations_And_Errors()
         {
             string repoRoot = TestToolRunner.FindRepoRoot();
             using (TempScope scope = new TempScope("pandas_e2e", repoRoot))
             {
-                LoadPhase2Spaces(scope.ProjectDir, repoRoot);
+                LoadPhase2Nebulae(scope.ProjectDir, repoRoot);
 
                 string src =
                     "use Pandas\n" +
@@ -305,8 +309,8 @@ namespace Era.M1.Tests
                     "        df.close();\n" +
                     "        try {\n" +
                     "            df.toMarkdown();\n" +
-                    "        } catch SpaceError as spErr {\n" +
-                    "            print \"closed_err:\", spErr.getKind();\n" +
+                    "        } catch NebulaError as nebErr {\n" +
+                    "            print \"closed_err:\", nebErr.getKind();\n" +
                     "        }\n" +
                     "    }\n" +
                     "}\n";
@@ -326,17 +330,17 @@ namespace Era.M1.Tests
                 Assert.Contains("desc_rows: 1\n", output, "describe row count for 1 numeric column");
                 Assert.Contains("dept,salary_mean", output, "toCsv header");
                 Assert.Contains("missing_col: InvalidArgumentError\n", output, "missing column throws InvalidArgumentError");
-                Assert.Contains("closed_err: SpaceError\n", output, "closed DataFrame throws SpaceError");
+                Assert.Contains("closed_err: NebulaError\n", output, "closed DataFrame throws NebulaError");
             }
         }
 
         [Test]
-        public void SpacePhase2_MatPlot_SvgAndHtml_Generation_And_Save()
+        public void NebulaPhase2_MatPlot_SvgAndHtml_Generation_And_Save()
         {
             string repoRoot = TestToolRunner.FindRepoRoot();
             using (TempScope scope = new TempScope("matplot_e2e", repoRoot))
             {
-                LoadPhase2Spaces(scope.ProjectDir, repoRoot);
+                LoadPhase2Nebulae(scope.ProjectDir, repoRoot);
 
                 string svgOutPath = Path.Combine(scope.ProjectDir, "chart.svg").Replace('\\', '/');
                 string htmlOutPath = Path.Combine(scope.ProjectDir, "chart.html").Replace('\\', '/');
@@ -392,28 +396,28 @@ namespace Era.M1.Tests
         }
 
         [Test]
-        public void SpacePhase2_DataScienceDemo_CompilesAndRunsCleanly()
+        public void NebulaPhase2_DataScienceDemo_CompilesAndRunsCleanly()
         {
             string repoRoot = TestToolRunner.FindRepoRoot();
-            string demoPath = Path.Combine(Path.Combine(repoRoot, "examples"), "space_datascience_demo.era");
+            string demoPath = Path.Combine(Path.Combine(repoRoot, "examples"), "nebula_datascience_demo.era");
             Assert.True(File.Exists(demoPath), "Expected demo example at " + demoPath);
 
             using (TempScope scope = new TempScope("demo_e2e", repoRoot))
             {
-                LoadPhase2Spaces(scope.ProjectDir, repoRoot);
+                LoadPhase2Nebulae(scope.ProjectDir, repoRoot);
 
                 string demoSource = File.ReadAllText(demoPath, Utf8NoBom);
-                string projectDemoPath = scope.WriteProjectFile("space_datascience_demo.era", demoSource);
+                string projectDemoPath = scope.WriteProjectFile("nebula_datascience_demo.era", demoSource);
                 ErabModule demoMod;
                 string demoOut = CompileRoundTripAndRun(demoSource, projectDemoPath, scope.ProjectDir, out demoMod);
 
-                Assert.Equal(ErabModule.V16MinorVersion, demoMod.MinorVersion, "space_datascience_demo.era emits v1.6 with line tables");
-                Assert.Equal(ErabModule.V15MinorVersion, CompileViaLoaderNoLines(demoSource, projectDemoPath).MinorVersion, "space_datascience_demo.era emits v1.5 without line tables");
-                Assert.Contains("Spaces available: true true true\n", demoOut, "Demo Spaces available");
+                Assert.Equal(ErabModule.V16MinorVersion, demoMod.MinorVersion, "nebula_datascience_demo.era emits v1.6 with line tables");
+                Assert.Equal(ErabModule.V15MinorVersion, CompileViaLoaderNoLines(demoSource, projectDemoPath).MinorVersion, "nebula_datascience_demo.era emits v1.5 without line tables");
+                Assert.Contains("Nebulae available: true true true\n", demoOut, "Demo Nebulae available");
                 Assert.Contains("dot(x, y): 40\n", demoOut, "Demo dot(x, y)");
                 Assert.Contains("matmul(0,0): 2 det(A): 5 solve(A,b): 1 3\n", demoOut, "Demo matmul/det/solve");
                 Assert.Contains("| region | revenue_mean |", demoOut, "Demo groupMean markdown");
-                Assert.Contains("Caught SpaceError after close:", demoOut, "Demo SpaceError catch");
+                Assert.Contains("Caught NebulaError after close:", demoOut, "Demo NebulaError catch");
                 Assert.Contains("DataFrame open after close: false\n", demoOut, "Demo DataFrame close");
             }
         }
