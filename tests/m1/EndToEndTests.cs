@@ -352,7 +352,6 @@ namespace Era.M1.Tests
                 new string[] { "return_value_in_void", "function v.\n    return 1.\n" },
                 new string[] { "bare_return_in_int_func", "function f returns int.\n    return.\n" },
                 new string[] { "missing_return_in_braced_int_func", "function f returns int {\n    x = 1;\n}\n" },
-                new string[] { "unreachable_after_return_braced", "function f returns int {\n    return 1;\n    print 2;\n}\n" },
                 new string[] { "undefined_variable", "print unknownVar.\n" },
                 new string[] { "self_referential_first_assign", "x = x + 1.\n" },
                 new string[] { "self_referential_typed_decl", "int x = x + 1.\n" },
@@ -379,6 +378,26 @@ namespace Era.M1.Tests
                     Assert.Contains(fileName, res.StdErr, caseName + ": diagnostic should include filename");
                     Assert.Contains("error:", res.StdErr.ToLowerInvariant(), caseName + ": diagnostic should include 'error:'");
                 }
+            }
+
+            // Unreachable code after return is a Guardian warning by default and an error under --strict.
+            using (TempWorkspace ws = new TempWorkspace())
+            {
+                string fileName = "unreachable_after_return_braced.era";
+                string eraPath = ws.WriteFile(fileName, "function f returns int {\n    return 1;\n    print 2;\n}\n");
+                string erabPath = ws.PathOf("unreachable_after_return_braced.erab");
+
+                ToolResult warnRes = RunTool("erac.exe", ws.Root, eraPath);
+                Assert.Equal(0, warnRes.ExitCode, "unreachable_after_return_braced default compile should exit 0, stderr=" + warnRes.StdErr);
+                Assert.True(File.Exists(erabPath), "unreachable_after_return_braced default compile should produce .erab");
+                Assert.Contains(fileName, warnRes.StdErr, "unreachable_after_return_braced warning should include filename");
+                Assert.Contains("warning:", warnRes.StdErr.ToLowerInvariant(), "unreachable_after_return_braced warning should include 'warning:'");
+
+                ToolResult strictRes = RunTool("erac.exe", ws.Root, "--strict", eraPath);
+                Assert.Equal(1, strictRes.ExitCode, "unreachable_after_return_braced --strict should exit 1, stderr=" + strictRes.StdErr);
+                Assert.False(File.Exists(erabPath), "unreachable_after_return_braced --strict must delete stale .erab");
+                Assert.Contains(fileName, strictRes.StdErr, "unreachable_after_return_braced --strict should include filename");
+                Assert.Contains("error:", strictRes.StdErr.ToLowerInvariant(), "unreachable_after_return_braced --strict should include 'error:'");
             }
         }
 
