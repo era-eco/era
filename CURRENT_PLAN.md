@@ -1,15 +1,15 @@
 # ERA Current Plan
 
-**Updated:** 2026-12-15
+**Updated:** 2026-12-21
 
 ## Current state (summary)
 
 - **Active runtime:** `.erab` bytecode compiled by `erac` and executed by the ERA Virtual Machine (`era` / EVM), per [MILESTONE_2_AND_TOOLCHAIN_DECISION_2026-12-12.md](docs/decisions/MILESTONE_2_AND_TOOLCHAIN_DECISION_2026-12-12.md). This superseded the `.ern`/ERE native execution track from the 2026-12-11 pivot.
 - **Native backend:** A native machine-code JIT/AOT backend (`Pass 4D`) is an **open decision** ([DECISIONS.md](docs/decisions/DECISIONS.md), "Explicitly open"). The Windows x64 AOT prototype (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) is frozen for reference.
 - **Latest release:** `v0.3.0` ([CHANGELOG.md](CHANGELOG.md)).
-- **Unreleased on `preview-0.2`:** structured error handling, extra primitive and big-number types, `.erab v1.4`/`v1.5`, and Space Phases 1–2 (see [CHANGELOG.md](CHANGELOG.md#unreleased)). The version number for the next release has not been decided.
-- **Latest verification (2026-12-15):** `dotnet build Era.sln --configuration Release` had 0 warnings and 0 errors; `tests\m1\run_tests.ps1` passed 139 of 139. UDE tests, Linux CI, and packaging were not re-run for the unreleased work.
-- **Beta target:** January 1, 2027 (target, not a promise).
+- **Unreleased on `preview-0.2`:** structured error handling, extra primitive and big-number types, `.erab v1.4`–`v1.6`, readable runtime errors, Guardian v1, the VS Code extension package, and the package subsystem (Space Phases 1–2, renamed to Cosmos / Nebula / Star on 2026-12-21) (see [CHANGELOG.md](CHANGELOG.md#unreleased)). The version number for the next release has not been decided.
+- **Latest verification:** see the dated section "Swarm waves 1 and 2" below. Linux CI and release packaging have not been run for the unreleased work.
+- **Beta target:** January 1, 2027 (target, not a promise). Work order before the beta: [BETA_SEQUENCING_DECISION_2026-12-21.md](docs/decisions/BETA_SEQUENCING_DECISION_2026-12-21.md); the product owner sets the release date on 2026-12-30.
 
 Decision records in [docs/decisions/](docs/decisions/) are the source of truth for accepted direction. The dated sections below form an append-only history; the earliest ones describe a native AOT direction that is no longer the active runtime.
 
@@ -88,4 +88,12 @@ Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX
 - **Landed (commit `af1a5cc`):** Space Phase 2 pure-ERA facades `num.numpy`, `data.pandas`, `viz.matplotlib` (in-process reference adapter; no dependency on the Python libraries) and a transitive `use` fix in `ModuleLoader`.
 - **Verification (2026-12-15):** `dotnet build Era.sln --configuration Release` had 0 warnings and 0 errors; `tests\m1\run_tests.ps1` passed 139 of 139.
 - **Not yet done:** Wave 1 `stdlib/` expansion, Linux CI run, and a release. (Line numbers in runtime errors landed with `.erab v1.6`; see `CHANGELOG.md`.)
-- **Note:** The Space decision record names `vm/SpaceCli.cs` and `vm/SpaceManager.cs`; the implementation lives in `loader/SpaceCli.cs` and `loader/SpaceManager.cs`.
+- **Note:** The Space decision record names `vm/SpaceCli.cs` and `vm/SpaceManager.cs`; the implementation lived in `loader/SpaceCli.cs` and `loader/SpaceManager.cs`, renamed on 2026-12-21 to `loader/CosmosCli.cs` and `loader/CosmosManager.cs` (see below).
+
+## Swarm waves 1 and 2 — 2026-12-20 to 2026-12-21
+
+- **Wave 1 (merged):** `swarm/docs`, `swarm/vscode`, `swarm/errors` (`.erab v1.6` line tables and readable runtime errors), and `swarm/guardian` (Guardian v1). A follow-up commit (`f2a2319`) removed a per-instruction cost the errors branch added to the VM loop.
+- **Wave 2 plan:** [docs/plans/SWARM_WAVE_2_2026-12-21.md](docs/plans/SWARM_WAVE_2_2026-12-21.md). Step 1 (Cosmos) is done; step 2 (C runtime P0: `@creader`, `@charness`) waits for a Linux build environment, because WSL could not install a distribution on this machine (`0xc1900401`) and Smart App Control blocks locally built Windows programs.
+- **Cosmos / Nebula / Star (merged, commit `29a1568`):** every rename in the [naming decision](docs/decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md), one-release aliases for the old Space names, and `era cosmos migrate`. The product owner accepted the `NebulaError`/`SpaceError` compatibility rule on review ([DECISIONS.md](docs/decisions/DECISIONS.md)).
+- **Verification:** After merging `swarm/cosmos` and the follow-up fixes (one combined migrate note; `era load` docs), 2026-12-21: `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; `tests\m1\run_tests.ps1` **165 passed, 0 failed, 165 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**. Old commands, `era cosmos migrate` (including refuse-to-overwrite) and the website example were also run by hand.
+- **Next:** C runtime P0 once Linux builds work, then C runtime P1, OOP Phase A, and Guardian v2.

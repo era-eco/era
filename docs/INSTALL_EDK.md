@@ -162,7 +162,7 @@ source ~/.zshrc
 
 On the `preview-0.2` development branch (unreleased after `v0.3.0`), ERA manages optional packages (**Nebulae**) and their modules (**Stars**) inside a project or machine **Cosmos** (environment):
 
-- Load a Nebula (package): `era load <name>` (for example `era load echo --from nebulae/space.echo`)
+- Load a Nebula (package): `era load <name>` (for example `era load numpy`). `era load` finds the bundled Nebulae in the repository's `nebulae/` folder when you run it from a folder inside the repository or set `ERA_ROOT` to the repository folder; otherwise give the folder with `--from`, for example `era load echo --from nebulae/space.echo`. The EDK zip does not include `nebulae/` yet.
 - Remove a Nebula: `era unload <name>`
 - Manage your Cosmos: `era cosmos list`, `era cosmos doctor`, `era cosmos sync --frozen`, `era cosmos migrate`
 

@@ -143,6 +143,28 @@ namespace Era.M1.Tests
             }
         }
 
+        // Old names that 'era cosmos migrate' can fix are reported together on one note line.
+        private static void AssertSingleMigrateNote(string stderr, string label, params string[] oldNames)
+        {
+            string[] lines = (stderr ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+            string noteLine = null;
+            int count = 0;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].StartsWith("note: older Space names found (", StringComparison.Ordinal))
+                {
+                    noteLine = lines[i];
+                    count++;
+                }
+            }
+            Assert.Equal(1, count, label + ": expected exactly one combined migrate note line in: " + stderr);
+            Assert.True(noteLine.EndsWith("); run 'era cosmos migrate' to update them", StringComparison.Ordinal), label + ": migrate note ending: " + noteLine);
+            for (int i = 0; i < oldNames.Length; i++)
+            {
+                Assert.Contains(oldNames[i], noteLine, label + ": migrate note names " + oldNames[i]);
+            }
+        }
+
         private static string NormalizeLines(string text)
         {
             return text == null ? string.Empty : text.Replace("\r\n", "\n");
@@ -863,9 +885,7 @@ namespace Era.M1.Tests
 
                 int loadLegacyPkg = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "space.legacy", "--from", legacyPkgDir);
                 Assert.Equal(0, loadLegacyPkg, "Loading legacy space.json package failed: " + stderr);
-                Assert.Contains("note: 'space.json' is now 'nebula.json'", stderr, "Legacy space.json note");
-                Assert.Contains("note: 'space-abi-1' is now 'nebula-abi-1'", stderr, "Legacy space-abi-1 note");
-                Assert.Contains("note: '\"exports\"' in nebula.json is now '\"stars\"'", stderr, "Legacy exports key note");
+                AssertSingleMigrateNote(stderr, "Legacy package", "'space.json'", "'space-abi-1'", "'\"exports\"'");
 
                 // 5. Legacy project files (era.space.json, era.space.lock, .era/space/index.json) are read with notes
                 string legacyProjDir = Path.Combine(scope.Root, "legacy_proj");
@@ -894,9 +914,7 @@ namespace Era.M1.Tests
 
                 int legacyDoc = RunCosmosCli(legacyProjDir, out stdout, out stderr, "cosmos", "doctor");
                 Assert.Equal(0, legacyDoc, "cosmos doctor on legacy project failed: " + stderr + "\n" + stdout);
-                Assert.Contains("note: 'era.space.json' is now 'era.cosmos.json'", stderr, "Legacy era.space.json note");
-                Assert.Contains("note: 'era.space.lock' is now 'era.cosmos.lock'", stderr, "Legacy era.space.lock note");
-                Assert.Contains("note: '.era/space/index.json' is now '.era/cosmos/index.json'", stderr, "Legacy index.json note");
+                AssertSingleMigrateNote(stderr, "Legacy project", "'era.space.json'", "'era.space.lock'", "'.era/space/index.json'");
 
                 // ModuleLoader resolves Star from legacy .era/space/index.json
                 string legacyAppPath = Path.Combine(legacyProjDir, "app.era");
@@ -910,7 +928,7 @@ namespace Era.M1.Tests
                     legacyAppOut = CompileRoundTripAndRun(legacyAppSrc, legacyAppPath, null, out legacyAppMod);
                 }
                 Assert.Equal("legacy-ok\n", legacyAppOut, "Legacy project index resolves Star");
-                Assert.Contains("note: '.era/space/index.json' is now '.era/cosmos/index.json'", NormalizeLines(loaderErr.ToString()), "ModuleLoader legacy index note");
+                AssertSingleMigrateNote(NormalizeLines(loaderErr.ToString()), "ModuleLoader legacy index", "'.era/space/index.json'");
 
                 // 6. Legacy ERA_SPACE_HOME env var fallback with note vs ERA_COSMOS_HOME precedence
                 string legacyHomeDir = Path.Combine(scope.Root, "legacy_home");

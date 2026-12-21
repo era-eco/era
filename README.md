@@ -14,7 +14,7 @@ ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.e
 > - **[Standard Library & Built-In Reference (`docs/STDLIB_REFERENCE.md`)](docs/STDLIB_REFERENCE.md)** — Complete built-in `.era` standard library API reference + data/AI roadmap
 > - **[Architecture Inch-by-Inch (`docs/ARCHITECTURE_INCH_BY_INCH.md`)](docs/ARCHITECTURE_INCH_BY_INCH.md)** — Deep trace from `.era` source text through `.erab v1.3` to `stdout`
 
-> **Unreleased work on this branch:** `preview-0.2` also contains changes committed after `v0.3.0` that are not in any release. These are structured error handling (`try`/`catch`/`finally`/`throw`/`throws`), `byte`/`short`/`char` primitives, `BigInt`/`BigDecimal`, `.erab v1.4`/`v1.5`/`v1.6` (v1.6 adds readable runtime errors with source lines), Guardian compile-time checks (`erac --check`, `erac --strict`), and the Space subsystem (`era load <name> to Space`, `era space ...`). The CLIs still report `0.3.0`. See [CHANGELOG.md](CHANGELOG.md#unreleased) for details and verification status.
+> **Unreleased work on this branch:** `preview-0.2` also contains changes committed after `v0.3.0` that are not in any release. These are structured error handling (`try`/`catch`/`finally`/`throw`/`throws`), `byte`/`short`/`char` primitives, `BigInt`/`BigDecimal`, `.erab v1.4`/`v1.5`/`v1.6` (v1.6 adds readable runtime errors with source lines), Guardian compile-time checks (`erac --check`, `erac --strict`), and the Cosmos / Nebula / Star package subsystem (`era load <name>`, `era cosmos ...`; the earlier Space commands and file names still work for one release, with a note). The CLIs still report `0.3.0`. See [CHANGELOG.md](CHANGELOG.md#unreleased) for details and verification status.
 
 ---
 
@@ -179,8 +179,8 @@ Recorded in [benchmarks/results/BASELINE_2026-12-12.md](benchmarks/results/BASEL
 | `compiler/m1/` | C# 5 compiler (`erac`: lexer, parser, semantic analyzer, module loader, register allocator, optimizer, emitter) |
 | `edk/` | Core EDK `v0.3.0` modules (`era.base`, `era.logging`, `era.data`, `era.security`, `era.compiler`) & manifest |
 | `stdlib/` | Pure-ERA standard library (`system`, `math`, `io`, `collections`, `stream`, `time`; unreleased: `errors`, `types`) |
-| `spaces/` | Unreleased Space packages: `space.echo` (reference Space) and pure-ERA `num.numpy`, `data.pandas`, `viz.matplotlib` facades (ERA reimplementations; they do not wrap NumPy, pandas, or matplotlib) |
-| `examples/` | Runnable examples (`edk_showcase.era`, `hello_era.era`, `program.era`, `stdlib_showcase.era`; unreleased: `types_and_errors.era`, `big_numbers.era`, `space_echo_demo.era`, `space_datascience_demo.era`; archived `stage0` samples in `examples/legacy/`) |
+| `nebulae/` | Unreleased Nebulae (packages): `space.echo` (reference Nebula) and pure-ERA `num.numpy`, `data.pandas`, `viz.matplotlib` facades (ERA reimplementations; they do not wrap NumPy, pandas, or matplotlib) |
+| `examples/` | Runnable examples (`edk_showcase.era`, `hello_era.era`, `program.era`, `stdlib_showcase.era`; unreleased: `types_and_errors.era`, `big_numbers.era`, `nebula_echo_demo.era`, `nebula_datascience_demo.era`; archived `stage0` samples in `examples/legacy/`) |
 | `tests/m1/` | Core compiler, loader, validator, GC, stdlib, EDK, optimizer, and CLI E2E test suite |
 | `ude/` | Windows WPF desktop IDE (`ude.cmd`), stdio LSP server, VS Code extension, and UDE tests |
 | `tools/jetbrains-era-bundle/` | JetBrains TextMate syntax & language configuration bundle |
@@ -203,6 +203,7 @@ Recorded in [benchmarks/results/BASELINE_2026-12-12.md](benchmarks/results/BASEL
 - [docs/RELEASE_v0.1.0.md](docs/RELEASE_v0.1.0.md) — `v0.1.0` release notes, compatibility, and verification template
 - [docs/decisions/LANGUAGE_V0_2_DECISION_2026-12-13.md](docs/decisions/LANGUAGE_V0_2_DECISION_2026-12-13.md) — Accepted `v0.2.0` language, `.erab v1.3`, and library decisions
 - [docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) — Accepted Space subsystem and core-vs-Space library boundary
+- [docs/decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](docs/decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) — Accepted Cosmos / Nebula / Star naming (decisions N1–N6)
 - [docs/decisions/DECISIONS.md](docs/decisions/DECISIONS.md) — Accepted architectural and milestone decisions
 - [LICENSE](LICENSE) — Apache License, Version 2.0
 - [era.aisdop.tech](https://era.aisdop.tech) · [aisdop.tech](https://aisdop.tech) · [github.com/era-eco/era](https://github.com/era-eco/era)

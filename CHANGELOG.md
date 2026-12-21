@@ -25,6 +25,11 @@ Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`,
 - **Documentation:** `CONTRIBUTING.md`, `SECURITY.md` (contact details still to be filled in by the product owner), and `docs/LANGUAGE_REFERENCE.md` with runnable snippets.
 
 ### Changed
+- **Cosmos / Nebula / Star rename** (per [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](docs/decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md)): the Space package subsystem is now Cosmos (environment), Nebula (package), and Star (module). Commands are `era load <name>`, `era unload <name>`, and `era cosmos list|search|info|update|sync|doctor|clean|init|migrate`; files are `nebulae/`, `nebula.json` (with `"stars"`), `era.cosmos.json`, `era.cosmos.lock`, and `.era/cosmos/index.json`; also `ERA_COSMOS_HOME`, `--allow-nebulae`, the `nebula-abi-1` tag, `NebulaError`, and syscalls `NebulaOpen`–`NebulaAvailable` (same IDs `79..84`). C# classes are now `CosmosCli`, `CosmosManager`, `NebulaManifest`, and `NebulaBridge`. For one release the old Space commands, file names, `ERA_SPACE_HOME`, `--allow-spaces`, `space-abi-1`, and `SpaceError` keep working with a note, and `.erab` files built before the rename still run. Old file names and keys are reported together on one note line.
+- **`era cosmos migrate`** renames a project's old Space files and keys to the new names (`--dry-run` shows the plan) and refuses to overwrite a file that already exists.
+- **`NebulaError` and `SpaceError`** catch each other and can be assigned to each other for one release, following the existing `RuntimeError` rule. Nebula failures now report the kind `"NebulaError"`.
+- **Examples and tests renamed:** `examples/nebula_echo_demo.era`, `examples/nebula_datascience_demo.era`, `tests/m1/CosmosTests.cs`, and `tests/m1/NebulaPhase2Tests.cs`.
+- **Website:** `learn.html` has a packages section with a Cosmos/Nebula/Star table next to pip, npm, and Maven.
 - **Breaking:** `for` and `while` are now reserved keywords and can no longer be variable or function names.
 - **Breaking:** in range arguments such as `Stream.range(1 to 10)`, `to` now includes the end (1..10). Use `until` for the old behaviour (`Stream.range(0 until list.size)`).
 - **Website:** replaced the dark landing page with a clean, light, plain HTML/CSS site: `website/index.html`, `download.html`, `learn.html`, and `styles.css`, with no build step and no external requests. The earlier Vite/React work is kept on the `website-react-wip` branch.
@@ -36,10 +41,12 @@ Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`,
 - `tests\m1\run_tests.ps1` on Windows (PowerShell `Add-Type` route), 2026-12-15: **139 passed, 0 failed, 139 total**.
 - After the loop-syntax work, 2026-12-20: `tests\m1\run_tests.ps1` **144 passed, 0 failed, 144 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**.
 - After merging the swarm wave 1 branches (`swarm/docs`, `swarm/vscode`, `swarm/errors`, `swarm/guardian`), 2026-12-21: `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; `tests\m1\run_tests.ps1` **161 passed, 0 failed, 161 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**. The `.vsix` was packaged and smoke-tested on the `swarm/vscode` branch, not re-packaged after the merge.
+- After merging `swarm/cosmos` and the follow-up fixes (one combined migrate note; `era load` docs), 2026-12-21: `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; `tests\m1\run_tests.ps1` **165 passed, 0 failed, 165 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**. Old commands, `era cosmos migrate` (including refuse-to-overwrite) and the website example were also run by hand.
 - `dotnet build Era.sln --configuration Release`, 2026-12-15: `0 Warning(s), 0 Error(s)`.
 - Not verified for this work: Linux CI and release packaging.
 
 ### Known limitations
+- `era load <name>` without `--from` finds the bundled Nebulae only from a folder inside the ERA repository or with `ERA_ROOT` set to it. The EDK zip does not include `nebulae/` yet, and there is no online catalogue.
 - Compiled `.erab v1.6` files store the full path of each source file (used for runtime error locations), so they reveal the folder they were built in.
 - Inheritance (`extends`/`implements`), `interface`, `enum`, `match`, `async`/`await`, and `with` remain reserved future keywords.
 

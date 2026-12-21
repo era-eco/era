@@ -17,15 +17,22 @@ namespace Era.M1.Loader
     /// <summary>
     /// Thread-scoped collector for one-line legacy-name notes printed to stderr.
     /// Deduplicates identical notes within a scope and lets tests capture stderr cleanly.
+    /// Inside a scope, notes about old file names and keys that 'era cosmos migrate'
+    /// can fix are gathered and printed as one line when the scope ends.
     /// </summary>
     public static class CosmosDeprecation
     {
+        private const string MigrateSuffix = " (run 'era cosmos migrate')";
+        private const string NotePrefix = "note: '";
+
         [ThreadStatic]
         private static TextWriter _writer;
         [ThreadStatic]
         private static HashSet<string> _emitted;
         [ThreadStatic]
         private static bool _suppress;
+        [ThreadStatic]
+        private static List<string> _pendingMigrate;
 
         public static bool HasActiveScope
         {
@@ -48,6 +55,15 @@ namespace Era.M1.Loader
             {
                 return;
             }
+            if (_pendingMigrate != null && message.EndsWith(MigrateSuffix, StringComparison.Ordinal))
+            {
+                string oldName = ExtractOldName(message);
+                if (!_pendingMigrate.Contains(oldName))
+                {
+                    _pendingMigrate.Add(oldName);
+                }
+                return;
+            }
             if (_emitted != null && !_emitted.Add(message))
             {
                 return;
@@ -59,18 +75,52 @@ namespace Era.M1.Loader
             }
         }
 
+        // "note: 'era.space.json' is now ..." -> "'era.space.json'"
+        private static string ExtractOldName(string message)
+        {
+            if (message.StartsWith(NotePrefix, StringComparison.Ordinal))
+            {
+                int end = message.IndexOf('\'', NotePrefix.Length);
+                if (end > NotePrefix.Length)
+                {
+                    return message.Substring(NotePrefix.Length - 1, end - NotePrefix.Length + 2);
+                }
+            }
+            return message.Substring(0, message.Length - MigrateSuffix.Length);
+        }
+
+        private static void FlushPendingMigrate()
+        {
+            if (_pendingMigrate == null || _pendingMigrate.Count == 0)
+            {
+                return;
+            }
+            string line = "note: older Space names found (" + string.Join(", ", _pendingMigrate.ToArray()) +
+                "); run 'era cosmos migrate' to update them";
+            _pendingMigrate.Clear();
+            TextWriter w = _writer ?? Console.Error;
+            if (w != null)
+            {
+                w.WriteLine(line);
+            }
+        }
+
         private sealed class Scope : IDisposable
         {
             private readonly TextWriter _prevWriter;
             private readonly HashSet<string> _prevEmitted;
+            private readonly List<string> _prevPendingMigrate;
             private readonly bool _prevSuppress;
+            private readonly bool _isSuppressScope;
             private bool _disposed;
 
             public Scope(TextWriter writer, bool suppress)
             {
                 _prevWriter = _writer;
                 _prevEmitted = _emitted;
+                _prevPendingMigrate = _pendingMigrate;
                 _prevSuppress = _suppress;
+                _isSuppressScope = suppress;
                 if (suppress)
                 {
                     _suppress = true;
@@ -79,6 +129,7 @@ namespace Era.M1.Loader
                 {
                     _writer = writer;
                     _emitted = new HashSet<string>(StringComparer.Ordinal);
+                    _pendingMigrate = new List<string>();
                     _suppress = false;
                 }
             }
@@ -90,8 +141,13 @@ namespace Era.M1.Loader
                     return;
                 }
                 _disposed = true;
+                if (!_isSuppressScope)
+                {
+                    FlushPendingMigrate();
+                }
                 _writer = _prevWriter;
                 _emitted = _prevEmitted;
+                _pendingMigrate = _prevPendingMigrate;
                 _suppress = _prevSuppress;
             }
         }

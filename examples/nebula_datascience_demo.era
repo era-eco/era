@@ -1,5 +1,6 @@
 // ERA Cosmos / Nebula Data Science Demo (num.numpy, data.pandas, viz.matplotlib)
 // Before running: era load numpy pandas matplot
+// (run that inside the ERA folder, or set ERA_ROOT to the ERA folder first)
 use NumPy
 use Pandas
 use MatPlot
