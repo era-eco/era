@@ -15,7 +15,7 @@ These rules add to `AGENTS.md` at the repository root. If they ever disagree, `A
 ## Branches and commits
 - Work in your own working copy, on a branch named `swarm/<your-name>` made from `preview-0.2`.
 - Commit only to your own branch. Never commit to `main` or `preview-0.2`, and never merge into them. The reviewer merges.
-- You may push only your own branch, with `git push origin swarm/<your-name>`, so GitHub Actions can build and test it. Never push any other branch or a tag, and never force-push.
+- You may push only your own branch, with `git push origin swarm/<your-name>`, so GitHub Actions can build and test it, plus `swarm/<your-name>-fuzz` when your brief asks for a fuzz run. Never push any other branch or a tag, and never force-push.
 - Do not merge other branches into yours unless your brief says so.
 - Small commits, each with a clear message. End every commit message with a `Co-Authored-By:` line for your model.
 - Never commit secrets, tokens, keys, or personal data.
