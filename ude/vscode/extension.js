@@ -1,41 +1,79 @@
 'use strict';
 
 const cp = require('child_process');
-const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
+const {
+  EDK_DOWNLOAD_URL,
+  resolveEdkTool,
+  buildSpawnSpec,
+  buildToolEnv
+} = require('./edkDiscovery');
 
 let lspProcess = null;
+let lspStartPromise = null;
 let readBuffer = Buffer.alloc(0);
 let nextRequestId = 1;
 const pendingRequests = new Map();
 let diagnosticCollection = null;
 let outputChannel = null;
+let missingEdkNotified = false;
 
-function findRepoRoot(filePath) {
-  const candidates = [];
-  if (filePath) {
-    let cur = path.dirname(filePath);
-    while (cur && cur !== path.dirname(cur)) {
-      candidates.push(cur);
-      cur = path.dirname(cur);
-    }
+function getConfiguredEdkPath() {
+  return vscode.workspace.getConfiguration('era').get('edkPath', '');
+}
+
+function resolveWorkspaceCwd(targetFile, fallbackDir) {
+  if (targetFile) {
+    return path.dirname(targetFile);
   }
   if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
-    candidates.push(vscode.workspace.workspaceFolders[0].uri.fsPath);
+    return vscode.workspace.workspaceFolders[0].uri.fsPath;
   }
-  candidates.push(path.resolve(__dirname, '..', '..'));
+  return fallbackDir || process.cwd();
+}
 
-  for (const dir of candidates) {
-    if (fs.existsSync(path.join(dir, 'ude', 'era-lsp.ps1'))) {
-      return dir;
-    }
+function promptMissingEdk(toolName, forceNotify) {
+  const message =
+    `Could not find ERA tool "${toolName}". Install the ERA Development Kit (EDK), then configure "era.edkPath", set ERA_EDK_DIR, or add the EDK bin directory to PATH.`;
+
+  if (outputChannel) {
+    outputChannel.appendLine('[ERA] ' + message);
+    outputChannel.appendLine('[ERA] Download the ERA EDK from: ' + EDK_DOWNLOAD_URL);
   }
-  return path.resolve(__dirname, '..', '..');
+
+  if (missingEdkNotified && !forceNotify) {
+    return;
+  }
+  missingEdkNotified = true;
+
+  vscode.window
+    .showErrorMessage(message, 'Download ERA EDK', 'Open Settings')
+    .then((selection) => {
+      if (selection === 'Download ERA EDK') {
+        vscode.env.openExternal(vscode.Uri.parse(EDK_DOWNLOAD_URL));
+      } else if (selection === 'Open Settings') {
+        vscode.commands.executeCommand('workbench.action.openSettings', 'era.edkPath');
+      }
+    });
+}
+
+function findToolOrNotify(toolName, forceNotify) {
+  const resolved = resolveEdkTool(toolName, {
+    edkPathSetting: getConfiguredEdkPath(),
+    env: process.env,
+    platform: process.platform
+  });
+  if (!resolved) {
+    promptMissingEdk(toolName, forceNotify);
+    return null;
+  }
+  missingEdkNotified = false;
+  return resolved;
 }
 
 function sendLspMessage(obj) {
-  if (!lspProcess || lspProcess.killed) {
+  if (!lspProcess || lspProcess.killed || !lspProcess.stdin || lspProcess.stdin.destroyed) {
     return;
   }
   const body = Buffer.from(JSON.stringify(obj), 'utf8');
@@ -53,6 +91,13 @@ function sendRequest(method, params) {
 
 function sendNotification(method, params) {
   sendLspMessage({ jsonrpc: '2.0', method, params });
+}
+
+function rejectAllPending(err) {
+  for (const waiter of pendingRequests.values()) {
+    waiter.reject(err);
+  }
+  pendingRequests.clear();
 }
 
 function handleLspChunk(chunk) {
@@ -106,42 +151,129 @@ function handleLspChunk(chunk) {
   }
 }
 
-async function ensureLspStarted(repoRoot) {
+function stopLsp() {
+  lspStartPromise = null;
+  readBuffer = Buffer.alloc(0);
   if (lspProcess && !lspProcess.killed) {
-    return;
-  }
-  const scriptPath = path.join(repoRoot, 'ude', 'era-lsp.ps1');
-  lspProcess = cp.spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
-    cwd: repoRoot
-  });
-  lspProcess.stdout.on('data', handleLspChunk);
-  lspProcess.stderr.on('data', (d) => {
-    if (outputChannel) outputChannel.append(d.toString('utf8'));
-  });
-  lspProcess.on('exit', () => {
-    lspProcess = null;
-    for (const waiter of pendingRequests.values()) {
-      waiter.reject(new Error('ERA language server exited'));
+    try {
+      sendNotification('exit', {});
+    } catch (_) {
+      // Ignore write errors during shutdown.
     }
-    pendingRequests.clear();
-  });
-
-  await sendRequest('initialize', { processId: process.pid, rootUri: null, capabilities: {} });
-  sendNotification('initialized', {});
+    try {
+      lspProcess.kill();
+    } catch (_) {
+      // Ignore kill errors if process already exited.
+    }
+  }
+  lspProcess = null;
+  rejectAllPending(new Error('ERA language server stopped'));
 }
 
-function runEraCommand(scriptRel, targetFile) {
-  const repoRoot = findRepoRoot(targetFile);
-  const fullScript = path.join(repoRoot, scriptRel);
-  outputChannel.show(true);
-  outputChannel.appendLine('> ' + scriptRel + ' ' + targetFile);
+async function ensureLspStarted(docPath) {
+  if (lspProcess && !lspProcess.killed) {
+    return true;
+  }
+  if (lspStartPromise) {
+    return lspStartPromise;
+  }
 
-  const proc = cp.spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fullScript, targetFile], {
-    cwd: repoRoot
+  const resolved = findToolOrNotify('era-lsp', false);
+  if (!resolved) {
+    return false;
+  }
+
+  lspStartPromise = (async () => {
+    readBuffer = Buffer.alloc(0);
+    const cwd = resolveWorkspaceCwd(docPath, resolved.edkRoot);
+    const env = buildToolEnv(process.env, resolved);
+    const spec = buildSpawnSpec(resolved.command, [], { platform: process.platform, env: env });
+
+    if (outputChannel) {
+      outputChannel.appendLine(`[ERA] Starting language server (${resolved.source}): ${resolved.command}`);
+    }
+
+    const proc = cp.spawn(
+      spec.file,
+      spec.args,
+      Object.assign({ cwd: cwd, env: env, stdio: ['pipe', 'pipe', 'pipe'] }, spec.options)
+    );
+    lspProcess = proc;
+
+    proc.stdout.on('data', handleLspChunk);
+    proc.stderr.on('data', (d) => {
+      if (outputChannel) outputChannel.append(d.toString('utf8'));
+    });
+    proc.on('error', (err) => {
+      if (outputChannel) {
+        outputChannel.appendLine('[ERA] Failed to launch language server: ' + err.message);
+      }
+      if (lspProcess === proc) {
+        lspProcess = null;
+      }
+      rejectAllPending(err);
+    });
+    proc.on('exit', (code) => {
+      if (lspProcess === proc) {
+        lspProcess = null;
+      }
+      if (outputChannel && code !== 0 && code !== null) {
+        outputChannel.appendLine('[ERA] Language server exited with code ' + code);
+      }
+      rejectAllPending(new Error('ERA language server exited'));
+    });
+
+    const rootUri =
+      vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0
+        ? vscode.workspace.workspaceFolders[0].uri.toString()
+        : null;
+
+    await sendRequest('initialize', { processId: process.pid, rootUri: rootUri, capabilities: {} });
+    sendNotification('initialized', {});
+    return true;
+  })()
+    .catch((err) => {
+      stopLsp();
+      throw err;
+    })
+    .finally(() => {
+      lspStartPromise = null;
+    });
+
+  return lspStartPromise;
+}
+
+function spawnEdkTool(toolName, args, cwd, forceNotify) {
+  const resolved = findToolOrNotify(toolName, forceNotify);
+  if (!resolved) {
+    return null;
+  }
+  const env = buildToolEnv(process.env, resolved);
+  const spec = buildSpawnSpec(resolved.command, args, { platform: process.platform, env: env });
+  const proc = cp.spawn(
+    spec.file,
+    spec.args,
+    Object.assign({ cwd: cwd || resolved.edkRoot, env: env }, spec.options)
+  );
+  return { proc, resolved };
+}
+
+function runEraCommand(toolName, args, targetFile) {
+  const cwd = resolveWorkspaceCwd(targetFile);
+  const launched = spawnEdkTool(toolName, args, cwd, true);
+  if (!launched) {
+    return;
+  }
+
+  outputChannel.show(true);
+  outputChannel.appendLine('> ' + launched.resolved.command + ' ' + args.join(' '));
+
+  launched.proc.stdout.on('data', (d) => outputChannel.append(d.toString('utf8')));
+  launched.proc.stderr.on('data', (d) => outputChannel.append(d.toString('utf8')));
+  launched.proc.on('error', (err) => {
+    outputChannel.appendLine('[error: ' + err.message + ']');
   });
-  proc.stdout.on('data', (d) => outputChannel.append(d.toString('utf8')));
-  proc.stderr.on('data', (d) => outputChannel.append(d.toString('utf8')));
-  proc.on('close', (code) => {
+  launched.proc.on('close', (code) => {
     outputChannel.appendLine('[exit ' + code + ']');
   });
 }
@@ -150,8 +282,10 @@ async function syncDocument(doc) {
   if (!doc || doc.languageId !== 'era') {
     return;
   }
-  const repoRoot = findRepoRoot(doc.uri.fsPath);
-  await ensureLspStarted(repoRoot);
+  const started = await ensureLspStarted(doc.uri.fsPath);
+  if (!started) {
+    return;
+  }
   sendNotification('textDocument/didOpen', {
     textDocument: {
       uri: doc.uri.toString(),
@@ -162,20 +296,41 @@ async function syncDocument(doc) {
   });
 }
 
+function mapCompletionKind(lspKind) {
+  switch (lspKind) {
+    case 7:
+      return vscode.CompletionItemKind.Class;
+    case 14:
+      return vscode.CompletionItemKind.Keyword;
+    default:
+      return vscode.CompletionItemKind.Text;
+  }
+}
+
 function activate(context) {
   outputChannel = vscode.window.createOutputChannel('ERA Toolchain');
   diagnosticCollection = vscode.languages.createDiagnosticCollection('era');
   context.subscriptions.push(outputChannel, diagnosticCollection);
 
   context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((ev) => {
+      if (ev.affectsConfiguration('era.edkPath')) {
+        missingEdkNotified = false;
+        stopLsp();
+        for (const doc of vscode.workspace.textDocuments) {
+          syncDocument(doc).catch(() => {});
+        }
+      }
+    }),
     vscode.workspace.onDidOpenTextDocument((doc) => {
       syncDocument(doc).catch(() => {});
     }),
     vscode.workspace.onDidChangeTextDocument((ev) => {
       const doc = ev.document;
       if (!doc || doc.languageId !== 'era') return;
-      ensureLspStarted(findRepoRoot(doc.uri.fsPath))
-        .then(() => {
+      ensureLspStarted(doc.uri.fsPath)
+        .then((started) => {
+          if (!started) return;
           sendNotification('textDocument/didChange', {
             textDocument: { uri: doc.uri.toString(), version: doc.version },
             contentChanges: [{ text: doc.getText() }]
@@ -186,11 +341,17 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument((doc) => {
       if (doc && doc.languageId === 'era') {
         diagnosticCollection.delete(doc.uri);
+        if (lspProcess && !lspProcess.killed) {
+          sendNotification('textDocument/didClose', {
+            textDocument: { uri: doc.uri.toString() }
+          });
+        }
       }
     }),
     vscode.languages.registerDocumentSymbolProvider('era', {
       async provideDocumentSymbols(doc) {
-        await ensureLspStarted(findRepoRoot(doc.uri.fsPath));
+        const started = await ensureLspStarted(doc.uri.fsPath);
+        if (!started) return [];
         const res = await sendRequest('textDocument/documentSymbol', {
           textDocument: { uri: doc.uri.toString() }
         });
@@ -204,38 +365,83 @@ function activate(context) {
         });
       }
     }),
+    vscode.languages.registerDefinitionProvider('era', {
+      async provideDefinition(doc, position) {
+        const started = await ensureLspStarted(doc.uri.fsPath);
+        if (!started) return null;
+        const res = await sendRequest('textDocument/definition', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character }
+        });
+        if (!res || !res.uri || !res.range) {
+          return null;
+        }
+        const range = new vscode.Range(
+          new vscode.Position(res.range.start.line, res.range.start.character),
+          new vscode.Position(res.range.end.line, res.range.end.character)
+        );
+        return new vscode.Location(vscode.Uri.parse(res.uri), range);
+      }
+    }),
+    vscode.languages.registerCompletionItemProvider('era', {
+      async provideCompletionItems(doc) {
+        const started = await ensureLspStarted(doc.uri.fsPath);
+        if (!started) return [];
+        const res = await sendRequest('textDocument/completion', {
+          textDocument: { uri: doc.uri.toString() }
+        });
+        return (res || []).map((entry) => new vscode.CompletionItem(entry.label, mapCompletionKind(entry.kind)));
+      }
+    }),
     vscode.commands.registerCommand('era.compile', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) return;
       if (editor.document.isDirty) await editor.document.save();
-      runEraCommand(path.join('compiler', 'm1', 'erac.ps1'), editor.document.uri.fsPath);
+      runEraCommand('erac', [editor.document.uri.fsPath], editor.document.uri.fsPath);
     }),
     vscode.commands.registerCommand('era.run', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) return;
       if (editor.document.isDirty) await editor.document.save();
-      const erabPath = editor.document.uri.fsPath.replace(/\.era$/i, '.erab');
-      const repoRoot = findRepoRoot(editor.document.uri.fsPath);
-      const eracScript = path.join(repoRoot, 'compiler', 'm1', 'erac.ps1');
+      const sourcePath = editor.document.uri.fsPath;
+      const erabPath = /\.era$/i.test(sourcePath) ? sourcePath.replace(/\.era$/i, '.erab') : sourcePath + '.erab';
+      const cwd = resolveWorkspaceCwd(sourcePath);
+      const compileLaunch = spawnEdkTool('erac', [sourcePath, '-o', erabPath], cwd, true);
+      if (!compileLaunch) {
+        return;
+      }
       outputChannel.show(true);
-      const compile = cp.spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', eracScript, editor.document.uri.fsPath, '-o', erabPath], { cwd: repoRoot });
-      compile.stderr.on('data', (d) => outputChannel.append(d.toString('utf8')));
-      compile.on('close', (code) => {
+      outputChannel.appendLine('> ' + compileLaunch.resolved.command + ' ' + sourcePath + ' -o ' + erabPath);
+      compileLaunch.proc.stdout.on('data', (d) => outputChannel.append(d.toString('utf8')));
+      compileLaunch.proc.stderr.on('data', (d) => outputChannel.append(d.toString('utf8')));
+      compileLaunch.proc.on('error', (err) => {
+        outputChannel.appendLine('[erac error: ' + err.message + ']');
+      });
+      compileLaunch.proc.on('close', (code) => {
         if (code === 0) {
-          runEraCommand(path.join('compiler', 'm1', 'era.ps1'), erabPath);
+          runEraCommand('era', [erabPath], sourcePath);
         } else {
           outputChannel.appendLine('[erac failed with exit ' + code + ']');
         }
       });
     }),
     vscode.commands.registerCommand('era.openUde', () => {
-      const repoRoot = findRepoRoot('');
-      const udeScript = path.join(repoRoot, 'ude', 'ude.ps1');
-      cp.spawn('powershell.exe', ['-Sta', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', udeScript, repoRoot], {
-        cwd: repoRoot,
-        detached: true,
-        stdio: 'ignore'
-      }).unref();
+      if (process.platform !== 'win32') {
+        vscode.window.showInformationMessage('ERA Local Desktop UDE (WPF) is currently available on Windows.');
+        return;
+      }
+      const workspaceRoot = resolveWorkspaceCwd('');
+      const resolved = findToolOrNotify('ude', true);
+      if (!resolved) {
+        return;
+      }
+      const env = buildToolEnv(process.env, resolved);
+      const spec = buildSpawnSpec(resolved.command, [workspaceRoot], { platform: process.platform, env: env });
+      cp.spawn(
+        spec.file,
+        spec.args,
+        Object.assign({ cwd: workspaceRoot, env: env, detached: true, stdio: 'ignore' }, spec.options)
+      ).unref();
     })
   );
 
@@ -245,11 +451,7 @@ function activate(context) {
 }
 
 function deactivate() {
-  if (lspProcess && !lspProcess.killed) {
-    sendNotification('exit', {});
-    lspProcess.kill();
-    lspProcess = null;
-  }
+  stopLsp();
 }
 
 module.exports = { activate, deactivate };

@@ -125,6 +125,9 @@ dotnet publish "$REPO_ROOT/compiler/m1/Era.Compiler.csproj" "${PUBLISH_ARGS[@]}"
 echo "Publishing Era.Vm -> $BIN_DIR"
 dotnet publish "$REPO_ROOT/vm/Era.Vm.csproj" "${PUBLISH_ARGS[@]}"
 
+echo "Publishing Era.Lsp -> $BIN_DIR"
+dotnet publish "$REPO_ROOT/ude/lsp/Era.Lsp.csproj" "${PUBLISH_ARGS[@]}"
+
 if [ -d "$REPO_ROOT/edk" ]; then
     cp -R "$REPO_ROOT/edk/." "$EDK_OUT/"
 fi
@@ -169,6 +172,8 @@ for ude_sub in core desktop lsp vscode; do
     if [ -d "$PKG_REPO_ROOT/ude/$ude_sub" ]; then
         mkdir -p "$UDE_OUT/$ude_sub"
         cp -R "$PKG_REPO_ROOT/ude/$ude_sub/." "$UDE_OUT/$ude_sub/"
+        rm -rf "$UDE_OUT/$ude_sub/bin" "$UDE_OUT/$ude_sub/obj" "$UDE_OUT/$ude_sub/node_modules" "$UDE_OUT/$ude_sub/test" "$UDE_OUT/$ude_sub/tests"
+        rm -f "$UDE_OUT/$ude_sub/"*.vsix
     fi
 done
 
@@ -213,8 +218,27 @@ export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"
 exec "$SCRIPT_DIR/bin/Era.Compiler" "$@"
 EOF
 
+    cat > "$OUT_DIR/era-lsp" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    TARGET="$(readlink "$SOURCE")"
+    case "$TARGET" in
+        /*) SOURCE="$TARGET" ;;
+        *) SOURCE="$DIR/$TARGET" ;;
+    esac
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"
+export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"
+exec "$SCRIPT_DIR/bin/Era.Lsp" "$@"
+EOF
+
     printf '@echo off\r\nsetlocal\r\nif "%%ERA_EDK_DIR%%"=="" set "ERA_EDK_DIR=%%~dp0edk"\r\nif "%%ERA_STDLIB_DIR%%"=="" set "ERA_STDLIB_DIR=%%~dp0stdlib"\r\n"%%~dp0bin\\Era.Vm.exe" %%*\r\nexit /b %%errorlevel%%\r\n' > "$OUT_DIR/era.cmd"
     printf '@echo off\r\nsetlocal\r\nif "%%ERA_EDK_DIR%%"=="" set "ERA_EDK_DIR=%%~dp0edk"\r\nif "%%ERA_STDLIB_DIR%%"=="" set "ERA_STDLIB_DIR=%%~dp0stdlib"\r\n"%%~dp0bin\\Era.Compiler.exe" %%*\r\nexit /b %%errorlevel%%\r\n' > "$OUT_DIR/erac.cmd"
+    printf '@echo off\r\nsetlocal\r\nif "%%ERA_EDK_DIR%%"=="" set "ERA_EDK_DIR=%%~dp0edk"\r\nif "%%ERA_STDLIB_DIR%%"=="" set "ERA_STDLIB_DIR=%%~dp0stdlib"\r\n"%%~dp0bin\\Era.Lsp.exe" %%*\r\nexit /b %%errorlevel%%\r\n' > "$OUT_DIR/era-lsp.cmd"
 else
     cat > "$OUT_DIR/era" <<'EOF'
 #!/usr/bin/env bash
@@ -252,8 +276,27 @@ export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"
 exec dotnet "$SCRIPT_DIR/bin/Era.Compiler.dll" "$@"
 EOF
 
+    cat > "$OUT_DIR/era-lsp" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    TARGET="$(readlink "$SOURCE")"
+    case "$TARGET" in
+        /*) SOURCE="$TARGET" ;;
+        *) SOURCE="$DIR/$TARGET" ;;
+    esac
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"
+export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"
+exec dotnet "$SCRIPT_DIR/bin/Era.Lsp.dll" "$@"
+EOF
+
     printf '@echo off\r\nsetlocal\r\nif "%%ERA_EDK_DIR%%"=="" set "ERA_EDK_DIR=%%~dp0edk"\r\nif "%%ERA_STDLIB_DIR%%"=="" set "ERA_STDLIB_DIR=%%~dp0stdlib"\r\ndotnet "%%~dp0bin\\Era.Vm.dll" %%*\r\nexit /b %%errorlevel%%\r\n' > "$OUT_DIR/era.cmd"
     printf '@echo off\r\nsetlocal\r\nif "%%ERA_EDK_DIR%%"=="" set "ERA_EDK_DIR=%%~dp0edk"\r\nif "%%ERA_STDLIB_DIR%%"=="" set "ERA_STDLIB_DIR=%%~dp0stdlib"\r\ndotnet "%%~dp0bin\\Era.Compiler.dll" %%*\r\nexit /b %%errorlevel%%\r\n' > "$OUT_DIR/erac.cmd"
+    printf '@echo off\r\nsetlocal\r\nif "%%ERA_EDK_DIR%%"=="" set "ERA_EDK_DIR=%%~dp0edk"\r\nif "%%ERA_STDLIB_DIR%%"=="" set "ERA_STDLIB_DIR=%%~dp0stdlib"\r\ndotnet "%%~dp0bin\\Era.Lsp.dll" %%*\r\nexit /b %%errorlevel%%\r\n' > "$OUT_DIR/era-lsp.cmd"
 fi
 
 cat > "$BIN_DIR/era" <<'EOF'
@@ -290,10 +333,28 @@ DIST_DIR="$(cd -P "$BIN_DIR/.." && pwd)"
 exec "$DIST_DIR/erac" "$@"
 EOF
 
+cat > "$BIN_DIR/era-lsp" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    TARGET="$(readlink "$SOURCE")"
+    case "$TARGET" in
+        /*) SOURCE="$TARGET" ;;
+        *) SOURCE="$DIR/$TARGET" ;;
+    esac
+done
+BIN_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+DIST_DIR="$(cd -P "$BIN_DIR/.." && pwd)"
+exec "$DIST_DIR/era-lsp" "$@"
+EOF
+
 printf '@echo off\r\nsetlocal\r\nfor %%%%I in ("%%~dp0..") do set "ERA_BUNDLE_ROOT=%%%%~fI"\r\ncall "%%ERA_BUNDLE_ROOT%%\\era.cmd" %%*\r\nexit /b %%errorlevel%%\r\n' > "$BIN_DIR/era.cmd"
 printf '@echo off\r\nsetlocal\r\nfor %%%%I in ("%%~dp0..") do set "ERA_BUNDLE_ROOT=%%%%~fI"\r\ncall "%%ERA_BUNDLE_ROOT%%\\erac.cmd" %%*\r\nexit /b %%errorlevel%%\r\n' > "$BIN_DIR/erac.cmd"
+printf '@echo off\r\nsetlocal\r\nfor %%%%I in ("%%~dp0..") do set "ERA_BUNDLE_ROOT=%%%%~fI"\r\ncall "%%ERA_BUNDLE_ROOT%%\\era-lsp.cmd" %%*\r\nexit /b %%errorlevel%%\r\n' > "$BIN_DIR/era-lsp.cmd"
 
-chmod +x "$OUT_DIR/era" "$OUT_DIR/erac" "$BIN_DIR/era" "$BIN_DIR/erac"
+chmod +x "$OUT_DIR/era" "$OUT_DIR/erac" "$OUT_DIR/era-lsp" "$BIN_DIR/era" "$BIN_DIR/erac" "$BIN_DIR/era-lsp"
 
 if [ "$CREATE_TAR" -eq 1 ]; then
     TAR_PATH="${OUT_DIR}.tar.gz"

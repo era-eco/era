@@ -29,5 +29,6 @@ if (-not ('Era.Ude.Lsp.LspMain' -as [type])) {
     Add-Type -Path $SourceFiles -ErrorAction Stop
 }
 
-$code = [Era.Ude.Lsp.LspMain]::RunStdio()
+$cliArgs = [string[]]@($args)
+$code = [Era.Ude.Lsp.LspMain]::RunArgs($cliArgs)
 exit $code
