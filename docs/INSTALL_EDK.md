@@ -158,6 +158,16 @@ source ~/.zshrc
 
 > **Note:** Both the `bin/` folder (`C:\Era\edk\bin` or `/opt/era/bin`) and the bundle root (`C:\Era\edk` or `/opt/era`) work on `PATH`. If `ERA_EDK_DIR` is not explicitly set, the bundled `era` and `erac` launchers default it to `<install-root>/edk` automatically.
 
+### Optional: Cosmos Package Cache (`ERA_COSMOS_HOME`, `preview-0.2`)
+
+On the `preview-0.2` development branch (unreleased after `v0.3.0`), ERA manages optional packages (**Nebulae**) and their modules (**Stars**) inside a project or machine **Cosmos** (environment):
+
+- Load a Nebula (package): `era load <name>` (for example `era load echo --from nebulae/space.echo`)
+- Remove a Nebula: `era unload <name>`
+- Manage your Cosmos: `era cosmos list`, `era cosmos doctor`, `era cosmos sync --frozen`, `era cosmos migrate`
+
+By default, shared Nebulae are cached under `%LOCALAPPDATA%\Era\nebulae` on Windows and `~/.era/nebulae` on Linux and macOS. Set `ERA_COSMOS_HOME` to use a different cache directory. For one release, `ERA_SPACE_HOME` and the earlier `era space ...` / `to Space` commands continue to work and print a one-line migration note.
+
 ---
 
 ## 4. Verify Your Installation

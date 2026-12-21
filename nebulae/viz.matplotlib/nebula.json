@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "viz.matplotlib",
   "version": "1.0.0",
-  "abiVersion": "space-abi-1",
-  "name": "Matplotlib Visualization Space",
+  "abiVersion": "nebula-abi-1",
+  "name": "Matplotlib Visualization Nebula",
   "description": "SVG and interactive HTML chart rendering (line, scatter, bar, histogram) for ERA.",
   "license": "MIT",
   "experimental": false,
@@ -29,13 +29,14 @@
   ],
   "adapter": {
     "kind": "inproc_reference",
-    "protocol": "space-abi-1",
+    "protocol": "nebula-abi-1",
     "timeoutMs": 30000,
     "experimental": false
   },
-  "exports": {
+  "stars": {
     "MatPlot": "facades/matplot.era",
     "Matplotlib": "facades/matplot.era",
+    "era.nebula.viz.matplotlib": "facades/matplot.era",
     "era.space.viz.matplotlib": "facades/matplot.era"
   }
 }

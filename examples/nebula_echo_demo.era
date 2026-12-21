@@ -1,9 +1,9 @@
-// ERA Spaces Reference Example (space.echo)
-// Before running: era load echo to Space --from spaces/space.echo
+// ERA Cosmos / Nebula Reference Example (space.echo)
+// Before running: era load echo --from nebulae/space.echo
 use EchoSpace
 use Errors
 
-type SpaceEchoDemo {
+type NebulaEchoDemo {
     function main {
         print "EchoSpace available:", EchoSpace.isAvailable();
         print "EchoSpace info:", EchoSpace.info();
@@ -11,10 +11,10 @@ type SpaceEchoDemo {
         EchoSpace echo = new EchoSpace();
 
         // 1. JSON RPC call
-        String echoed = echo.echo("{\"greeting\":\"hello-era-space\"}");
+        String echoed = echo.echo("{\"greeting\":\"hello-era-nebula\"}");
         print "Echo JSON:", echoed;
 
-        // 2. Binary vector scaling via _space_call_bin
+        // 2. Binary vector scaling via _nebula_call_bin
         List<double> input = new List<double>();
         input.add(1.0);
         input.add(2.0);
@@ -23,15 +23,15 @@ type SpaceEchoDemo {
         List<double> scaled = echo.scaleVector(input, 2.5);
         print "Scaled vector:", scaled.get(0), scaled.get(1), scaled.get(2);
 
-        // 3. Summary statistics via _space_call_bin ("stats" -> [count, sum, mean, min, max, variance])
+        // 3. Summary statistics via _nebula_call_bin ("stats" -> [count, sum, mean, min, max, variance])
         List<double> summary = echo.statsBin(scaled);
         print "Stats count/sum/mean:", summary.get(0), summary.get(1), summary.get(2);
 
-        // 4. Structured SpaceError handling
+        // 4. Structured NebulaError handling
         try {
             echo.triggerFail("simulated-bridge-error");
-        } catch SpaceError as err {
-            print "Caught SpaceError:", err.getMessage();
+        } catch NebulaError as err {
+            print "Caught NebulaError:", err.getMessage();
         }
 
         // 5. Explicit session cleanup (GC finalizer also cleans unclosed handles)

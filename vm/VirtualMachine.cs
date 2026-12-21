@@ -381,9 +381,9 @@ namespace Era.M1.Vm
         private readonly long _maxExecutionSteps;
         private readonly GcHeap _heap;
         private readonly VmProfiler _profiler;
-        private SpaceRuntimePolicy _spacePolicy;
-        private SpaceBridgeRegistry _spaceBridge;
-        private Dictionary<long, int> _spaceHandleOwners;
+        private CosmosRuntimePolicy _cosmosPolicy;
+        private NebulaBridgeRegistry _nebulaBridge;
+        private Dictionary<long, int> _nebulaHandleOwners;
         private string _sourceSearchDir;
 
         public VirtualMachine(ErabModule module)
@@ -421,7 +421,7 @@ namespace Era.M1.Vm
         {
         }
 
-        public VirtualMachine(ErabModule module, TextWriter stdout, int maxCallDepth, long maxExecutionSteps, int gcThreshold, IVmHost host, SpaceRuntimePolicy spacePolicy)
+        public VirtualMachine(ErabModule module, TextWriter stdout, int maxCallDepth, long maxExecutionSteps, int gcThreshold, IVmHost host, CosmosRuntimePolicy cosmosPolicy)
         {
             if (module == null) throw new ArgumentNullException("module");
             if (stdout == null) throw new ArgumentNullException("stdout");
@@ -436,19 +436,19 @@ namespace Era.M1.Vm
             _heap = new GcHeap(gcThreshold);
             int fnCount = module.Functions != null ? module.Functions.Count : 0;
             _profiler = new VmProfiler(fnCount);
-            _spacePolicy = spacePolicy;
+            _cosmosPolicy = cosmosPolicy;
         }
 
-        public SpaceRuntimePolicy SpacePolicy
+        public CosmosRuntimePolicy CosmosPolicy
         {
-            get { return _spacePolicy; }
-            set { _spacePolicy = value; }
+            get { return _cosmosPolicy; }
+            set { _cosmosPolicy = value; }
         }
 
-        public SpaceBridgeRegistry SpaceBridge
+        public NebulaBridgeRegistry NebulaBridge
         {
-            get { return _spaceBridge; }
-            set { _spaceBridge = value; }
+            get { return _nebulaBridge; }
+            set { _nebulaBridge = value; }
         }
 
         public string SourceSearchDirectory
@@ -457,26 +457,26 @@ namespace Era.M1.Vm
             set { _sourceSearchDir = value; }
         }
 
-        private SpaceBridgeRegistry EnsureSpaceBridge()
+        private NebulaBridgeRegistry EnsureNebulaBridge()
         {
-            if (_spaceBridge == null)
+            if (_nebulaBridge == null)
             {
-                _spaceBridge = new SpaceBridgeRegistry(_spacePolicy ?? new SpaceRuntimePolicy());
+                _nebulaBridge = new NebulaBridgeRegistry(_cosmosPolicy ?? new CosmosRuntimePolicy());
             }
-            return _spaceBridge;
+            return _nebulaBridge;
         }
 
-        private void CleanupSpaceResources()
+        private void CleanupNebulaResources()
         {
             _heap.ReleaseAllExternalHandles();
-            if (_spaceHandleOwners != null)
+            if (_nebulaHandleOwners != null)
             {
-                _spaceHandleOwners.Clear();
+                _nebulaHandleOwners.Clear();
             }
-            if (_spaceBridge != null)
+            if (_nebulaBridge != null)
             {
-                SpaceBridgeRegistry bridge = _spaceBridge;
-                _spaceBridge = null;
+                NebulaBridgeRegistry bridge = _nebulaBridge;
+                _nebulaBridge = null;
                 bridge.Dispose();
             }
         }
@@ -1133,12 +1133,12 @@ namespace Era.M1.Vm
                                 }
                             }
                             inst.Fields[ins.B] = regs[ins.C];
-                            if (_spaceBridge != null && fieldKind == ValueKind.Int64)
+                            if (_nebulaBridge != null && fieldKind == ValueKind.Int64)
                             {
                                 long rawHandle = regs[ins.C].Int64Value;
-                                if (SpaceBridgeRegistry.IsHandleValue(rawHandle) && _spaceBridge.IsOpen(rawHandle))
+                                if (NebulaBridgeRegistry.IsHandleValue(rawHandle) && _nebulaBridge.IsOpen(rawHandle))
                                 {
-                                    BindSpaceHandleToObject(regs[ins.A].ObjectId, rawHandle);
+                                    BindNebulaHandleToObject(regs[ins.A].ObjectId, rawHandle);
                                 }
                             }
                         }
@@ -1626,13 +1626,13 @@ namespace Era.M1.Vm
                 {
                     throw;
                 }
-                catch (SpaceBridgeException spaceEx)
+                catch (NebulaBridgeException nebulaEx)
                 {
                     if (!hasCatchableHandlers ||
-                        !TryHandleSpaceTrap(frames, spaceEx, rootScanner))
+                        !TryHandleNebulaTrap(frames, nebulaEx, rootScanner))
                     {
                         throw EnrichRuntimeException(
-                            new VmRuntimeException("Space error (" + spaceEx.ErrorKind + "): " + spaceEx.Message, spaceEx),
+                            new VmRuntimeException("Nebula error (" + nebulaEx.ErrorKind + "): " + nebulaEx.Message, nebulaEx),
                             frames);
                     }
                 }
@@ -1648,7 +1648,7 @@ namespace Era.M1.Vm
             }
             finally
             {
-                CleanupSpaceResources();
+                CleanupNebulaResources();
             }
         }
 
@@ -2053,7 +2053,7 @@ namespace Era.M1.Vm
             {
                 throw new VmRuntimeException("Native syscall ID requires .erab v1.4.");
             }
-            if (!isV15 && ins.B >= NativeSyscalls.SpaceOpen)
+            if (!isV15 && ins.B >= NativeSyscalls.NebulaOpen)
             {
                 throw new VmRuntimeException("Native syscall ID requires .erab v1.5.");
             }
@@ -2845,38 +2845,38 @@ namespace Era.M1.Vm
                     }
                     break;
 
-                case NativeSyscalls.SpaceOpen:
+                case NativeSyscalls.NebulaOpen:
                     {
-                        string spaceId = RequireNonNullString(regs[ins.C], "_space_open requires non-null spaceId.").Value;
+                        string nebulaId = RequireNonNullString(regs[ins.C], "_nebula_open requires non-null nebulaId.").Value;
                         string configJson = regs[ins.C + 1].IsNull
                             ? string.Empty
-                            : RequireNonNullString(regs[ins.C + 1], "_space_open requires string configJson.").Value;
-                        long handle = EnsureSpaceBridge().Open(spaceId, configJson);
+                            : RequireNonNullString(regs[ins.C + 1], "_nebula_open requires string configJson.").Value;
+                        long handle = EnsureNebulaBridge().Open(nebulaId, configJson);
                         regs[ins.A] = EraValue.FromInt64(handle);
                     }
                     break;
 
-                case NativeSyscalls.SpaceCall:
+                case NativeSyscalls.NebulaCall:
                     {
                         long handle = regs[ins.C].Int64Value;
-                        string op = RequireNonNullString(regs[ins.C + 1], "_space_call requires non-null op.").Value;
+                        string op = RequireNonNullString(regs[ins.C + 1], "_nebula_call requires non-null op.").Value;
                         string argsJson = regs[ins.C + 2].IsNull
                             ? string.Empty
-                            : RequireNonNullString(regs[ins.C + 2], "_space_call requires string argsJson.").Value;
-                        string resultJson = EnsureSpaceBridge().Call(handle, op, argsJson);
+                            : RequireNonNullString(regs[ins.C + 2], "_nebula_call requires string argsJson.").Value;
+                        string resultJson = EnsureNebulaBridge().Call(handle, op, argsJson);
                         regs[ins.A] = EraValue.FromObject(_heap.AllocateString(resultJson ?? string.Empty, rootScanner));
                     }
                     break;
 
-                case NativeSyscalls.SpaceCallBin:
+                case NativeSyscalls.NebulaCallBin:
                     {
                         long handle = regs[ins.C].Int64Value;
-                        string op = RequireNonNullString(regs[ins.C + 1], "_space_call_bin requires non-null op.").Value;
-                        double[] input = ReadDoubleListArg(regs[ins.C + 2], "_space_call_bin requires List<double> data.");
+                        string op = RequireNonNullString(regs[ins.C + 1], "_nebula_call_bin requires non-null op.").Value;
+                        double[] input = ReadDoubleListArg(regs[ins.C + 2], "_nebula_call_bin requires List<double> data.");
                         string metaJson = regs[ins.C + 3].IsNull
                             ? string.Empty
-                            : RequireNonNullString(regs[ins.C + 3], "_space_call_bin requires string metaJson.").Value;
-                        double[] output = EnsureSpaceBridge().CallBin(handle, op, input, metaJson);
+                            : RequireNonNullString(regs[ins.C + 3], "_nebula_call_bin requires string metaJson.").Value;
+                        double[] output = EnsureNebulaBridge().CallBin(handle, op, input, metaJson);
                         EraListObj outList = new EraListObj(ValueKind.Number, output != null ? output.Length : 0);
                         if (output != null)
                         {
@@ -2889,25 +2889,25 @@ namespace Era.M1.Vm
                     }
                     break;
 
-                case NativeSyscalls.SpaceClose:
+                case NativeSyscalls.NebulaClose:
                     {
                         long handle = regs[ins.C].Int64Value;
-                        CloseSpaceHandle(handle);
+                        CloseNebulaHandle(handle);
                     }
                     break;
 
-                case NativeSyscalls.SpaceInfo:
+                case NativeSyscalls.NebulaInfo:
                     {
-                        string spaceId = RequireNonNullString(regs[ins.C], "_space_info requires non-null spaceId.").Value;
-                        string infoJson = EnsureSpaceBridge().Info(spaceId);
+                        string nebulaId = RequireNonNullString(regs[ins.C], "_nebula_info requires non-null nebulaId.").Value;
+                        string infoJson = EnsureNebulaBridge().Info(nebulaId);
                         regs[ins.A] = EraValue.FromObject(_heap.AllocateString(infoJson ?? string.Empty, rootScanner));
                     }
                     break;
 
-                case NativeSyscalls.SpaceAvailable:
+                case NativeSyscalls.NebulaAvailable:
                     {
-                        string spaceId = RequireNonNullString(regs[ins.C], "_space_available requires non-null spaceId.").Value;
-                        bool avail = EnsureSpaceBridge().IsAvailable(spaceId);
+                        string nebulaId = RequireNonNullString(regs[ins.C], "_nebula_available requires non-null nebulaId.").Value;
+                        bool avail = EnsureNebulaBridge().IsAvailable(nebulaId);
                         regs[ins.A] = EraValue.FromBool(avail);
                     }
                     break;
@@ -3060,71 +3060,95 @@ namespace Era.M1.Vm
             return result;
         }
 
-        private void BindSpaceHandleToObject(int objectId, long handle)
+        private void BindNebulaHandleToObject(int objectId, long handle)
         {
-            SpaceBridgeRegistry bridge = _spaceBridge;
+            NebulaBridgeRegistry bridge = _nebulaBridge;
             if (bridge == null || objectId < 0)
             {
                 return;
             }
-            if (_spaceHandleOwners == null)
+            if (_nebulaHandleOwners == null)
             {
-                _spaceHandleOwners = new Dictionary<long, int>();
+                _nebulaHandleOwners = new Dictionary<long, int>();
             }
             int prevOwner;
-            if (_spaceHandleOwners.TryGetValue(handle, out prevOwner) && prevOwner != objectId)
+            if (_nebulaHandleOwners.TryGetValue(handle, out prevOwner) && prevOwner != objectId)
             {
                 _heap.UnregisterExternalHandle(prevOwner);
             }
-            _spaceHandleOwners[handle] = objectId;
+            _nebulaHandleOwners[handle] = objectId;
             _heap.RegisterExternalHandle(objectId, handle, delegate(long h)
             {
-                if (_spaceHandleOwners != null)
+                if (_nebulaHandleOwners != null)
                 {
-                    _spaceHandleOwners.Remove(h);
+                    _nebulaHandleOwners.Remove(h);
                 }
                 bridge.Close(h);
             });
         }
 
-        private void CloseSpaceHandle(long handle)
+        private void CloseNebulaHandle(long handle)
         {
-            if (_spaceHandleOwners != null)
+            if (_nebulaHandleOwners != null)
             {
                 int ownerId;
-                if (_spaceHandleOwners.TryGetValue(handle, out ownerId))
+                if (_nebulaHandleOwners.TryGetValue(handle, out ownerId))
                 {
-                    _spaceHandleOwners.Remove(handle);
+                    _nebulaHandleOwners.Remove(handle);
                     _heap.UnregisterExternalHandle(ownerId);
                 }
             }
-            if (_spaceBridge != null)
+            if (_nebulaBridge != null)
             {
-                _spaceBridge.Close(handle);
+                _nebulaBridge.Close(handle);
             }
         }
 
-        private bool TryHandleSpaceTrap(List<CallFrame> frames, SpaceBridgeException spaceEx, RootScanner rootScanner)
+        private bool TryHandleExactTrap(List<CallFrame> frames, string exactTypeName, string kindLabel, string message, RootScanner rootScanner)
         {
-            if (spaceEx == null)
+            int errorTypeId = FindTypeIdByName(exactTypeName);
+            if (errorTypeId < 0 || !HasMatchingHandler(frames, errorTypeId))
             {
                 return false;
             }
 
-            string preferredKind = string.IsNullOrEmpty(spaceEx.ErrorKind)
-                ? SpaceBridgeException.KindSpaceError
-                : spaceEx.ErrorKind;
+            string stackTrace = FormatStackTrace(frames);
+            EraValue errVal = SynthesizeErrorObject(errorTypeId, kindLabel, message, stackTrace, rootScanner);
+            return TryUnwindException(frames, errVal);
+        }
 
-            if (TryHandleRuntimeTrap(frames, preferredKind, spaceEx.Message, rootScanner))
+        private bool TryHandleNebulaTrap(List<CallFrame> frames, NebulaBridgeException nebulaEx, RootScanner rootScanner)
+        {
+            if (nebulaEx == null)
+            {
+                return false;
+            }
+
+            string preferredKind = string.IsNullOrEmpty(nebulaEx.ErrorKind)
+                ? NebulaBridgeException.KindNebulaError
+                : nebulaEx.ErrorKind;
+
+            bool isGenericNebula =
+                string.Equals(preferredKind, NebulaBridgeException.KindNebulaError, StringComparison.Ordinal) ||
+                string.Equals(preferredKind, NebulaBridgeException.LegacyKindSpaceError, StringComparison.Ordinal);
+
+            if (!isGenericNebula &&
+                TryHandleExactTrap(frames, preferredKind, preferredKind, nebulaEx.Message, rootScanner))
             {
                 return true;
             }
-            if (!string.Equals(preferredKind, SpaceBridgeException.KindSpaceError, StringComparison.Ordinal) &&
-                TryHandleRuntimeTrap(frames, SpaceBridgeException.KindSpaceError, spaceEx.Message, rootScanner))
+
+            if (TryHandleExactTrap(frames, NebulaBridgeException.KindNebulaError, NebulaBridgeException.KindNebulaError, nebulaEx.Message, rootScanner))
             {
                 return true;
             }
-            return false;
+
+            if (TryHandleExactTrap(frames, NebulaBridgeException.LegacyKindSpaceError, NebulaBridgeException.LegacyKindSpaceError, nebulaEx.Message, rootScanner))
+            {
+                return true;
+            }
+
+            return TryHandleRuntimeTrap(frames, preferredKind, nebulaEx.Message, rootScanner);
         }
 
         private bool TryHandleRuntimeTrap(List<CallFrame> frames, string preferredTypeName, string message, RootScanner rootScanner)

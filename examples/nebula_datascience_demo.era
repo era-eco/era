@@ -1,13 +1,13 @@
-// ERA Spaces Data Science Demo (num.numpy, data.pandas, viz.matplotlib)
-// Before running: era load numpy pandas matplot to Space
+// ERA Cosmos / Nebula Data Science Demo (num.numpy, data.pandas, viz.matplotlib)
+// Before running: era load numpy pandas matplot
 use NumPy
 use Pandas
 use MatPlot
 use Errors
 
-type SpaceDataScienceDemo {
+type NebulaDataScienceDemo {
     function main {
-        print "Spaces available:", NumPy.isAvailable(), Pandas.isAvailable(), MatPlot.isAvailable();
+        print "Nebulae available:", NumPy.isAvailable(), Pandas.isAvailable(), MatPlot.isAvailable();
 
         // 1. NumPy: 1D/2D NDArray operations and LinAlg
         NDArray x = NumPy.linspace(0.0, 4.0, 5);
@@ -55,12 +55,12 @@ type SpaceDataScienceDemo {
         String html = fig.toHtml();
         print "SVG length:", svg.length, "HTML length:", html.length;
 
-        // 4. Explicit close + SpaceError guard
+        // 4. Explicit close + NebulaError guard
         fig.close();
         try {
             fig.toSvg();
-        } catch SpaceError as err {
-            print "Caught SpaceError after close:", err.getMessage();
+        } catch NebulaError as err {
+            print "Caught NebulaError after close:", err.getMessage();
         }
         df.close();
         print "DataFrame open after close:", df.isOpen();

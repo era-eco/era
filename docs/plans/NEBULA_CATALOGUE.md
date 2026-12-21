@@ -1,7 +1,7 @@
 # Plan: ERA Nebula Catalogue
 
-> **Status:** **Plan** — not implemented, except the four prototype pure-ERA Spaces noted below.
-> **Naming decision:** [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) (accepted 2026-12-20; Decisions N1–N6 accepted, rename not yet implemented in code).
+> **Status:** **Plan** — not implemented, except the four prototype pure-ERA Nebulae noted below.
+> **Naming decision:** [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) (accepted 2026-12-20; Decisions N1–N6 accepted and implemented on `preview-0.2` with one-release Space compatibility aliases).
 > **Architecture decision:** [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) (core vs. add-on boundary, self-contained native adapters first, SHA-256 lockfiles).
 > **Core standard library plan:** [STDLIB_BLUEPRINT.md](STDLIB_BLUEPRINT.md).
 
@@ -15,7 +15,7 @@ Under the accepted naming decision:
 - A **Nebula** (plural **Nebulae**) is one installable package bundle with a version, a manifest (`nebula.json`), and one or more modules (`era load numpy`).
 - A **Star** is one module inside a Nebula that ERA code imports with `use` (for example `use NumPy`).
 
-> **Current implementation note:** On `preview-0.2` today, the code still uses the earlier **Space** names (`spaces/`, `era load <name> to Space`, `era space ...`, `space.json`). The rename to Cosmos / Nebula / Star is accepted and scheduled for Wave 2, with one-release compatibility aliases for the old Space names.
+> **Current implementation note:** On `preview-0.2`, the Cosmos / Nebula / Star names (`nebulae/`, `nebula.json`, `era.cosmos.json`, `era.cosmos.lock`, `.era/cosmos/index.json`, `era load <name>`, `era cosmos ...`, and `era cosmos migrate`) are implemented. The earlier **Space** commands and file names remain supported for one release with a one-line migration note.
 
 ## 2. How Each Nebula Is Provided (Section 5 of Naming Decision)
 
@@ -40,10 +40,10 @@ Lightweight language essentials mapped from `java.base` and the Python standard 
 
 | Nebula Name | Upstream Inspiration | Current State | Planned Role |
 |---|---|---|---|
-| `space.echo` *(reference test package)* | Reference test fixture | Implemented today (`spaces/space.echo/`) | End-to-end verification of the loader/manifest/syscall pipeline |
-| `num.numpy` *(pure-ERA subset)* | `numpy` | Implemented today as prototype (`spaces/num.numpy/`) | Small teachable array subset; heavy workloads move to the **Native C/C++** backend below |
-| `data.pandas` *(pure-ERA subset)* | `pandas` | Implemented today as prototype (`spaces/data.pandas/`) | Small teachable table subset; heavy workloads move to the **Native C/C++** backend below |
-| `viz.matplotlib` *(pure-ERA subset)* | `matplotlib` | Implemented today as prototype (`spaces/viz.matplotlib/`) | Pure-ERA SVG/chart prototype; optional native rasterizer planned below |
+| `space.echo` *(reference test package)* | Reference test fixture | Implemented today (`nebulae/space.echo/`) | End-to-end verification of the loader/manifest/syscall pipeline |
+| `num.numpy` *(pure-ERA subset)* | `numpy` | Implemented today as prototype (`nebulae/num.numpy/`) | Small teachable array subset; heavy workloads move to the **Native C/C++** backend below |
+| `data.pandas` *(pure-ERA subset)* | `pandas` | Implemented today as prototype (`nebulae/data.pandas/`) | Small teachable table subset; heavy workloads move to the **Native C/C++** backend below |
+| `viz.matplotlib` *(pure-ERA subset)* | `matplotlib` | Implemented today as prototype (`nebulae/viz.matplotlib/`) | Pure-ERA SVG/chart prototype; optional native rasterizer planned below |
 | `data.validate` | `pydantic`, `pandera` | Plan | Pure-ERA schema and field validation over ERA types and tables |
 | `graph.networkx` *(core algorithms)* | `networkx`, `graphlib` | Plan | Pure-ERA graph data structures and traversal/shortest-path algorithms |
 | `test.pytest` | `pytest`, `unittest` | Plan | Extended pure-ERA test runner, fixtures, and parametrized assertions |
@@ -88,7 +88,7 @@ These Nebulae keep the accepted "no Python required" rule by binding ERA facades
 
 ### 3.3 Out-of-Process Worker (`local_runtime`) or Remote Service (`service`)
 
-Libraries that exist primarily in Python or operate as external network services use an isolated worker process or service bridge. Under the accepted Space policy, local workers are **experimental-only** (`--experimental`) and are rejected in production mode (`--no-experimental --frozen`). All entries below are **Plan** (not implemented yet).
+Libraries that exist primarily in Python or operate as external network services use an isolated worker process or service bridge. Under the accepted Cosmos/Nebula policy, local workers are **experimental-only** (`--experimental`) and are rejected in production mode (`--no-experimental --frozen`). All entries below are **Plan** (not implemented yet).
 
 | Nebula Name | Mode | Upstream Inspiration | Reason for Worker / Service |
 |---|---|---|---|

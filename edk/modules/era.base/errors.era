@@ -418,6 +418,41 @@ type ParseError {
     }
 }
 
+type NebulaError {
+    String message;
+    String kind;
+    String stackTrace;
+
+    NebulaError using String message {
+        if message == null {
+            set message = "";
+        } else {
+            set message = message;
+        }
+        set kind = "NebulaError";
+        set stackTrace = "";
+    }
+
+    function getMessage returns String {
+        return message;
+    }
+
+    function getKind returns String {
+        return kind;
+    }
+
+    function getStackTrace returns String {
+        return stackTrace;
+    }
+
+    function toString returns String {
+        if message == null || message == "" {
+            return kind;
+        }
+        return kind + ": " + message;
+    }
+}
+
 type SpaceError {
     String message;
     String kind;

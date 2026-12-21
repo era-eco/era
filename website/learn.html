@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Learn ERA</title>
-  <meta name="description" content="Learn ERA step by step: your first program, variables, decisions, and loops, with the matching code in Java, Python, and JavaScript.">
+  <meta name="description" content="Learn ERA step by step: your first program, variables, decisions, loops, and packages (Cosmos, Nebula, Star), with the matching concepts in Java, Python, and JavaScript.">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/era-logo-32.png">
   <link rel="apple-touch-icon" href="assets/era-logo-128.png">
   <link rel="stylesheet" href="styles.css">
@@ -144,7 +144,68 @@ String city = <span class="s">"Chennai"</span>;
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="packages">
+      <div class="container">
+        <h2>5. Packages: Cosmos, Nebula, and Star</h2>
+        <p class="intro">When your program needs extra tools beyond the built-in standard library, ERA loads a <strong>Nebula</strong> (package) into your project's <strong>Cosmos</strong> (environment), and your code imports a <strong>Star</strong> (module) with <code>use</code>.</p>
+        <p class="note"><strong>Coming in the next preview release.</strong> Cosmos, Nebula, and Star commands are built on the development branch (<code>preview-0.2</code>). Earlier <code>Space</code> commands and file names keep working for one release with a one-line migration note.</p>
+
+        <h3>Load a Nebula and use a Star</h3>
+        <p>Load a Nebula (package) into your project's Cosmos, list what is loaded, then import a Star (module) in your <code>.era</code> file:</p>
+        <pre><code>era load numpy
+era cosmos list</code></pre>
+        <pre><code><span class="k">use</span> NumPy
+
+<span class="k">type</span> Main {
+    <span class="k">function</span> main {
+        NDArray x = NumPy.linspace(<span class="n">0.0</span>, <span class="n">4.0</span>, <span class="n">5</span>);
+        <span class="k">print</span> <span class="s">"mean:"</span>, x.mean();
+    }
+}</code></pre>
+
+        <h3>How Cosmos, Nebula, and Star compare to other tools</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Concept</th><th scope="col">ERA</th><th scope="col">Python (pip)</th><th scope="col">JavaScript (npm)</th><th scope="col">Java (Maven)</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Environment</td>
+                <td><strong>Cosmos</strong> (<code>era.cosmos.json</code>)</td>
+                <td>Virtual environment (<code>venv</code>)</td>
+                <td>Project workspace (<code>package.json</code>)</td>
+                <td>Project (<code>pom.xml</code>)</td>
+              </tr>
+              <tr>
+                <td>Package</td>
+                <td><strong>Nebula</strong> (<code>era load numpy</code>)</td>
+                <td>Package (<code>pip install numpy</code>)</td>
+                <td>Package (<code>npm install ...</code>)</td>
+                <td>Artifact / JAR (<code>&lt;dependency&gt;</code>)</td>
+              </tr>
+              <tr>
+                <td>Module you import</td>
+                <td><strong>Star</strong> (<code>use NumPy</code>)</td>
+                <td>Module (<code>import numpy</code>)</td>
+                <td>Module (<code>import ...</code>)</td>
+                <td>Package / class (<code>import ...</code>)</td>
+              </tr>
+              <tr>
+                <td>Pinned lockfile</td>
+                <td><code>era.cosmos.lock</code></td>
+                <td><code>requirements.txt</code> / lockfile</td>
+                <td><code>package-lock.json</code></td>
+                <td><code>pom.xml</code> / lockfile</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Other helpful commands: <code>era unload numpy</code> removes a Nebula, <code>era cosmos doctor</code> checks your environment, and <code>era cosmos migrate</code> upgrades older Space project files without overwriting existing files.</p>
+      </div>
+    </section>
+
+    <section class="section section-alt">
       <div class="container">
         <h2>Keep going</h2>
         <div class="cards">

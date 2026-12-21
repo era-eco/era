@@ -75,9 +75,10 @@ namespace Era.M1.Vm
 
             if (string.Equals(args[0], "load", StringComparison.Ordinal) ||
                 string.Equals(args[0], "unload", StringComparison.Ordinal) ||
+                string.Equals(args[0], "cosmos", StringComparison.Ordinal) ||
                 string.Equals(args[0], "space", StringComparison.Ordinal))
             {
-                return SpaceCli.Run(args, Console.Out, Console.Error, Environment.CurrentDirectory);
+                return CosmosCli.Run(args, Console.Out, Console.Error, Environment.CurrentDirectory);
             }
 
             return HandleRun(args, 0, false);
@@ -170,6 +171,14 @@ namespace Era.M1.Vm
 
         private static int HandleRun(string[] args, int startIndex, bool isRunSubcommand)
         {
+            using (CosmosDeprecation.BeginScope(Console.Error))
+            {
+                return HandleRunCore(args, startIndex, isRunSubcommand);
+            }
+        }
+
+        private static int HandleRunCore(string[] args, int startIndex, bool isRunSubcommand)
+        {
             string usage = isRunSubcommand ? RunUsageText : UsageText;
 
             if (isRunSubcommand && args.Length == startIndex + 1 &&
@@ -192,8 +201,8 @@ namespace Era.M1.Vm
             long maxSteps = VirtualMachine.DefaultMaxExecutionSteps;
             bool frozen = false;
             bool noExperimental = false;
-            bool hasAllowSpaces = false;
-            HashSet<string> allowedSpaces = null;
+            bool hasAllowNebulae = false;
+            HashSet<string> allowedNebulae = null;
             string inputPath = null;
 
             for (int i = startIndex; i < args.Length; i++)
@@ -229,49 +238,72 @@ namespace Era.M1.Vm
                     }
                     noExperimental = true;
                 }
-                else if (string.Equals(arg, "--allow-spaces", StringComparison.Ordinal))
+                else if (string.Equals(arg, "--allow-nebulae", StringComparison.Ordinal) ||
+                         string.Equals(arg, "--allow-nebulas", StringComparison.Ordinal) ||
+                         string.Equals(arg, "--allow-spaces", StringComparison.Ordinal))
                 {
-                    if (hasAllowSpaces)
+                    if (string.Equals(arg, "--allow-spaces", StringComparison.Ordinal))
                     {
-                        Console.Error.WriteLine("era: error: duplicate '--allow-spaces' option");
+                        CosmosDeprecation.EmitNote("note: '--allow-spaces' is now '--allow-nebulae'");
+                    }
+                    if (hasAllowNebulae)
+                    {
+                        Console.Error.WriteLine("era: error: duplicate '--allow-nebulae' option");
                         Console.Error.WriteLine(usage);
                         return 2;
                     }
                     if (i + 1 >= args.Length)
                     {
-                        Console.Error.WriteLine("era: error: missing value after '--allow-spaces'");
+                        Console.Error.WriteLine("era: error: missing value after '" + arg + "'");
                         Console.Error.WriteLine(usage);
                         return 2;
                     }
                     string rawAllow = args[++i];
-                    HashSet<string> parsedAllow = SpaceRuntimePolicy.ParseAllowList(rawAllow);
+                    HashSet<string> parsedAllow = CosmosRuntimePolicy.ParseAllowList(rawAllow);
                     if (parsedAllow.Count == 0)
                     {
-                        Console.Error.WriteLine("era: error: empty '--allow-spaces' list");
+                        Console.Error.WriteLine("era: error: empty '" + arg + "' list");
                         Console.Error.WriteLine(usage);
                         return 2;
                     }
-                    hasAllowSpaces = true;
-                    allowedSpaces = parsedAllow;
+                    hasAllowNebulae = true;
+                    allowedNebulae = parsedAllow;
                 }
-                else if (arg != null && arg.StartsWith("--allow-spaces=", StringComparison.Ordinal))
+                else if (arg != null &&
+                         (arg.StartsWith("--allow-nebulae=", StringComparison.Ordinal) ||
+                          arg.StartsWith("--allow-nebulas=", StringComparison.Ordinal) ||
+                          arg.StartsWith("--allow-spaces=", StringComparison.Ordinal)))
                 {
-                    if (hasAllowSpaces)
+                    string prefix;
+                    if (arg.StartsWith("--allow-spaces=", StringComparison.Ordinal))
                     {
-                        Console.Error.WriteLine("era: error: duplicate '--allow-spaces' option");
+                        prefix = "--allow-spaces=";
+                        CosmosDeprecation.EmitNote("note: '--allow-spaces' is now '--allow-nebulae'");
+                    }
+                    else if (arg.StartsWith("--allow-nebulas=", StringComparison.Ordinal))
+                    {
+                        prefix = "--allow-nebulas=";
+                    }
+                    else
+                    {
+                        prefix = "--allow-nebulae=";
+                    }
+                    if (hasAllowNebulae)
+                    {
+                        Console.Error.WriteLine("era: error: duplicate '--allow-nebulae' option");
                         Console.Error.WriteLine(usage);
                         return 2;
                     }
-                    string rawAllow = arg.Substring("--allow-spaces=".Length);
-                    HashSet<string> parsedAllow = SpaceRuntimePolicy.ParseAllowList(rawAllow);
+                    string rawAllow = arg.Substring(prefix.Length);
+                    HashSet<string> parsedAllow = CosmosRuntimePolicy.ParseAllowList(rawAllow);
                     if (parsedAllow.Count == 0)
                     {
-                        Console.Error.WriteLine("era: error: empty '--allow-spaces' list");
+                        Console.Error.WriteLine("era: error: empty '" + prefix.TrimEnd('=') + "' list");
                         Console.Error.WriteLine(usage);
                         return 2;
                     }
-                    hasAllowSpaces = true;
-                    allowedSpaces = parsedAllow;
+                    hasAllowNebulae = true;
+                    allowedNebulae = parsedAllow;
                 }
                 else if (string.Equals(arg, "--max-steps", StringComparison.Ordinal))
                 {
@@ -357,11 +389,11 @@ namespace Era.M1.Vm
                 return 2;
             }
 
-            SpaceRuntimePolicy spacePolicy = BuildSpacePolicy(resolvedPath, frozen, noExperimental, allowedSpaces);
+            CosmosRuntimePolicy cosmosPolicy = BuildCosmosPolicy(resolvedPath, frozen, noExperimental, allowedNebulae);
 
             if (!isSource)
             {
-                return ExecuteBytecodeFile(resolvedPath, enableProfile, maxSteps, spacePolicy, GetDirectoryOrNull(resolvedPath));
+                return ExecuteBytecodeFile(resolvedPath, enableProfile, maxSteps, cosmosPolicy, GetDirectoryOrNull(resolvedPath));
             }
 
             string tempErab = Path.Combine(
@@ -375,7 +407,7 @@ namespace Era.M1.Vm
                 {
                     return compileExit;
                 }
-                return ExecuteBytecodeFile(tempErab, enableProfile, maxSteps, spacePolicy, GetDirectoryOrNull(resolvedPath));
+                return ExecuteBytecodeFile(tempErab, enableProfile, maxSteps, cosmosPolicy, GetDirectoryOrNull(resolvedPath));
             }
             finally
             {
@@ -407,14 +439,14 @@ namespace Era.M1.Vm
             }
         }
 
-        private static SpaceRuntimePolicy BuildSpacePolicy(string resolvedPath, bool frozen, bool noExperimental, HashSet<string> allowedSpaces)
+        private static CosmosRuntimePolicy BuildCosmosPolicy(string resolvedPath, bool frozen, bool noExperimental, HashSet<string> allowedNebulae)
         {
-            SpaceRuntimePolicy policy = new SpaceRuntimePolicy();
+            CosmosRuntimePolicy policy = new CosmosRuntimePolicy();
             policy.Frozen = frozen;
             policy.NoExperimental = noExperimental;
-            if (allowedSpaces != null)
+            if (allowedNebulae != null)
             {
-                policy.AllowedSpaces = allowedSpaces;
+                policy.AllowedNebulae = allowedNebulae;
             }
             string cwd = Environment.CurrentDirectory;
             if (!string.IsNullOrEmpty(resolvedPath))
@@ -422,9 +454,9 @@ namespace Era.M1.Vm
                 try
                 {
                     string fileDir = Path.GetDirectoryName(Path.GetFullPath(resolvedPath));
-                    if (SpacePathResolver.FindProjectRoot(cwd) == null &&
+                    if (CosmosPathResolver.FindProjectRoot(cwd) == null &&
                         !string.IsNullOrEmpty(fileDir) &&
-                        SpacePathResolver.FindProjectRoot(fileDir) != null)
+                        CosmosPathResolver.FindProjectRoot(fileDir) != null)
                     {
                         cwd = fileDir;
                     }
@@ -519,7 +551,7 @@ namespace Era.M1.Vm
             }
         }
 
-        private static int ExecuteBytecodeFile(string bytecodePath, bool enableProfile, long maxSteps, SpaceRuntimePolicy spacePolicy, string sourceSearchDir)
+        private static int ExecuteBytecodeFile(string bytecodePath, bool enableProfile, long maxSteps, CosmosRuntimePolicy cosmosPolicy, string sourceSearchDir)
         {
             ErabModule module = null;
             VirtualMachine vm = null;
@@ -534,7 +566,7 @@ namespace Era.M1.Vm
                     maxSteps,
                     Era.M1.Gc.GcHeap.DefaultCollectionThreshold,
                     new DefaultVmHost(),
-                    spacePolicy);
+                    cosmosPolicy);
                 vm.SourceSearchDirectory = sourceSearchDir;
                 vm.Execute();
                 return 0;
@@ -1304,9 +1336,9 @@ namespace Era.M1.Vm
             writer.WriteLine("Usage:");
             writer.WriteLine("  era run [options] <file.era|file.erab>");
             writer.WriteLine("  era build <file.era> [-o <out.erab>]");
-            writer.WriteLine("  era load <name> to Space [--from <path|url>] [--sha256 <hex>] [--global]");
-            writer.WriteLine("  era unload <name> from Space [--global]");
-            writer.WriteLine("  era space <list|search|info|update|sync|doctor|clean|init> [options]");
+            writer.WriteLine("  era load <name> [--from <path|url>] [--sha256 <hex>] [--global]");
+            writer.WriteLine("  era unload <name> [--global]");
+            writer.WriteLine("  era cosmos <list|search|info|update|sync|doctor|clean|init|migrate> [options]");
             writer.WriteLine("  era sdk [list]");
             writer.WriteLine("  era [options] <file>");
             writer.WriteLine("  era --version | -v");
@@ -1315,17 +1347,17 @@ namespace Era.M1.Vm
             writer.WriteLine("Commands:");
             writer.WriteLine("  run             Compile (if .era) and execute a program on the ERA VM");
             writer.WriteLine("  build           Compile a .era source file to .erab bytecode");
-            writer.WriteLine("  load            Install a Space package or bundle into Space");
-            writer.WriteLine("  unload          Remove a Space package from Space");
-            writer.WriteLine("  space           Manage modular ERA Spaces, lockfiles, and diagnostics");
+            writer.WriteLine("  load            Load a Nebula (package) or bundle into Cosmos (your environment)");
+            writer.WriteLine("  unload          Remove a Nebula (package) from Cosmos");
+            writer.WriteLine("  cosmos          Manage Nebulae (packages), Stars (modules), lockfiles, and diagnostics");
             writer.WriteLine("  sdk, modules    Inspect installed EDK modules and version");
             writer.WriteLine();
             writer.WriteLine("Options:");
             writer.WriteLine("  --profile              Print VM execution and GC profile summary to stderr");
             writer.WriteLine("  --max-steps <N>        Set maximum VM execution steps (positive integer)");
-            writer.WriteLine("  --frozen               Require Spaces to be pinned and verified in era.space.lock");
-            writer.WriteLine("  --no-experimental      Reject experimental Space adapters at runtime");
-            writer.WriteLine("  --allow-spaces=<csv>   Restrict runtime Spaces to the comma-separated allowlist");
+            writer.WriteLine("  --frozen               Require Nebulae to be pinned and verified in era.cosmos.lock");
+            writer.WriteLine("  --no-experimental      Reject experimental Nebula adapters at runtime");
+            writer.WriteLine("  --allow-nebulae=<csv>  Restrict runtime Nebulae to the comma-separated allowlist");
             writer.WriteLine("  -o <out.erab>          Output bytecode path for 'era build'");
             writer.WriteLine("  -v, --version          Print version and exit");
             writer.WriteLine("  -h, --help             Show this help message and exit");

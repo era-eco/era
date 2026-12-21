@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "data.pandas",
   "version": "1.0.0",
-  "abiVersion": "space-abi-1",
-  "name": "Pandas Tabular Space",
+  "abiVersion": "nebula-abi-1",
+  "name": "Pandas Tabular Nebula",
   "description": "Tabular Series and DataFrame analytics, CSV I/O, grouping, joins, and summary statistics for ERA.",
   "license": "MIT",
   "experimental": false,
@@ -29,13 +29,14 @@
   ],
   "adapter": {
     "kind": "inproc_reference",
-    "protocol": "space-abi-1",
+    "protocol": "nebula-abi-1",
     "timeoutMs": 30000,
     "experimental": false
   },
-  "exports": {
+  "stars": {
     "Pandas": "facades/pandas.era",
     "DataFrame": "facades/pandas.era",
+    "era.nebula.data.pandas": "facades/pandas.era",
     "era.space.data.pandas": "facades/pandas.era"
   }
 }

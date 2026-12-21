@@ -10,33 +10,33 @@ using System.Text;
 
 namespace Era.M1.Loader
 {
-    public class SpaceManagerException : Exception
+    public class CosmosManagerException : Exception
     {
-        public SpaceManagerException(string message)
+        public CosmosManagerException(string message)
             : base(message)
         {
         }
 
-        public SpaceManagerException(string message, Exception innerException)
+        public CosmosManagerException(string message, Exception innerException)
             : base(message, innerException)
         {
         }
     }
 
-    public class SpaceUsageException : Exception
+    public class CosmosUsageException : Exception
     {
-        public SpaceUsageException(string message)
+        public CosmosUsageException(string message)
             : base(message)
         {
         }
 
-        public SpaceUsageException(string message, Exception innerException)
+        public CosmosUsageException(string message, Exception innerException)
             : base(message, innerException)
         {
         }
     }
 
-    public sealed class SpaceInstallOptions
+    public sealed class CosmosInstallOptions
     {
         public bool Frozen;
         public bool Offline;
@@ -45,30 +45,30 @@ namespace Era.M1.Loader
         public bool DryRun;
         public string Adapter;
         public string ExpectedSha256;
-        public string SpaceHomeOverride;
+        public string CosmosHomeOverride;
         public List<string> ExtraSourceDirs = new List<string>();
     }
 
-    public sealed class SpaceInstallResult
+    public sealed class CosmosInstallResult
     {
-        public SpaceManifest Manifest;
-        public SpaceLockEntry LockEntry;
-        public SpaceIndexEntry IndexEntry;
+        public NebulaManifest Manifest;
+        public CosmosLockEntry LockEntry;
+        public CosmosIndexEntry IndexEntry;
         public string InstalledPath;
         public bool WasAlreadyInstalled;
         public bool DryRun;
-        public List<SpaceInstallResult> Dependencies = new List<SpaceInstallResult>();
+        public List<CosmosInstallResult> Dependencies = new List<CosmosInstallResult>();
     }
 
-    public sealed class SpaceUnloadOptions
+    public sealed class CosmosUnloadOptions
     {
         public bool Purge;
         public bool Global;
         public bool DryRun;
-        public string SpaceHomeOverride;
+        public string CosmosHomeOverride;
     }
 
-    public sealed class SpaceUnloadResult
+    public sealed class CosmosUnloadResult
     {
         public string Id;
         public string Version;
@@ -78,17 +78,17 @@ namespace Era.M1.Loader
         public List<string> PrunedDependencies = new List<string>();
     }
 
-    public sealed class SpaceSyncOptions
+    public sealed class CosmosSyncOptions
     {
         public bool Frozen;
         public bool Offline;
         public bool NoExperimental;
         public bool DryRun;
         public string SourceDirectory;
-        public string SpaceHomeOverride;
+        public string CosmosHomeOverride;
     }
 
-    public sealed class SpaceSyncResult
+    public sealed class CosmosSyncResult
     {
         public int VerifiedCount;
         public int InstalledCount;
@@ -96,7 +96,7 @@ namespace Era.M1.Loader
         public List<string> Warnings = new List<string>();
     }
 
-    public sealed class SpaceDoctorSpaceReport
+    public sealed class CosmosDoctorNebulaReport
     {
         public string Id;
         public string Version;
@@ -107,9 +107,9 @@ namespace Era.M1.Loader
         public bool Ok;
         public List<string> Issues = new List<string>();
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("id", Id ?? string.Empty);
             o.Set("version", Version ?? string.Empty);
             o.Set("abiVersion", AbiVersion ?? string.Empty);
@@ -122,43 +122,43 @@ namespace Era.M1.Loader
         }
     }
 
-    public sealed class SpaceDoctorReport
+    public sealed class CosmosDoctorReport
     {
         public bool Ok;
-        public string AbiVersion = SpaceManifest.CurrentAbiVersion;
-        public string SpaceHome;
+        public string AbiVersion = NebulaManifest.CurrentAbiVersion;
+        public string CosmosHome;
         public string ProjectRoot;
         public int CheckedCount;
         public List<string> Errors = new List<string>();
         public List<string> Warnings = new List<string>();
-        public List<SpaceDoctorSpaceReport> Spaces = new List<SpaceDoctorSpaceReport>();
+        public List<CosmosDoctorNebulaReport> Nebulae = new List<CosmosDoctorNebulaReport>();
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("ok", Ok);
-            o.Set("abiVersion", AbiVersion ?? SpaceManifest.CurrentAbiVersion);
-            o.Set("spaceHome", SpaceHome ?? string.Empty);
+            o.Set("abiVersion", AbiVersion ?? NebulaManifest.CurrentAbiVersion);
+            o.Set("cosmosHome", CosmosHome ?? string.Empty);
             o.Set("projectRoot", ProjectRoot ?? string.Empty);
             o.Set("checked", (long)CheckedCount);
             o.Set("errors", new List<string>(Errors ?? new List<string>()));
             o.Set("warnings", new List<string>(Warnings ?? new List<string>()));
             var list = new List<object>();
-            for (int i = 0; i < Spaces.Count; i++)
+            for (int i = 0; i < Nebulae.Count; i++)
             {
-                list.Add(Spaces[i].ToJsonObject());
+                list.Add(Nebulae[i].ToJsonObject());
             }
-            o.Set("spaces", list);
+            o.Set("nebulae", list);
             return o;
         }
 
         public string ToJson()
         {
-            return SpaceJson.Serialize(ToJsonObject());
+            return NebulaJson.Serialize(ToJsonObject());
         }
     }
 
-    public sealed class SpaceCleanResult
+    public sealed class CosmosCleanResult
     {
         public int StagingRemoved;
         public int CacheRemoved;
@@ -166,15 +166,15 @@ namespace Era.M1.Loader
         public List<string> RemovedPaths = new List<string>();
     }
 
-    public sealed class SpaceInitResult
+    public sealed class CosmosInitResult
     {
         public string TargetDirectory;
-        public string SpaceId;
+        public string NebulaId;
         public bool IsProjectManifest;
         public List<string> CreatedFiles = new List<string>();
     }
 
-    public sealed class SpaceListItem
+    public sealed class CosmosListItem
     {
         public string Id;
         public string Version;
@@ -185,9 +185,9 @@ namespace Era.M1.Loader
         public bool Global;
         public List<string> Aliases = new List<string>();
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("id", Id ?? string.Empty);
             o.Set("version", Version ?? string.Empty);
             o.Set("adapter", Adapter ?? string.Empty);
@@ -200,18 +200,18 @@ namespace Era.M1.Loader
         }
     }
 
-    public sealed class SpaceInfoReport
+    public sealed class CosmosInfoReport
     {
         public string Query;
         public string Id;
         public bool Installed;
-        public SpaceIndexEntry IndexEntry;
-        public SpaceManifest Manifest;
-        public SpaceCatalogEntry CatalogEntry;
+        public CosmosIndexEntry IndexEntry;
+        public NebulaManifest Manifest;
+        public NebulaCatalogEntry CatalogEntry;
 
-        public SpaceJsonObject ToJsonObject()
+        public NebulaJsonObject ToJsonObject()
         {
-            var o = new SpaceJsonObject();
+            var o = new NebulaJsonObject();
             o.Set("query", Query ?? string.Empty);
             o.Set("id", Id ?? string.Empty);
             o.Set("installed", Installed);
@@ -222,7 +222,7 @@ namespace Era.M1.Loader
                 o.Set("description", Manifest.Description ?? string.Empty);
                 o.Set("experimental", Manifest.Experimental);
                 o.Set("aliases", new List<string>(Manifest.Aliases ?? new List<string>()));
-                o.Set("exports", Manifest.Exports);
+                o.Set("stars", Manifest.Stars);
                 if (Manifest.Adapter != null)
                 {
                     o.Set("adapter", Manifest.Adapter.Kind ?? string.Empty);
@@ -239,7 +239,7 @@ namespace Era.M1.Loader
                 o.Set("experimental", CatalogEntry.Experimental);
                 o.Set("builtin", CatalogEntry.Builtin);
                 o.Set("aliases", new List<string>(CatalogEntry.Aliases));
-                o.Set("exports", new List<string>(CatalogEntry.Exports));
+                o.Set("stars", new List<string>(CatalogEntry.Stars));
                 o.Set("defaultAdapter", CatalogEntry.DefaultAdapterKind ?? string.Empty);
             }
             if (IndexEntry != null)
@@ -247,9 +247,23 @@ namespace Era.M1.Loader
                 o.Set("path", IndexEntry.Path ?? string.Empty);
                 o.Set("activeAdapter", IndexEntry.Adapter ?? string.Empty);
             }
-            o.Set("loadCommand", SpaceCatalog.GetLoadHint(Id ?? Query));
+            o.Set("loadCommand", NebulaCatalog.GetLoadHint(Id ?? Query));
             return o;
         }
+    }
+
+    public sealed class CosmosMigratedFile
+    {
+        public string FromPath;
+        public string ToPath;
+        public List<string> Rewrites = new List<string>();
+    }
+
+    public sealed class CosmosMigrateResult
+    {
+        public string TargetDirectory;
+        public bool DryRun;
+        public List<CosmosMigratedFile> MigratedFiles = new List<CosmosMigratedFile>();
     }
 
     /// <summary>
@@ -258,7 +272,7 @@ namespace Era.M1.Loader
     /// IEEE CRC-32 validation, and Zip-Slip path hardening.
     /// Zero references beyond System / System.IO.Compression.
     /// </summary>
-    public static class SpaceZipArchive
+    public static class NebulaZipArchive
     {
         private const uint LocalFileHeaderSig = 0x04034B50u;
         private const uint CentralDirHeaderSig = 0x02014B50u;
@@ -305,7 +319,7 @@ namespace Era.M1.Loader
         {
             if (string.IsNullOrEmpty(zipPath) || !File.Exists(zipPath))
             {
-                throw new SpaceManagerException("ZIP archive not found: " + (zipPath ?? "<null>"));
+                throw new CosmosManagerException("ZIP archive not found: " + (zipPath ?? "<null>"));
             }
             byte[] bytes;
             try
@@ -314,11 +328,11 @@ namespace Era.M1.Loader
             }
             catch (IOException ex)
             {
-                throw new SpaceManagerException("Cannot read ZIP archive '" + zipPath + "': " + ex.Message, ex);
+                throw new CosmosManagerException("Cannot read ZIP archive '" + zipPath + "': " + ex.Message, ex);
             }
             catch (UnauthorizedAccessException ex)
             {
-                throw new SpaceManagerException("Cannot read ZIP archive '" + zipPath + "': " + ex.Message, ex);
+                throw new CosmosManagerException("Cannot read ZIP archive '" + zipPath + "': " + ex.Message, ex);
             }
             ExtractBytes(bytes, destinationDirectory, zipPath);
         }
@@ -327,7 +341,7 @@ namespace Era.M1.Loader
         {
             if (zipBytes == null || zipBytes.Length < 22)
             {
-                throw new SpaceManagerException("Invalid or truncated ZIP archive '" + (sourceLabel ?? "<memory>") + "'.");
+                throw new CosmosManagerException("Invalid or truncated ZIP archive '" + (sourceLabel ?? "<memory>") + "'.");
             }
             string destFull = Path.GetFullPath(destinationDirectory);
             if (!Directory.Exists(destFull))
@@ -341,7 +355,7 @@ namespace Era.M1.Loader
             int eocdOffset = FindEndOfCentralDirectory(zipBytes);
             if (eocdOffset < 0)
             {
-                throw new SpaceManagerException("Not a valid ZIP archive (End of Central Directory missing): " + (sourceLabel ?? "<memory>"));
+                throw new CosmosManagerException("Not a valid ZIP archive (End of Central Directory missing): " + (sourceLabel ?? "<memory>"));
             }
 
             ushort diskNum = ReadUInt16LE(zipBytes, eocdOffset + 4);
@@ -352,19 +366,19 @@ namespace Era.M1.Loader
 
             if (diskNum != 0 || cdDisk != 0)
             {
-                throw new SpaceManagerException("Multi-disk ZIP archives are not supported.");
+                throw new CosmosManagerException("Multi-disk ZIP archives are not supported.");
             }
             if (entryCount == 0xFFFF || cdSize == 0xFFFFFFFFu || cdOffset == 0xFFFFFFFFu)
             {
-                throw new SpaceManagerException("ZIP64 archives are not supported.");
+                throw new CosmosManagerException("ZIP64 archives are not supported.");
             }
             if (entryCount > MaxEntryCount)
             {
-                throw new SpaceManagerException("ZIP archive exceeds maximum allowed entry count.");
+                throw new CosmosManagerException("ZIP archive exceeds maximum allowed entry count.");
             }
             if ((long)cdOffset + (long)cdSize > zipBytes.Length)
             {
-                throw new SpaceManagerException("ZIP Central Directory extends past end of file.");
+                throw new CosmosManagerException("ZIP Central Directory extends past end of file.");
             }
 
             long totalUncompressed = 0;
@@ -375,12 +389,12 @@ namespace Era.M1.Loader
             {
                 if (pos + 46 > cdEnd)
                 {
-                    throw new SpaceManagerException("Truncated ZIP Central Directory entry.");
+                    throw new CosmosManagerException("Truncated ZIP Central Directory entry.");
                 }
                 uint sig = ReadUInt32LE(zipBytes, pos);
                 if (sig != CentralDirHeaderSig)
                 {
-                    throw new SpaceManagerException("Corrupt ZIP Central Directory header signature.");
+                    throw new CosmosManagerException("Corrupt ZIP Central Directory header signature.");
                 }
 
                 ushort flags = ReadUInt16LE(zipBytes, pos + 8);
@@ -395,11 +409,11 @@ namespace Era.M1.Loader
 
                 if ((flags & 0x0001) != 0)
                 {
-                    throw new SpaceManagerException("Encrypted ZIP entries are not supported.");
+                    throw new CosmosManagerException("Encrypted ZIP entries are not supported.");
                 }
                 if (pos + 46 + nameLen + extraLen + commentLen > cdEnd)
                 {
-                    throw new SpaceManagerException("Truncated ZIP Central Directory entry metadata.");
+                    throw new CosmosManagerException("Truncated ZIP Central Directory entry metadata.");
                 }
 
                 string rawName = Encoding.UTF8.GetString(zipBytes, pos + 46, nameLen);
@@ -412,14 +426,14 @@ namespace Era.M1.Loader
                 {
                     continue;
                 }
-                if (!SpacePathResolver.IsSafeRelativePath(trimmed))
+                if (!CosmosPathResolver.IsSafeRelativePath(trimmed))
                 {
-                    throw new SpaceManagerException("Unsafe path in ZIP archive: '" + rawName + "'.");
+                    throw new CosmosManagerException("Unsafe path in ZIP archive: '" + rawName + "'.");
                 }
-                string outPath = SpacePathResolver.CombineRelative(destFull, trimmed);
+                string outPath = CosmosPathResolver.CombineRelative(destFull, trimmed);
                 if (outPath == null || !outPath.StartsWith(destPrefix, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new SpaceManagerException("ZIP entry escapes destination directory: '" + rawName + "'.");
+                    throw new CosmosManagerException("ZIP entry escapes destination directory: '" + rawName + "'.");
                 }
 
                 if (isDir)
@@ -433,24 +447,24 @@ namespace Era.M1.Loader
 
                 if ((long)localHeaderOffset + 30 > zipBytes.Length)
                 {
-                    throw new SpaceManagerException("ZIP Local File Header out of bounds for '" + rawName + "'.");
+                    throw new CosmosManagerException("ZIP Local File Header out of bounds for '" + rawName + "'.");
                 }
                 if (ReadUInt32LE(zipBytes, (int)localHeaderOffset) != LocalFileHeaderSig)
                 {
-                    throw new SpaceManagerException("Invalid ZIP Local File Header signature for '" + rawName + "'.");
+                    throw new CosmosManagerException("Invalid ZIP Local File Header signature for '" + rawName + "'.");
                 }
                 ushort lfhNameLen = ReadUInt16LE(zipBytes, (int)localHeaderOffset + 26);
                 ushort lfhExtraLen = ReadUInt16LE(zipBytes, (int)localHeaderOffset + 28);
                 long dataOffset = (long)localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
                 if (dataOffset + compSize > zipBytes.Length)
                 {
-                    throw new SpaceManagerException("ZIP entry payload out of bounds for '" + rawName + "'.");
+                    throw new CosmosManagerException("ZIP entry payload out of bounds for '" + rawName + "'.");
                 }
 
                 totalUncompressed += uncompSize;
                 if (totalUncompressed > MaxTotalUncompressedBytes)
                 {
-                    throw new SpaceManagerException("ZIP archive exceeds maximum allowed uncompressed size.");
+                    throw new CosmosManagerException("ZIP archive exceeds maximum allowed uncompressed size.");
                 }
 
                 byte[] content;
@@ -458,7 +472,7 @@ namespace Era.M1.Loader
                 {
                     if (compSize != uncompSize)
                     {
-                        throw new SpaceManagerException("Stored ZIP entry size mismatch for '" + rawName + "'.");
+                        throw new CosmosManagerException("Stored ZIP entry size mismatch for '" + rawName + "'.");
                     }
                     content = new byte[uncompSize];
                     if (uncompSize > 0)
@@ -472,14 +486,14 @@ namespace Era.M1.Loader
                 }
                 else
                 {
-                    throw new SpaceManagerException(
+                    throw new CosmosManagerException(
                         string.Format(CultureInfo.InvariantCulture, "Unsupported ZIP compression method {0} for '{1}' (only Stored=0 and Deflate=8 are supported).", method, rawName));
                 }
 
                 uint actualCrc = ComputeCrc32(content, 0, content.Length);
                 if (actualCrc != expectedCrc)
                 {
-                    throw new SpaceManagerException("CRC-32 mismatch while extracting '" + rawName + "' from ZIP archive.");
+                    throw new CosmosManagerException("CRC-32 mismatch while extracting '" + rawName + "' from ZIP archive.");
                 }
 
                 string parentDir = Path.GetDirectoryName(outPath);
@@ -507,19 +521,19 @@ namespace Era.M1.Loader
                         written += read;
                         if (written > MaxTotalUncompressedBytes)
                         {
-                            throw new SpaceManagerException("Decompressed ZIP entry '" + entryName + "' exceeds maximum size limit.");
+                            throw new CosmosManagerException("Decompressed ZIP entry '" + entryName + "' exceeds maximum size limit.");
                         }
                         output.Write(buffer, 0, read);
                     }
                 }
                 catch (InvalidDataException ex)
                 {
-                    throw new SpaceManagerException("Corrupt deflate stream for ZIP entry '" + entryName + "': " + ex.Message, ex);
+                    throw new CosmosManagerException("Corrupt deflate stream for ZIP entry '" + entryName + "': " + ex.Message, ex);
                 }
                 byte[] result = output.ToArray();
                 if (result.Length != expectedUncompSize)
                 {
-                    throw new SpaceManagerException("Uncompressed size mismatch for ZIP entry '" + entryName + "'.");
+                    throw new CosmosManagerException("Uncompressed size mismatch for ZIP entry '" + entryName + "'.");
                 }
                 return result;
             }
@@ -557,13 +571,15 @@ namespace Era.M1.Loader
     }
 
     /// <summary>
-    /// Package, lockfile, store, verification, and lifecycle manager for Era Spaces.
+    /// Package, lockfile, store, verification, migration, and lifecycle manager for Era Cosmos / Nebulae.
     /// </summary>
-    public static class SpaceManager
+    public static class CosmosManager
     {
-        public const string RegistryUrlEnvVar = "ERA_SPACE_REGISTRY_URL";
-        public const string ExtraSourcesEnvVar = "ERA_SPACE_SOURCES";
-        private const string DefaultGitHubReleaseBase = "https://github.com/aisdop/era-spaces/releases/download";
+        public const string RegistryUrlEnvVar = "ERA_COSMOS_REGISTRY_URL";
+        public const string LegacyRegistryUrlEnvVar = "ERA_SPACE_REGISTRY_URL";
+        public const string ExtraSourcesEnvVar = "ERA_COSMOS_SOURCES";
+        public const string LegacyExtraSourcesEnvVar = "ERA_SPACE_SOURCES";
+        private const string DefaultGitHubReleaseBase = "https://github.com/aisdop/era-nebulae/releases/download";
 
         private sealed class ResolvedSource
         {
@@ -573,24 +589,26 @@ namespace Era.M1.Loader
             public string RemoteUrl;
         }
 
-        public static string ResolveSpaceHome(string spaceHomeOverride)
+        public static string ResolveCosmosHome(string cosmosHomeOverride)
         {
-            if (!string.IsNullOrEmpty(spaceHomeOverride))
+            if (!string.IsNullOrEmpty(cosmosHomeOverride))
             {
-                return Path.GetFullPath(spaceHomeOverride);
+                return Path.GetFullPath(cosmosHomeOverride);
             }
-            return SpacePathResolver.GetSpaceHome();
+            return CosmosPathResolver.GetCosmosHome();
         }
 
         public static string ResolveProjectRoot(string projectDir, bool createIfMissing)
         {
             string baseDir = string.IsNullOrEmpty(projectDir) ? Directory.GetCurrentDirectory() : Path.GetFullPath(projectDir);
-            if (File.Exists(SpacePathResolver.GetProjectManifestPath(baseDir)) ||
-                File.Exists(SpacePathResolver.GetProjectIndexPath(baseDir)))
+            if (File.Exists(CosmosPathResolver.GetProjectManifestPath(baseDir)) ||
+                File.Exists(CosmosPathResolver.GetProjectIndexPath(baseDir)) ||
+                File.Exists(CosmosPathResolver.GetLegacyProjectManifestPath(baseDir)) ||
+                File.Exists(CosmosPathResolver.GetLegacyProjectIndexPath(baseDir)))
             {
                 return baseDir;
             }
-            string found = SpacePathResolver.FindProjectRoot(baseDir);
+            string found = CosmosPathResolver.FindProjectRoot(baseDir);
             if (found != null)
             {
                 return found;
@@ -598,14 +616,14 @@ namespace Era.M1.Loader
             return createIfMissing ? baseDir : null;
         }
 
-        public static SpaceProjectManifest LoadOrCreateProjectManifest(string projectRoot)
+        public static CosmosProjectManifest LoadOrCreateProjectManifest(string projectRoot)
         {
-            string path = SpacePathResolver.GetProjectManifestPath(projectRoot);
+            string path = CosmosPathResolver.ResolveProjectManifestPath(projectRoot);
             if (File.Exists(path))
             {
-                return SpaceProjectManifest.Load(path);
+                return CosmosProjectManifest.Load(path);
             }
-            var manifest = new SpaceProjectManifest();
+            var manifest = new CosmosProjectManifest();
             manifest.Name = Path.GetFileName(projectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             if (string.IsNullOrEmpty(manifest.Name))
             {
@@ -614,30 +632,30 @@ namespace Era.M1.Loader
             return manifest;
         }
 
-        public static SpaceLockfile LoadLockfile(string projectRoot)
+        public static CosmosLockfile LoadLockfile(string projectRoot)
         {
-            return SpaceLockfile.LoadOrEmpty(SpacePathResolver.GetLockfilePath(projectRoot));
+            return CosmosLockfile.LoadOrEmpty(CosmosPathResolver.ResolveLockfilePath(projectRoot));
         }
 
-        public static SpaceProjectIndex LoadProjectIndex(string projectRoot)
+        public static CosmosProjectIndex LoadProjectIndex(string projectRoot)
         {
-            return SpaceProjectIndex.LoadForProject(projectRoot);
+            return CosmosProjectIndex.LoadForProject(projectRoot);
         }
 
-        public static SpaceProjectIndex LoadGlobalActiveIndex(string spaceHome)
+        public static CosmosProjectIndex LoadGlobalActiveIndex(string cosmosHome)
         {
-            return SpaceProjectIndex.Load(SpacePathResolver.GetActiveIndexPath(spaceHome));
+            return CosmosProjectIndex.Load(CosmosPathResolver.GetActiveIndexPath(cosmosHome));
         }
 
         /// <summary>
-        /// Computes a deterministic SHA-256 hash over every file in a Space directory
+        /// Computes a deterministic SHA-256 hash over every file in a Nebula directory
         /// (paths sorted ordinally with '/' separators, paired with each file's SHA-256).
         /// </summary>
         public static string ComputeDirectorySha256(string directory)
         {
             if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
             {
-                throw new SpaceManagerException("Directory does not exist: " + (directory ?? "<null>"));
+                throw new CosmosManagerException("Directory does not exist: " + (directory ?? "<null>"));
             }
             string rootFull = Path.GetFullPath(directory);
             var relPaths = new List<string>();
@@ -648,11 +666,11 @@ namespace Era.M1.Loader
             for (int i = 0; i < relPaths.Count; i++)
             {
                 string rel = relPaths[i];
-                string full = SpacePathResolver.CombineRelative(rootFull, rel);
-                string fileHash = SpaceJson.Sha256HexOfFile(full);
+                string full = CosmosPathResolver.CombineRelative(rootFull, rel);
+                string fileHash = NebulaJson.Sha256HexOfFile(full);
                 sb.Append(rel).Append('\n').Append(fileHash).Append('\n');
             }
-            return SpaceJson.Sha256HexOfString(sb.ToString());
+            return NebulaJson.Sha256HexOfString(sb.ToString());
         }
 
         private static void CollectRelativeFiles(string rootFull, string currentDir, List<string> relPaths)
@@ -681,35 +699,35 @@ namespace Era.M1.Loader
             return rel.Replace('\\', '/');
         }
 
-        public static SpaceInstallResult InstallFromSource(
+        public static CosmosInstallResult InstallFromSource(
             string aliasOrId,
             string versionConstraint,
             string sourceOverride,
             string projectDir,
-            SpaceInstallOptions options)
+            CosmosInstallOptions options)
         {
-            SpaceInstallOptions opts = options ?? new SpaceInstallOptions();
+            CosmosInstallOptions opts = options ?? new CosmosInstallOptions();
             if (string.IsNullOrEmpty(aliasOrId) || aliasOrId.Trim().Length == 0)
             {
-                throw new SpaceUsageException("Space name is required.");
+                throw new CosmosUsageException("Nebula (package) name is required.");
             }
             string requestedName = aliasOrId.Trim();
             string constraint = string.IsNullOrEmpty(versionConstraint) ? "*" : versionConstraint.Trim();
-            if (!SpaceVersionConstraint.IsValid(constraint))
+            if (!NebulaVersionConstraint.IsValid(constraint))
             {
-                throw new SpaceUsageException("Invalid version constraint '" + constraint + "' for Space '" + requestedName + "'.");
+                throw new CosmosUsageException("Invalid version constraint '" + constraint + "' for Nebula '" + requestedName + "'.");
             }
-            if (!string.IsNullOrEmpty(opts.ExpectedSha256) && !SpaceJson.IsSha256Hex(opts.ExpectedSha256))
+            if (!string.IsNullOrEmpty(opts.ExpectedSha256) && !NebulaJson.IsSha256Hex(opts.ExpectedSha256))
             {
-                throw new SpaceUsageException("Invalid --sha256 digest (expected 64 hex characters).");
+                throw new CosmosUsageException("Invalid --sha256 digest (expected 64 hex characters).");
             }
 
-            string spaceHome = ResolveSpaceHome(opts.SpaceHomeOverride);
+            string spaceHome = ResolveCosmosHome(opts.CosmosHomeOverride);
             string projectRoot = opts.Global ? null : ResolveProjectRoot(projectDir, true);
 
-            SpaceProjectManifest projectManifest = null;
-            SpaceLockfile lockfile = null;
-            SpaceProjectIndex index = null;
+            CosmosProjectManifest projectManifest = null;
+            CosmosLockfile lockfile = null;
+            CosmosProjectIndex index = null;
             bool effectiveNoExperimental = opts.NoExperimental;
 
             if (!opts.Global)
@@ -733,26 +751,26 @@ namespace Era.M1.Loader
             {
                 if (opts.Global)
                 {
-                    throw new SpaceManagerException("--frozen requires a project lockfile (era.space.lock) and cannot be combined with --global.");
+                    throw new CosmosManagerException("--frozen requires a project lockfile (era.cosmos.lock) and cannot be combined with --global.");
                 }
-                string lockPath = SpacePathResolver.GetLockfilePath(projectRoot);
+                string lockPath = CosmosPathResolver.ResolveLockfilePath(projectRoot);
                 if (!File.Exists(lockPath))
                 {
-                    throw new SpaceManagerException("Frozen mode requires '" + lockPath + "', which does not exist.");
+                    throw new CosmosManagerException("Frozen mode requires '" + lockPath + "', which does not exist.");
                 }
-                SpaceLockEntry locked = lockfile.Find(canonicalId);
+                CosmosLockEntry locked = lockfile.Find(canonicalId);
                 if (locked == null)
                 {
-                    throw new SpaceManagerException("Space '" + canonicalId + "' is not present in era.space.lock (frozen mode forbids modifying the lockfile).");
+                    throw new CosmosManagerException("Nebula '" + canonicalId + "' is not present in era.cosmos.lock (frozen mode forbids modifying the lockfile).");
                 }
-                if (!SpaceVersionConstraint.Satisfies(locked.Version, constraint))
+                if (!NebulaVersionConstraint.Satisfies(locked.Version, constraint))
                 {
-                    throw new SpaceManagerException("Locked version '" + locked.Version + "' for '" + canonicalId + "' does not satisfy constraint '" + constraint + "'.");
+                    throw new CosmosManagerException("Locked version '" + locked.Version + "' for '" + canonicalId + "' does not satisfy constraint '" + constraint + "'.");
                 }
             }
 
             var visiting = new HashSet<string>(StringComparer.Ordinal);
-            var installedMap = new Dictionary<string, SpaceInstallResult>(StringComparer.Ordinal);
+            var installedMap = new Dictionary<string, CosmosInstallResult>(StringComparer.Ordinal);
             var extraDirs = new List<string>(opts.ExtraSourceDirs ?? new List<string>());
             if (!string.IsNullOrEmpty(sourceOverride))
             {
@@ -763,7 +781,7 @@ namespace Era.M1.Loader
                 }
             }
 
-            SpaceInstallResult rootResult = InstallRecursive(
+            CosmosInstallResult rootResult = InstallRecursive(
                 canonicalId,
                 requestedName,
                 constraint,
@@ -785,11 +803,11 @@ namespace Era.M1.Loader
             {
                 if (opts.Global)
                 {
-                    index.Save(SpacePathResolver.GetActiveIndexPath(spaceHome));
+                    index.Save(CosmosPathResolver.GetActiveIndexPath(spaceHome));
                 }
                 else if (!opts.Frozen)
                 {
-                    projectManifest.Spaces[rootResult.Manifest.Id] = constraint;
+                    projectManifest.Nebulae[rootResult.Manifest.Id] = constraint;
                     if (!string.IsNullOrEmpty(opts.Adapter))
                     {
                         projectManifest.Adapters[rootResult.Manifest.Id] = opts.Adapter;
@@ -798,20 +816,20 @@ namespace Era.M1.Loader
                     {
                         projectManifest.Sources[rootResult.Manifest.Id] = sourceOverride;
                     }
-                    projectManifest.Save(SpacePathResolver.GetProjectManifestPath(projectRoot));
-                    lockfile.Save(SpacePathResolver.GetLockfilePath(projectRoot));
-                    index.Save(SpacePathResolver.GetProjectIndexPath(projectRoot));
+                    projectManifest.Save(CosmosPathResolver.GetProjectManifestPath(projectRoot));
+                    lockfile.Save(CosmosPathResolver.GetLockfilePath(projectRoot));
+                    index.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
                 }
                 else
                 {
-                    index.Save(SpacePathResolver.GetProjectIndexPath(projectRoot));
+                    index.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
                 }
             }
 
             return rootResult;
         }
 
-        private static SpaceInstallResult InstallRecursive(
+        private static CosmosInstallResult InstallRecursive(
             string canonicalId,
             string requestedName,
             string constraint,
@@ -820,27 +838,27 @@ namespace Era.M1.Loader
             string projectRoot,
             string workingDir,
             string spaceHome,
-            SpaceInstallOptions opts,
+            CosmosInstallOptions opts,
             bool effectiveNoExperimental,
-            SpaceProjectManifest projectManifest,
-            SpaceLockfile lockfile,
-            SpaceProjectIndex index,
+            CosmosProjectManifest projectManifest,
+            CosmosLockfile lockfile,
+            CosmosProjectIndex index,
             List<string> extraSourceDirs,
             HashSet<string> visiting,
-            Dictionary<string, SpaceInstallResult> installedMap)
+            Dictionary<string, CosmosInstallResult> installedMap)
         {
-            SpaceInstallResult existing;
+            CosmosInstallResult existing;
             if (installedMap.TryGetValue(canonicalId, out existing))
             {
-                if (!SpaceVersionConstraint.Satisfies(existing.Manifest.Version, constraint))
+                if (!NebulaVersionConstraint.Satisfies(existing.Manifest.Version, constraint))
                 {
-                    throw new SpaceManagerException("Version conflict for Space '" + canonicalId + "': installed '" + existing.Manifest.Version + "' does not satisfy '" + constraint + "'.");
+                    throw new CosmosManagerException("Version conflict for Nebula '" + canonicalId + "': installed '" + existing.Manifest.Version + "' does not satisfy '" + constraint + "'.");
                 }
                 return existing;
             }
             if (!visiting.Add(canonicalId))
             {
-                throw new SpaceManagerException("Circular Space dependency detected involving '" + canonicalId + "'.");
+                throw new CosmosManagerException("Circular Nebula dependency detected involving '" + canonicalId + "'.");
             }
 
             string stagingDir = null;
@@ -856,33 +874,33 @@ namespace Era.M1.Loader
                     }
                 }
 
-                SpaceLockEntry lockedEntry = (lockfile != null) ? lockfile.Find(canonicalId) : null;
+                CosmosLockEntry lockedEntry = (lockfile != null) ? lockfile.Find(canonicalId) : null;
                 if (opts.Frozen && lockedEntry != null)
                 {
-                    string frozenDir = SpacePathResolver.GetInstallDirectory(spaceHome, lockedEntry.Id, lockedEntry.Version);
+                    string frozenDir = CosmosPathResolver.GetInstallDirectory(spaceHome, lockedEntry.Id, lockedEntry.Version);
                     if (Directory.Exists(frozenDir))
                     {
-                        SpaceManifest frozenManifest = SpaceManifest.LoadFromDirectory(frozenDir);
+                        NebulaManifest frozenManifest = NebulaManifest.LoadFromDirectory(frozenDir);
                         ValidateManifestForInstall(frozenManifest, canonicalId, requestedName, constraint, opts.Adapter, effectiveNoExperimental);
                         VerifyManifestFileHashes(frozenManifest, frozenDir);
                         string actualTreeHash = ComputeDirectorySha256(frozenDir);
                         if (!string.IsNullOrEmpty(lockedEntry.Sha256) &&
                             !string.Equals(actualTreeHash, lockedEntry.Sha256, StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new SpaceManagerException("Integrity failure (tamper detected) for locked Space '" + lockedEntry.Id + "@" + lockedEntry.Version + "': expected SHA-256 " + lockedEntry.Sha256 + ", got " + actualTreeHash + ".");
+                            throw new CosmosManagerException("Integrity failure (tamper detected) for locked Nebula '" + lockedEntry.Id + "@" + lockedEntry.Version + "': expected SHA-256 " + lockedEntry.Sha256 + ", got " + actualTreeHash + ".");
                         }
                         if (!string.IsNullOrEmpty(opts.ExpectedSha256) &&
                             !string.Equals(actualTreeHash, opts.ExpectedSha256, StringComparison.OrdinalIgnoreCase) &&
                             !string.Equals(lockedEntry.ArchiveSha256, opts.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new SpaceManagerException("SHA-256 mismatch for Space '" + lockedEntry.Id + "'.");
+                            throw new CosmosManagerException("SHA-256 mismatch for Nebula '" + lockedEntry.Id + "'.");
                         }
-                        SpaceIndexEntry frozenIndex = SpaceIndexEntry.FromManifest(frozenManifest, frozenDir, lockedEntry.Adapter);
+                        CosmosIndexEntry frozenIndex = CosmosIndexEntry.FromManifest(frozenManifest, frozenDir, lockedEntry.Adapter);
                         if (!opts.DryRun)
                         {
                             index.Upsert(frozenIndex);
                         }
-                        var frozenResult = new SpaceInstallResult();
+                        var frozenResult = new CosmosInstallResult();
                         frozenResult.Manifest = frozenManifest;
                         frozenResult.LockEntry = lockedEntry;
                         frozenResult.IndexEntry = frozenIndex;
@@ -892,7 +910,7 @@ namespace Era.M1.Loader
                         installedMap[frozenManifest.Id] = frozenResult;
                         foreach (KeyValuePair<string, string> dep in frozenManifest.Dependencies)
                         {
-                            SpaceInstallResult depRes = InstallRecursive(
+                            CosmosInstallResult depRes = InstallRecursive(
                                 dep.Key, dep.Key, dep.Value, null, false,
                                 projectRoot, workingDir, spaceHome, opts, effectiveNoExperimental,
                                 projectManifest, lockfile, index, extraSourceDirs, visiting, installedMap);
@@ -909,7 +927,7 @@ namespace Era.M1.Loader
 
                 ResolvedSource resolved = ResolveSource(canonicalId, requestedName, constraint, effectiveSource, projectRoot, workingDir, spaceHome, extraSourceDirs, opts.Offline);
 
-                string stagingRoot = SpacePathResolver.GetStagingDirectory(spaceHome);
+                string stagingRoot = CosmosPathResolver.GetStagingDirectory(spaceHome);
                 if (!Directory.Exists(stagingRoot))
                 {
                     Directory.CreateDirectory(stagingRoot);
@@ -923,27 +941,27 @@ namespace Era.M1.Loader
                 if (!string.IsNullOrEmpty(resolved.LocalDirectory))
                 {
                     CopyDirectory(resolved.LocalDirectory, stagingDir);
-                    stagedSpaceRoot = LocateSpaceRootInDirectory(stagingDir, resolved.LocalDirectory);
+                    stagedSpaceRoot = LocateNebulaRootInDirectory(stagingDir, resolved.LocalDirectory);
                 }
                 else if (!string.IsNullOrEmpty(resolved.LocalZipPath))
                 {
-                    archiveSha256 = SpaceJson.Sha256HexOfFile(resolved.LocalZipPath);
+                    archiveSha256 = NebulaJson.Sha256HexOfFile(resolved.LocalZipPath);
                     if (isDirect && !string.IsNullOrEmpty(opts.ExpectedSha256) &&
                         !string.Equals(archiveSha256, opts.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
                     {
-                        throw new SpaceManagerException(
+                        throw new CosmosManagerException(
                             "SHA-256 checksum mismatch for archive '" + resolved.LocalZipPath + "': expected " + opts.ExpectedSha256 + ", got " + archiveSha256 + ".");
                     }
-                    SpaceZipArchive.Extract(resolved.LocalZipPath, stagingDir);
-                    stagedSpaceRoot = LocateSpaceRootInDirectory(stagingDir, resolved.LocalZipPath);
+                    NebulaZipArchive.Extract(resolved.LocalZipPath, stagingDir);
+                    stagedSpaceRoot = LocateNebulaRootInDirectory(stagingDir, resolved.LocalZipPath);
                 }
                 else if (!string.IsNullOrEmpty(resolved.RemoteUrl))
                 {
                     if (opts.Offline)
                     {
-                        throw new SpaceManagerException("Cannot download Space '" + canonicalId + "' from '" + resolved.RemoteUrl + "' while --offline is active.");
+                        throw new CosmosManagerException("Cannot download Nebula '" + canonicalId + "' from '" + resolved.RemoteUrl + "' while --offline is active.");
                     }
-                    string cacheDir = SpacePathResolver.GetCacheDirectory(spaceHome);
+                    string cacheDir = CosmosPathResolver.GetCacheDirectory(spaceHome);
                     if (!Directory.Exists(cacheDir))
                     {
                         Directory.CreateDirectory(cacheDir);
@@ -952,15 +970,15 @@ namespace Era.M1.Loader
                     try
                     {
                         DownloadFile(resolved.RemoteUrl, cacheFile);
-                        archiveSha256 = SpaceJson.Sha256HexOfFile(cacheFile);
+                        archiveSha256 = NebulaJson.Sha256HexOfFile(cacheFile);
                         if (isDirect && !string.IsNullOrEmpty(opts.ExpectedSha256) &&
                             !string.Equals(archiveSha256, opts.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new SpaceManagerException(
+                            throw new CosmosManagerException(
                                 "SHA-256 checksum mismatch for downloaded archive '" + resolved.RemoteUrl + "': expected " + opts.ExpectedSha256 + ", got " + archiveSha256 + ".");
                         }
-                        SpaceZipArchive.Extract(cacheFile, stagingDir);
-                        stagedSpaceRoot = LocateSpaceRootInDirectory(stagingDir, resolved.RemoteUrl);
+                        NebulaZipArchive.Extract(cacheFile, stagingDir);
+                        stagedSpaceRoot = LocateNebulaRootInDirectory(stagingDir, resolved.RemoteUrl);
                     }
                     finally
                     {
@@ -969,10 +987,10 @@ namespace Era.M1.Loader
                 }
                 else
                 {
-                    throw new SpaceManagerException("No source could be resolved for Space '" + canonicalId + "'.");
+                    throw new CosmosManagerException("No source could be resolved for Nebula '" + canonicalId + "'.");
                 }
 
-                SpaceManifest manifest = SpaceManifest.LoadFromDirectory(stagedSpaceRoot);
+                NebulaManifest manifest = NebulaManifest.LoadFromDirectory(stagedSpaceRoot);
                 string preferredAdapter = opts.Adapter;
                 if (string.IsNullOrEmpty(preferredAdapter) && projectManifest != null && projectManifest.Adapters != null)
                 {
@@ -983,30 +1001,30 @@ namespace Era.M1.Loader
                     }
                 }
 
-                SpaceAdapterSpec selectedAdapter = ValidateManifestForInstall(manifest, canonicalId, requestedName, constraint, preferredAdapter, effectiveNoExperimental);
+                NebulaAdapterSpec selectedAdapter = ValidateManifestForInstall(manifest, canonicalId, requestedName, constraint, preferredAdapter, effectiveNoExperimental);
                 VerifyManifestFileHashes(manifest, stagedSpaceRoot);
 
                 string treeSha256 = ComputeDirectorySha256(stagedSpaceRoot);
                 if (isDirect && string.IsNullOrEmpty(archiveSha256) && !string.IsNullOrEmpty(opts.ExpectedSha256) &&
                     !string.Equals(treeSha256, opts.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new SpaceManagerException(
-                        "SHA-256 checksum mismatch for Space '" + manifest.Id + "': expected " + opts.ExpectedSha256 + ", got " + treeSha256 + ".");
+                    throw new CosmosManagerException(
+                        "SHA-256 checksum mismatch for Nebula '" + manifest.Id + "': expected " + opts.ExpectedSha256 + ", got " + treeSha256 + ".");
                 }
                 if (opts.Frozen && lockedEntry != null)
                 {
                     if (!string.Equals(manifest.Version, lockedEntry.Version, StringComparison.Ordinal))
                     {
-                        throw new SpaceManagerException("Frozen mode version mismatch for '" + manifest.Id + "': locked " + lockedEntry.Version + ", source has " + manifest.Version + ".");
+                        throw new CosmosManagerException("Frozen mode version mismatch for '" + manifest.Id + "': locked " + lockedEntry.Version + ", source has " + manifest.Version + ".");
                     }
                     if (!string.IsNullOrEmpty(lockedEntry.Sha256) &&
                         !string.Equals(treeSha256, lockedEntry.Sha256, StringComparison.OrdinalIgnoreCase))
                     {
-                        throw new SpaceManagerException("Frozen mode SHA-256 mismatch for '" + manifest.Id + "': locked " + lockedEntry.Sha256 + ", got " + treeSha256 + ".");
+                        throw new CosmosManagerException("Frozen mode SHA-256 mismatch for '" + manifest.Id + "': locked " + lockedEntry.Sha256 + ", got " + treeSha256 + ".");
                     }
                 }
 
-                string targetDir = SpacePathResolver.GetInstallDirectory(spaceHome, manifest.Id, manifest.Version);
+                string targetDir = CosmosPathResolver.GetInstallDirectory(spaceHome, manifest.Id, manifest.Version);
                 bool alreadyInstalled = false;
 
                 if (!opts.DryRun)
@@ -1022,7 +1040,7 @@ namespace Era.M1.Loader
                 }
                 depIds.Sort(StringComparer.Ordinal);
 
-                var lockEntry = new SpaceLockEntry();
+                var lockEntry = new CosmosLockEntry();
                 lockEntry.Id = manifest.Id;
                 lockEntry.Version = manifest.Version;
                 lockEntry.Requested = constraint;
@@ -1032,10 +1050,10 @@ namespace Era.M1.Loader
                 lockEntry.Adapter = selectedAdapter.Kind;
                 lockEntry.AbiVersion = manifest.AbiVersion;
                 lockEntry.Experimental = manifest.IsExperimental(selectedAdapter);
-                lockEntry.Direct = isDirect || (projectManifest != null && projectManifest.Spaces.ContainsKey(manifest.Id));
+                lockEntry.Direct = isDirect || (projectManifest != null && projectManifest.Nebulae.ContainsKey(manifest.Id));
                 lockEntry.Dependencies = depIds;
 
-                SpaceIndexEntry indexEntry = SpaceIndexEntry.FromManifest(manifest, targetDir, selectedAdapter.Kind);
+                CosmosIndexEntry indexEntry = CosmosIndexEntry.FromManifest(manifest, targetDir, selectedAdapter.Kind);
 
                 if (!opts.DryRun)
                 {
@@ -1046,7 +1064,7 @@ namespace Era.M1.Loader
                     index.Upsert(indexEntry);
                 }
 
-                var result = new SpaceInstallResult();
+                var result = new CosmosInstallResult();
                 result.Manifest = manifest;
                 result.LockEntry = lockEntry;
                 result.IndexEntry = indexEntry;
@@ -1057,7 +1075,7 @@ namespace Era.M1.Loader
 
                 foreach (KeyValuePair<string, string> dep in manifest.Dependencies)
                 {
-                    SpaceInstallResult depRes = InstallRecursive(
+                    CosmosInstallResult depRes = InstallRecursive(
                         dep.Key, dep.Key, dep.Value, null, false,
                         projectRoot, workingDir, spaceHome, opts, effectiveNoExperimental,
                         projectManifest, lockfile, index, extraSourceDirs, visiting, installedMap);
@@ -1076,8 +1094,8 @@ namespace Era.M1.Loader
             }
         }
 
-        private static SpaceAdapterSpec ValidateManifestForInstall(
-            SpaceManifest manifest,
+        private static NebulaAdapterSpec ValidateManifestForInstall(
+            NebulaManifest manifest,
             string expectedId,
             string requestedName,
             string constraint,
@@ -1087,30 +1105,30 @@ namespace Era.M1.Loader
             List<string> errors = manifest.Validate();
             if (errors.Count > 0)
             {
-                throw new SpaceManagerException("Invalid space.json for '" + (manifest.Id ?? requestedName) + "': " + string.Join("; ", errors.ToArray()));
+                throw new CosmosManagerException("Invalid nebula.json for '" + (manifest.Id ?? requestedName) + "': " + string.Join("; ", errors.ToArray()));
             }
-            if (!string.Equals(manifest.AbiVersion, SpaceManifest.CurrentAbiVersion, StringComparison.Ordinal))
+            if (!NebulaManifest.IsSupportedAbiVersion(manifest.AbiVersion))
             {
-                throw new SpaceManagerException("Incompatible Space ABI '" + manifest.AbiVersion + "' (expected '" + SpaceManifest.CurrentAbiVersion + "').");
+                throw new CosmosManagerException("Incompatible Nebula ABI '" + manifest.AbiVersion + "' (expected '" + NebulaManifest.CurrentAbiVersion + "' or legacy '" + NebulaManifest.LegacyAbiVersion + "').");
             }
             if (!string.IsNullOrEmpty(expectedId) &&
                 !string.Equals(manifest.Id, expectedId, StringComparison.OrdinalIgnoreCase) &&
                 !manifest.MatchesName(requestedName))
             {
-                throw new SpaceManagerException("Manifest id '" + manifest.Id + "' does not match requested Space '" + requestedName + "'.");
+                throw new CosmosManagerException("Manifest id '" + manifest.Id + "' does not match requested Nebula '" + requestedName + "'.");
             }
-            if (!SpaceVersionConstraint.Satisfies(manifest.Version, constraint))
+            if (!NebulaVersionConstraint.Satisfies(manifest.Version, constraint))
             {
-                throw new SpaceManagerException("Space '" + manifest.Id + "' version '" + manifest.Version + "' does not satisfy constraint '" + constraint + "'.");
+                throw new CosmosManagerException("Nebula '" + manifest.Id + "' version '" + manifest.Version + "' does not satisfy constraint '" + constraint + "'.");
             }
 
-            SpaceAdapterSpec selected;
+            NebulaAdapterSpec selected;
             if (!string.IsNullOrEmpty(preferredAdapter))
             {
                 selected = manifest.SelectAdapter(preferredAdapter);
                 if (selected == null)
                 {
-                    throw new SpaceManagerException("Space '" + manifest.Id + "' does not provide adapter '" + preferredAdapter + "'.");
+                    throw new CosmosManagerException("Nebula '" + manifest.Id + "' does not provide adapter '" + preferredAdapter + "'.");
                 }
             }
             else
@@ -1119,43 +1137,43 @@ namespace Era.M1.Loader
             }
             if (selected == null)
             {
-                throw new SpaceManagerException("Space '" + manifest.Id + "' has no adapter configured.");
+                throw new CosmosManagerException("Nebula '" + manifest.Id + "' has no adapter configured.");
             }
             if (noExperimental && manifest.IsExperimental(selected))
             {
-                throw new SpaceManagerException("Space '" + manifest.Id + "' (adapter '" + selected.Kind + "') is experimental and blocked by --no-experimental.");
+                throw new CosmosManagerException("Nebula '" + manifest.Id + "' (adapter '" + selected.Kind + "') is experimental and blocked by --no-experimental.");
             }
-            foreach (KeyValuePair<string, string> export in manifest.Exports)
+            foreach (KeyValuePair<string, string> star in manifest.Stars)
             {
-                string facadePath = SpacePathResolver.CombineRelative(manifest.RootDirectory, export.Value);
+                string facadePath = CosmosPathResolver.CombineRelative(manifest.RootDirectory, star.Value);
                 if (facadePath == null || !File.Exists(facadePath))
                 {
-                    throw new SpaceManagerException("Space '" + manifest.Id + "' export '" + export.Key + "' references missing facade '" + export.Value + "'.");
+                    throw new CosmosManagerException("Nebula '" + manifest.Id + "' Star '" + star.Key + "' references missing facade '" + star.Value + "'.");
                 }
             }
             return selected;
         }
 
-        private static void VerifyManifestFileHashes(SpaceManifest manifest, string rootDir)
+        private static void VerifyManifestFileHashes(NebulaManifest manifest, string rootDir)
         {
             if (manifest.Files != null)
             {
                 foreach (KeyValuePair<string, string> kv in manifest.Files)
                 {
-                    string filePath = SpacePathResolver.CombineRelative(rootDir, kv.Key);
+                    string filePath = CosmosPathResolver.CombineRelative(rootDir, kv.Key);
                     if (filePath == null || !File.Exists(filePath))
                     {
-                        throw new SpaceManagerException("Space '" + manifest.Id + "' is missing integrity-tracked file '" + kv.Key + "'.");
+                        throw new CosmosManagerException("Nebula '" + manifest.Id + "' is missing integrity-tracked file '" + kv.Key + "'.");
                     }
-                    string actual = SpaceJson.Sha256HexOfFile(filePath);
+                    string actual = NebulaJson.Sha256HexOfFile(filePath);
                     if (!string.Equals(actual, kv.Value, StringComparison.OrdinalIgnoreCase))
                     {
-                        throw new SpaceManagerException(
-                            "SHA-256 mismatch for file '" + kv.Key + "' in Space '" + manifest.Id + "': expected " + kv.Value + ", got " + actual + ".");
+                        throw new CosmosManagerException(
+                            "SHA-256 mismatch for file '" + kv.Key + "' in Nebula '" + manifest.Id + "': expected " + kv.Value + ", got " + actual + ".");
                     }
                 }
             }
-            List<SpaceAdapterSpec> adapters = manifest.AllAdapters();
+            List<NebulaAdapterSpec> adapters = manifest.AllAdapters();
             for (int i = 0; i < adapters.Count; i++)
             {
                 if (adapters[i].Platforms == null)
@@ -1164,19 +1182,19 @@ namespace Era.M1.Loader
                 }
                 for (int p = 0; p < adapters[i].Platforms.Count; p++)
                 {
-                    SpacePlatformArtifact art = adapters[i].Platforms[p];
+                    NebulaPlatformArtifact art = adapters[i].Platforms[p];
                     if (string.IsNullOrEmpty(art.Path) || string.IsNullOrEmpty(art.Sha256))
                     {
                         continue;
                     }
-                    string artPath = SpacePathResolver.CombineRelative(rootDir, art.Path);
+                    string artPath = CosmosPathResolver.CombineRelative(rootDir, art.Path);
                     if (artPath != null && File.Exists(artPath))
                     {
-                        string actual = SpaceJson.Sha256HexOfFile(artPath);
+                        string actual = NebulaJson.Sha256HexOfFile(artPath);
                         if (!string.Equals(actual, art.Sha256, StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new SpaceManagerException(
-                                "SHA-256 mismatch for platform artifact '" + art.Path + "' in Space '" + manifest.Id + "': expected " + art.Sha256 + ", got " + actual + ".");
+                            throw new CosmosManagerException(
+                                "SHA-256 mismatch for platform artifact '" + art.Path + "' in Nebula '" + manifest.Id + "': expected " + art.Sha256 + ", got " + actual + ".");
                         }
                     }
                 }
@@ -1203,7 +1221,7 @@ namespace Era.M1.Loader
                 catch (IOException)
                 {
                 }
-                catch (SpaceManagerException)
+                catch (CosmosManagerException)
                 {
                 }
 
@@ -1228,20 +1246,20 @@ namespace Era.M1.Loader
             return false;
         }
 
-        private static string LocateSpaceRootInDirectory(string extractDir, string sourceLabel)
+        private static string LocateNebulaRootInDirectory(string extractDir, string sourceLabel)
         {
-            if (File.Exists(Path.Combine(extractDir, SpaceManifest.FileName)))
+            if (NebulaManifest.FindManifestPath(extractDir) != null)
             {
                 return extractDir;
             }
             string[] files = Directory.GetFiles(extractDir);
             string[] subdirs = Directory.GetDirectories(extractDir);
             if (files.Length == 0 && subdirs.Length == 1 &&
-                File.Exists(Path.Combine(subdirs[0], SpaceManifest.FileName)))
+                NebulaManifest.FindManifestPath(subdirs[0]) != null)
             {
                 return subdirs[0];
             }
-            throw new SpaceManagerException("Source '" + sourceLabel + "' does not contain a '" + SpaceManifest.FileName + "' manifest.");
+            throw new CosmosManagerException("Source '" + sourceLabel + "' does not contain a '" + NebulaManifest.FileName + "' manifest.");
         }
 
         private static string ResolveCanonicalOrCustomId(
@@ -1251,8 +1269,8 @@ namespace Era.M1.Loader
             string spaceHome,
             List<string> extraSourceDirs)
         {
-            SpaceCatalogEntry cat;
-            if (SpaceCatalog.TryResolve(requestedName, out cat))
+            NebulaCatalogEntry cat;
+            if (NebulaCatalog.TryResolve(requestedName, out cat))
             {
                 return cat.Id;
             }
@@ -1260,7 +1278,7 @@ namespace Era.M1.Loader
             {
                 return requestedName;
             }
-            string localProbe = FindLocalSpacePath(requestedName, requestedName, "*", projectRoot, projectRoot, spaceHome, extraSourceDirs);
+            string localProbe = FindLocalNebulaPath(requestedName, requestedName, "*", projectRoot, projectRoot, spaceHome, extraSourceDirs);
             if (localProbe != null)
             {
                 return requestedName;
@@ -1270,7 +1288,7 @@ namespace Era.M1.Loader
             {
                 return requestedName;
             }
-            throw new SpaceUsageException(SpaceCatalog.FormatUnknownSpaceMessage(requestedName));
+            throw new CosmosUsageException(NebulaCatalog.FormatUnknownNebulaMessage(requestedName));
         }
 
         private static ResolvedSource ResolveSource(
@@ -1296,20 +1314,20 @@ namespace Era.M1.Loader
                 string fullSource = ResolveLocalPath(sourceOverride, workingDir ?? projectRoot);
                 if (Directory.Exists(fullSource))
                 {
-                    if (File.Exists(Path.Combine(fullSource, SpaceManifest.FileName)))
+                    if (NebulaManifest.FindManifestPath(fullSource) != null)
                     {
                         var dirRes = new ResolvedSource();
                         dirRes.SourceDisplay = fullSource;
                         dirRes.LocalDirectory = fullSource;
                         return dirRes;
                     }
-                    // Also allow --from <spaces-parent-dir> containing <id>/ or <id>.zip
-                    string nested = ProbeDirectoryForSpace(fullSource, canonicalId, requestedName, constraint);
+                    // Also allow --from <nebulae-parent-dir> containing <id>/ or <id>.zip
+                    string nested = ProbeDirectoryForNebula(fullSource, canonicalId, requestedName, constraint);
                     if (nested != null)
                     {
                         return BuildLocalResolvedSource(nested);
                     }
-                    throw new SpaceManagerException("Directory '" + fullSource + "' does not contain '" + SpaceManifest.FileName + "' or Space '" + canonicalId + "'.");
+                    throw new CosmosManagerException("Directory '" + fullSource + "' does not contain '" + NebulaManifest.FileName + "' or Nebula '" + canonicalId + "'.");
                 }
                 if (File.Exists(fullSource))
                 {
@@ -1318,10 +1336,10 @@ namespace Era.M1.Loader
                     zipRes.LocalZipPath = fullSource;
                     return zipRes;
                 }
-                throw new SpaceManagerException("Specified source path does not exist: " + sourceOverride);
+                throw new CosmosManagerException("Specified source path does not exist: " + sourceOverride);
             }
 
-            string localPath = FindLocalSpacePath(canonicalId, requestedName, constraint, projectRoot, workingDir, spaceHome, extraSourceDirs);
+            string localPath = FindLocalNebulaPath(canonicalId, requestedName, constraint, projectRoot, workingDir, spaceHome, extraSourceDirs);
             if (localPath != null)
             {
                 return BuildLocalResolvedSource(localPath);
@@ -1338,8 +1356,8 @@ namespace Era.M1.Loader
 
             if (offline)
             {
-                throw new SpaceManagerException(
-                    "Space '" + canonicalId + "' was not found in local sources or store while --offline is active. Provide --from <dir|zip> or install it first.");
+                throw new CosmosManagerException(
+                    "Nebula '" + canonicalId + "' (package) was not found in local sources or store while --offline is active. Provide --from <dir|zip> or load it first.");
             }
 
             string remoteUrl = BuildRemoteReleaseUrl(canonicalId, constraint);
@@ -1351,8 +1369,8 @@ namespace Era.M1.Loader
                 return remote;
             }
 
-            throw new SpaceManagerException(
-                "No local source found for Space '" + canonicalId + "' (version '" + constraint + "'). Provide --from <dir|zip|url> or pin an exact version for GitHub Releases.");
+            throw new CosmosManagerException(
+                "No local source found for Nebula '" + canonicalId + "' (version '" + constraint + "'). Provide --from <dir|zip|url> or pin an exact version for GitHub Releases.");
         }
 
         private static ResolvedSource BuildLocalResolvedSource(string path)
@@ -1372,19 +1390,28 @@ namespace Era.M1.Loader
 
         private static string BuildRemoteReleaseUrl(string canonicalId, string constraint)
         {
-            SpaceVersion pinned;
-            if (!SpaceVersion.TryParse(constraint, out pinned))
+            NebulaVersion pinned;
+            if (!NebulaVersion.TryParse(constraint, out pinned))
             {
                 return null;
             }
             string registryBase = Environment.GetEnvironmentVariable(RegistryUrlEnvVar);
+            if (string.IsNullOrEmpty(registryBase) || registryBase.Trim().Length == 0)
+            {
+                string legacyBase = Environment.GetEnvironmentVariable(LegacyRegistryUrlEnvVar);
+                if (!string.IsNullOrEmpty(legacyBase) && legacyBase.Trim().Length > 0)
+                {
+                    CosmosDeprecation.EmitNote("note: 'ERA_SPACE_REGISTRY_URL' is now 'ERA_COSMOS_REGISTRY_URL'");
+                    registryBase = legacyBase;
+                }
+            }
             string baseUrl = (!string.IsNullOrEmpty(registryBase) && registryBase.Trim().Length > 0)
                 ? registryBase.Trim().TrimEnd('/')
                 : DefaultGitHubReleaseBase;
             return baseUrl + "/" + canonicalId + "-v" + pinned.Original + "/" + canonicalId + "-" + pinned.Original + ".zip";
         }
 
-        private static string FindLocalSpacePath(
+        private static string FindLocalNebulaPath(
             string canonicalId,
             string requestedName,
             string constraint,
@@ -1402,6 +1429,15 @@ namespace Era.M1.Loader
                 }
             }
             string envSources = Environment.GetEnvironmentVariable(ExtraSourcesEnvVar);
+            if (string.IsNullOrEmpty(envSources))
+            {
+                string legacySources = Environment.GetEnvironmentVariable(LegacyExtraSourcesEnvVar);
+                if (!string.IsNullOrEmpty(legacySources))
+                {
+                    CosmosDeprecation.EmitNote("note: 'ERA_SPACE_SOURCES' is now 'ERA_COSMOS_SOURCES'");
+                    envSources = legacySources;
+                }
+            }
             if (!string.IsNullOrEmpty(envSources))
             {
                 string[] parts = envSources.Split(new char[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries);
@@ -1410,15 +1446,16 @@ namespace Era.M1.Loader
                     AddSearchRoot(searchRoots, parts[i]);
                 }
             }
-            AddAncestorSpacesDirs(searchRoots, workingDir);
-            AddAncestorSpacesDirs(searchRoots, projectRoot);
+            AddAncestorNebulaeDirs(searchRoots, workingDir);
+            AddAncestorNebulaeDirs(searchRoots, projectRoot);
             string eraRoot = Environment.GetEnvironmentVariable("ERA_ROOT");
             if (!string.IsNullOrEmpty(eraRoot))
             {
+                AddSearchRoot(searchRoots, Path.Combine(eraRoot, "nebulae"));
                 AddSearchRoot(searchRoots, Path.Combine(eraRoot, "spaces"));
             }
-            AddAncestorSpacesDirs(searchRoots, Directory.GetCurrentDirectory());
-            AddAncestorSpacesDirs(searchRoots, AppDomain.CurrentDomain.BaseDirectory);
+            AddAncestorNebulaeDirs(searchRoots, Directory.GetCurrentDirectory());
+            AddAncestorNebulaeDirs(searchRoots, AppDomain.CurrentDomain.BaseDirectory);
             if (!string.IsNullOrEmpty(spaceHome))
             {
                 AddSearchRoot(searchRoots, Path.Combine(spaceHome, "sources"));
@@ -1426,7 +1463,7 @@ namespace Era.M1.Loader
 
             for (int i = 0; i < searchRoots.Count; i++)
             {
-                string found = ProbeDirectoryForSpace(searchRoots[i], canonicalId, requestedName, constraint);
+                string found = ProbeDirectoryForNebula(searchRoots[i], canonicalId, requestedName, constraint);
                 if (found != null)
                 {
                     return found;
@@ -1435,7 +1472,7 @@ namespace Era.M1.Loader
             return null;
         }
 
-        private static void AddAncestorSpacesDirs(List<string> roots, string startDir)
+        private static void AddAncestorNebulaeDirs(List<string> roots, string startDir)
         {
             if (string.IsNullOrEmpty(startDir))
             {
@@ -1453,10 +1490,15 @@ namespace Era.M1.Loader
             int guard = 0;
             while (!string.IsNullOrEmpty(dir) && guard++ < 16)
             {
-                string candidate = Path.Combine(dir, "spaces");
-                if (Directory.Exists(candidate))
+                string nebulaeCandidate = Path.Combine(dir, "nebulae");
+                if (Directory.Exists(nebulaeCandidate))
                 {
-                    AddSearchRoot(roots, candidate);
+                    AddSearchRoot(roots, nebulaeCandidate);
+                }
+                string legacyCandidate = Path.Combine(dir, "spaces");
+                if (Directory.Exists(legacyCandidate))
+                {
+                    AddSearchRoot(roots, legacyCandidate);
                 }
                 DirectoryInfo parent = Directory.GetParent(dir);
                 if (parent == null)
@@ -1496,7 +1538,7 @@ namespace Era.M1.Loader
             roots.Add(full);
         }
 
-        private static string ProbeDirectoryForSpace(string dir, string canonicalId, string requestedName, string constraint)
+        private static string ProbeDirectoryForNebula(string dir, string canonicalId, string requestedName, string constraint)
         {
             string[] names = string.Equals(canonicalId, requestedName, StringComparison.OrdinalIgnoreCase)
                 ? new string[] { canonicalId }
@@ -1505,7 +1547,7 @@ namespace Era.M1.Loader
             for (int i = 0; i < names.Length; i++)
             {
                 string sub = Path.Combine(dir, names[i]);
-                if (Directory.Exists(sub) && File.Exists(Path.Combine(sub, SpaceManifest.FileName)))
+                if (Directory.Exists(sub) && NebulaManifest.FindManifestPath(sub) != null)
                 {
                     if (DirectoryMatchesConstraint(sub, canonicalId, constraint))
                     {
@@ -1525,11 +1567,11 @@ namespace Era.M1.Loader
         {
             try
             {
-                SpaceManifest m = SpaceManifest.LoadFromDirectory(spaceDir);
+                NebulaManifest m = NebulaManifest.LoadFromDirectory(spaceDir);
                 return string.Equals(m.Id, canonicalId, StringComparison.OrdinalIgnoreCase) &&
-                    SpaceVersionConstraint.Satisfies(m.Version, constraint);
+                    NebulaVersionConstraint.Satisfies(m.Version, constraint);
             }
-            catch (SpaceManifestException)
+            catch (NebulaManifestException)
             {
                 return false;
             }
@@ -1541,7 +1583,7 @@ namespace Era.M1.Loader
 
         private static string FindInstalledVersionInStore(string spaceHome, string canonicalId, string constraint)
         {
-            string idDir = Path.Combine(SpacePathResolver.GetStoreDirectory(spaceHome), canonicalId);
+            string idDir = Path.Combine(CosmosPathResolver.GetStoreDirectory(spaceHome), canonicalId);
             if (!Directory.Exists(idDir))
             {
                 return null;
@@ -1552,15 +1594,15 @@ namespace Era.M1.Loader
             for (int i = 0; i < versionDirs.Length; i++)
             {
                 string ver = Path.GetFileName(versionDirs[i]);
-                if (!File.Exists(Path.Combine(versionDirs[i], SpaceManifest.FileName)))
+                if (NebulaManifest.FindManifestPath(versionDirs[i]) == null)
                 {
                     continue;
                 }
-                if (!SpaceVersionConstraint.Satisfies(ver, constraint))
+                if (!NebulaVersionConstraint.Satisfies(ver, constraint))
                 {
                     continue;
                 }
-                if (bestVersion == null || SpaceVersion.Compare(ver, bestVersion) > 0)
+                if (bestVersion == null || NebulaVersion.Compare(ver, bestVersion) > 0)
                 {
                     bestVersion = ver;
                     bestDir = versionDirs[i];
@@ -1569,29 +1611,29 @@ namespace Era.M1.Loader
             return bestDir;
         }
 
-        public static SpaceUnloadResult Unload(string aliasOrId, string projectDir, SpaceUnloadOptions options)
+        public static CosmosUnloadResult Unload(string aliasOrId, string projectDir, CosmosUnloadOptions options)
         {
-            SpaceUnloadOptions opts = options ?? new SpaceUnloadOptions();
+            CosmosUnloadOptions opts = options ?? new CosmosUnloadOptions();
             if (string.IsNullOrEmpty(aliasOrId) || aliasOrId.Trim().Length == 0)
             {
-                throw new SpaceUsageException("Space name is required.");
+                throw new CosmosUsageException("Nebula (package) name is required.");
             }
-            string spaceHome = ResolveSpaceHome(opts.SpaceHomeOverride);
+            string spaceHome = ResolveCosmosHome(opts.CosmosHomeOverride);
             string name = aliasOrId.Trim();
 
-            var result = new SpaceUnloadResult();
+            var result = new CosmosUnloadResult();
 
             if (opts.Global)
             {
-                SpaceProjectIndex active = LoadGlobalActiveIndex(spaceHome);
-                SpaceIndexEntry entry;
-                if (!active.TryFindSpace(name, out entry))
+                CosmosProjectIndex active = LoadGlobalActiveIndex(spaceHome);
+                CosmosIndexEntry entry;
+                if (!active.TryFindNebula(name, out entry))
                 {
-                    if (!SpaceCatalog.IsKnownName(name))
+                    if (!NebulaCatalog.IsKnownName(name))
                     {
-                        throw new SpaceUsageException(SpaceCatalog.FormatUnknownSpaceMessage(name));
+                        throw new CosmosUsageException(NebulaCatalog.FormatUnknownNebulaMessage(name));
                     }
-                    throw new SpaceManagerException("Space '" + name + "' is not loaded globally.");
+                    throw new CosmosManagerException("Nebula '" + name + "' (package) is not loaded globally.");
                 }
                 result.Id = entry.Id;
                 result.Version = entry.Version;
@@ -1599,7 +1641,7 @@ namespace Era.M1.Loader
                 if (!opts.DryRun)
                 {
                     active.Remove(entry.Id);
-                    active.Save(SpacePathResolver.GetActiveIndexPath(spaceHome));
+                    active.Save(CosmosPathResolver.GetActiveIndexPath(spaceHome));
                     if (opts.Purge && !string.IsNullOrEmpty(entry.Path) && Directory.Exists(entry.Path))
                     {
                         TryDeleteDirectory(entry.Path);
@@ -1612,29 +1654,29 @@ namespace Era.M1.Loader
             string projectRoot = ResolveProjectRoot(projectDir, false);
             if (projectRoot == null)
             {
-                if (!SpaceCatalog.IsKnownName(name))
+                if (!NebulaCatalog.IsKnownName(name))
                 {
-                    throw new SpaceUsageException(SpaceCatalog.FormatUnknownSpaceMessage(name));
+                    throw new CosmosUsageException(NebulaCatalog.FormatUnknownNebulaMessage(name));
                 }
-                throw new SpaceManagerException("No Space project (era.space.json) found in '" + (projectDir ?? Directory.GetCurrentDirectory()) + "'.");
+                throw new CosmosManagerException("No Cosmos project (era.cosmos.json) found in '" + (projectDir ?? Directory.GetCurrentDirectory()) + "'.");
             }
 
-            SpaceProjectManifest manifest = LoadOrCreateProjectManifest(projectRoot);
-            SpaceLockfile lockfile = LoadLockfile(projectRoot);
-            SpaceProjectIndex index = LoadProjectIndex(projectRoot);
+            CosmosProjectManifest manifest = LoadOrCreateProjectManifest(projectRoot);
+            CosmosLockfile lockfile = LoadLockfile(projectRoot);
+            CosmosProjectIndex index = LoadProjectIndex(projectRoot);
 
             string targetId = null;
-            SpaceIndexEntry idxEntry;
-            if (index.TryFindSpace(name, out idxEntry))
+            CosmosIndexEntry idxEntry;
+            if (index.TryFindNebula(name, out idxEntry))
             {
                 targetId = idxEntry.Id;
                 result.Version = idxEntry.Version;
             }
             else
             {
-                SpaceCatalogEntry cat;
-                string probe = SpaceCatalog.TryResolve(name, out cat) ? cat.Id : name;
-                if (manifest.Spaces.ContainsKey(probe) || lockfile.Find(probe) != null)
+                NebulaCatalogEntry cat;
+                string probe = NebulaCatalog.TryResolve(name, out cat) ? cat.Id : name;
+                if (manifest.Nebulae.ContainsKey(probe) || lockfile.Find(probe) != null)
                 {
                     targetId = probe;
                 }
@@ -1642,30 +1684,30 @@ namespace Era.M1.Loader
 
             if (targetId == null)
             {
-                if (!SpaceCatalog.IsKnownName(name))
+                if (!NebulaCatalog.IsKnownName(name))
                 {
-                    throw new SpaceUsageException(SpaceCatalog.FormatUnknownSpaceMessage(name));
+                    throw new CosmosUsageException(NebulaCatalog.FormatUnknownNebulaMessage(name));
                 }
-                throw new SpaceManagerException("Space '" + name + "' is not loaded in this project.");
+                throw new CosmosManagerException("Nebula '" + name + "' (package) is not loaded in this project.");
             }
 
             result.Id = targetId;
             if (result.Version == null)
             {
-                SpaceLockEntry le = lockfile.Find(targetId);
+                CosmosLockEntry le = lockfile.Find(targetId);
                 if (le != null)
                 {
                     result.Version = le.Version;
                 }
             }
 
-            bool inManifest = manifest.Spaces.ContainsKey(targetId);
+            bool inManifest = manifest.Nebulae.ContainsKey(targetId);
             result.RemovedFromManifest = inManifest;
             result.RemovedFromIndex = idxEntry != null;
 
-            // Determine reachable Spaces from remaining direct dependencies.
+            // Determine reachable Nebulae from remaining direct dependencies.
             var remainingDirect = new List<string>();
-            foreach (KeyValuePair<string, string> kv in manifest.Spaces)
+            foreach (KeyValuePair<string, string> kv in manifest.Nebulae)
             {
                 if (!string.Equals(kv.Key, targetId, StringComparison.Ordinal))
                 {
@@ -1697,7 +1739,7 @@ namespace Era.M1.Loader
 
             if (!opts.DryRun)
             {
-                manifest.Spaces.Remove(targetId);
+                manifest.Nebulae.Remove(targetId);
                 manifest.Adapters.Remove(targetId);
                 manifest.Sources.Remove(targetId);
 
@@ -1705,28 +1747,28 @@ namespace Era.M1.Loader
                 for (int i = 0; i < toRemove.Count; i++)
                 {
                     string remId = toRemove[i];
-                    SpaceLockEntry le = lockfile.Find(remId);
+                    CosmosLockEntry le = lockfile.Find(remId);
                     if (le != null)
                     {
-                        purgePaths.Add(SpacePathResolver.GetInstallDirectory(spaceHome, le.Id, le.Version));
+                        purgePaths.Add(CosmosPathResolver.GetInstallDirectory(spaceHome, le.Id, le.Version));
                     }
                     lockfile.Remove(remId);
                     index.Remove(remId);
                 }
 
-                manifest.Save(SpacePathResolver.GetProjectManifestPath(projectRoot));
-                lockfile.Save(SpacePathResolver.GetLockfilePath(projectRoot));
-                index.Save(SpacePathResolver.GetProjectIndexPath(projectRoot));
+                manifest.Save(CosmosPathResolver.GetProjectManifestPath(projectRoot));
+                lockfile.Save(CosmosPathResolver.GetLockfilePath(projectRoot));
+                index.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
 
                 if (opts.Purge)
                 {
-                    SpaceProjectIndex globalActive = LoadGlobalActiveIndex(spaceHome);
+                    CosmosProjectIndex globalActive = LoadGlobalActiveIndex(spaceHome);
                     var protectedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    for (int i = 0; i < globalActive.Spaces.Count; i++)
+                    for (int i = 0; i < globalActive.Nebulae.Count; i++)
                     {
-                        if (!string.IsNullOrEmpty(globalActive.Spaces[i].Path))
+                        if (!string.IsNullOrEmpty(globalActive.Nebulae[i].Path))
                         {
-                            protectedPaths.Add(Path.GetFullPath(globalActive.Spaces[i].Path));
+                            protectedPaths.Add(Path.GetFullPath(globalActive.Nebulae[i].Path));
                         }
                     }
                     for (int i = 0; i < purgePaths.Count; i++)
@@ -1735,7 +1777,7 @@ namespace Era.M1.Loader
                         if (!protectedPaths.Contains(p) && Directory.Exists(p))
                         {
                             TryDeleteDirectory(p);
-                            if (string.Equals(p, Path.GetFullPath(SpacePathResolver.GetInstallDirectory(spaceHome, result.Id, result.Version ?? string.Empty)), StringComparison.OrdinalIgnoreCase))
+                            if (string.Equals(p, Path.GetFullPath(CosmosPathResolver.GetInstallDirectory(spaceHome, result.Id, result.Version ?? string.Empty)), StringComparison.OrdinalIgnoreCase))
                             {
                                 result.PurgedFromStore = !Directory.Exists(p);
                             }
@@ -1747,7 +1789,7 @@ namespace Era.M1.Loader
             return result;
         }
 
-        private static HashSet<string> ComputeReachableLockIds(SpaceLockfile lockfile, List<string> roots)
+        private static HashSet<string> ComputeReachableLockIds(CosmosLockfile lockfile, List<string> roots)
         {
             var reachable = new HashSet<string>(StringComparer.Ordinal);
             var queue = new Queue<string>();
@@ -1761,7 +1803,7 @@ namespace Era.M1.Loader
             while (queue.Count > 0)
             {
                 string id = queue.Dequeue();
-                SpaceLockEntry e = lockfile.Find(id);
+                CosmosLockEntry e = lockfile.Find(id);
                 if (e != null && e.Dependencies != null)
                 {
                     for (int i = 0; i < e.Dependencies.Count; i++)
@@ -1776,72 +1818,72 @@ namespace Era.M1.Loader
             return reachable;
         }
 
-        public static SpaceSyncResult Sync(string projectDir, SpaceSyncOptions options)
+        public static CosmosSyncResult Sync(string projectDir, CosmosSyncOptions options)
         {
-            SpaceSyncOptions opts = options ?? new SpaceSyncOptions();
-            string spaceHome = ResolveSpaceHome(opts.SpaceHomeOverride);
+            CosmosSyncOptions opts = options ?? new CosmosSyncOptions();
+            string spaceHome = ResolveCosmosHome(opts.CosmosHomeOverride);
             string projectRoot = ResolveProjectRoot(projectDir, false);
             if (projectRoot == null)
             {
-                throw new SpaceManagerException("No Space project (era.space.json) found in '" + (projectDir ?? Directory.GetCurrentDirectory()) + "'.");
+                throw new CosmosManagerException("No Cosmos project (era.cosmos.json) found in '" + (projectDir ?? Directory.GetCurrentDirectory()) + "'.");
             }
 
-            string manifestPath = SpacePathResolver.GetProjectManifestPath(projectRoot);
+            string manifestPath = CosmosPathResolver.ResolveProjectManifestPath(projectRoot);
             if (!File.Exists(manifestPath))
             {
-                throw new SpaceManagerException("Project manifest not found: " + manifestPath);
+                throw new CosmosManagerException("Project manifest not found: " + manifestPath);
             }
-            SpaceProjectManifest projectManifest = SpaceProjectManifest.Load(manifestPath);
+            CosmosProjectManifest projectManifest = CosmosProjectManifest.Load(manifestPath);
             bool effectiveNoExperimental = opts.NoExperimental || !projectManifest.AllowExperimental;
 
-            var syncResult = new SpaceSyncResult();
-            string lockPath = SpacePathResolver.GetLockfilePath(projectRoot);
+            var syncResult = new CosmosSyncResult();
+            string lockPath = CosmosPathResolver.ResolveLockfilePath(projectRoot);
 
             if (opts.Frozen)
             {
                 if (!File.Exists(lockPath))
                 {
-                    throw new SpaceManagerException("era space sync --frozen requires '" + lockPath + "', which does not exist.");
+                    throw new CosmosManagerException("era cosmos sync --frozen requires '" + lockPath + "', which does not exist.");
                 }
-                SpaceLockfile lockfile = SpaceLockfile.Load(lockPath);
-                var index = new SpaceProjectIndex();
+                CosmosLockfile lockfile = CosmosLockfile.Load(lockPath);
+                var index = new CosmosProjectIndex();
 
-                // Verify era.space.json matches era.space.lock without drift.
-                foreach (KeyValuePair<string, string> kv in projectManifest.Spaces)
+                // Verify era.cosmos.json matches era.cosmos.lock without drift.
+                foreach (KeyValuePair<string, string> kv in projectManifest.Nebulae)
                 {
-                    SpaceLockEntry locked = lockfile.Find(kv.Key);
+                    CosmosLockEntry locked = lockfile.Find(kv.Key);
                     if (locked == null)
                     {
-                        throw new SpaceManagerException("Frozen sync failed: Space '" + kv.Key + "' in era.space.json is missing from era.space.lock.");
+                        throw new CosmosManagerException("Frozen sync failed: Nebula '" + kv.Key + "' in era.cosmos.json is missing from era.cosmos.lock.");
                     }
-                    if (!SpaceVersionConstraint.Satisfies(locked.Version, kv.Value))
+                    if (!NebulaVersionConstraint.Satisfies(locked.Version, kv.Value))
                     {
-                        throw new SpaceManagerException("Frozen sync failed: locked '" + kv.Key + "@" + locked.Version + "' does not satisfy '" + kv.Value + "' in era.space.json.");
+                        throw new CosmosManagerException("Frozen sync failed: locked '" + kv.Key + "@" + locked.Version + "' does not satisfy '" + kv.Value + "' in era.cosmos.json.");
                     }
                 }
                 for (int i = 0; i < lockfile.Entries.Count; i++)
                 {
-                    SpaceLockEntry entry = lockfile.Entries[i];
-                    if (entry.Direct && !projectManifest.Spaces.ContainsKey(entry.Id))
+                    CosmosLockEntry entry = lockfile.Entries[i];
+                    if (entry.Direct && !projectManifest.Nebulae.ContainsKey(entry.Id))
                     {
-                        throw new SpaceManagerException("Frozen sync failed: direct lockfile entry '" + entry.Id + "' is no longer listed in era.space.json.");
+                        throw new CosmosManagerException("Frozen sync failed: direct lockfile entry '" + entry.Id + "' is no longer listed in era.cosmos.json.");
                     }
                 }
 
                 // Verify every locked entry's store directory and hashes.
                 for (int i = 0; i < lockfile.Entries.Count; i++)
                 {
-                    SpaceLockEntry entry = lockfile.Entries[i];
-                    string installDir = SpacePathResolver.GetInstallDirectory(spaceHome, entry.Id, entry.Version);
+                    CosmosLockEntry entry = lockfile.Entries[i];
+                    string installDir = CosmosPathResolver.GetInstallDirectory(spaceHome, entry.Id, entry.Version);
                     if (!Directory.Exists(installDir))
                     {
-                        var installOpts = new SpaceInstallOptions();
+                        var installOpts = new CosmosInstallOptions();
                         installOpts.Frozen = true;
                         installOpts.Offline = opts.Offline;
                         installOpts.NoExperimental = effectiveNoExperimental;
                         installOpts.DryRun = opts.DryRun;
                         installOpts.Adapter = entry.Adapter;
-                        installOpts.SpaceHomeOverride = spaceHome;
+                        installOpts.CosmosHomeOverride = spaceHome;
                         if (!string.IsNullOrEmpty(opts.SourceDirectory))
                         {
                             installOpts.ExtraSourceDirs.Add(opts.SourceDirectory);
@@ -1854,17 +1896,17 @@ namespace Era.M1.Loader
                     }
                     if (!opts.DryRun || Directory.Exists(installDir))
                     {
-                        SpaceManifest m = SpaceManifest.LoadFromDirectory(installDir);
-                        SpaceAdapterSpec adapter = ValidateManifestForInstall(m, entry.Id, entry.Id, entry.Version, entry.Adapter, effectiveNoExperimental);
+                        NebulaManifest m = NebulaManifest.LoadFromDirectory(installDir);
+                        NebulaAdapterSpec adapter = ValidateManifestForInstall(m, entry.Id, entry.Id, entry.Version, entry.Adapter, effectiveNoExperimental);
                         VerifyManifestFileHashes(m, installDir);
                         string actualHash = ComputeDirectorySha256(installDir);
                         if (string.IsNullOrEmpty(entry.Sha256) ||
                             !string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new SpaceManagerException(
+                            throw new CosmosManagerException(
                                 "Frozen sync failed: SHA-256 tamper/mismatch for '" + entry.Id + "@" + entry.Version + "': expected " + (entry.Sha256 ?? "<missing>") + ", got " + actualHash + ".");
                         }
-                        index.Upsert(SpaceIndexEntry.FromManifest(m, installDir, adapter.Kind));
+                        index.Upsert(CosmosIndexEntry.FromManifest(m, installDir, adapter.Kind));
                     }
                     syncResult.VerifiedCount++;
                     syncResult.SyncedIds.Add(entry.Id);
@@ -1872,30 +1914,30 @@ namespace Era.M1.Loader
 
                 if (!opts.DryRun)
                 {
-                    index.Save(SpacePathResolver.GetProjectIndexPath(projectRoot));
+                    index.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
                 }
                 return syncResult;
             }
 
-            // Non-frozen sync: install/verify all Spaces declared in era.space.json.
-            var newLockfile = new SpaceLockfile();
-            var newIndex = new SpaceProjectIndex();
+            // Non-frozen sync: install/verify all Nebulae declared in era.cosmos.json.
+            var newLockfile = new CosmosLockfile();
+            var newIndex = new CosmosProjectIndex();
             var visiting = new HashSet<string>(StringComparer.Ordinal);
-            var installedMap = new Dictionary<string, SpaceInstallResult>(StringComparer.Ordinal);
+            var installedMap = new Dictionary<string, CosmosInstallResult>(StringComparer.Ordinal);
             var extraDirs = new List<string>();
             if (!string.IsNullOrEmpty(opts.SourceDirectory))
             {
                 extraDirs.Add(opts.SourceDirectory);
             }
 
-            foreach (KeyValuePair<string, string> kv in projectManifest.Spaces)
+            foreach (KeyValuePair<string, string> kv in projectManifest.Nebulae)
             {
-                var installOpts = new SpaceInstallOptions();
+                var installOpts = new CosmosInstallOptions();
                 installOpts.Frozen = false;
                 installOpts.Offline = opts.Offline;
                 installOpts.NoExperimental = effectiveNoExperimental;
                 installOpts.DryRun = opts.DryRun;
-                installOpts.SpaceHomeOverride = spaceHome;
+                installOpts.CosmosHomeOverride = spaceHome;
                 string preferredAdapter;
                 if (projectManifest.Adapters.TryGetValue(kv.Key, out preferredAdapter))
                 {
@@ -1904,7 +1946,7 @@ namespace Era.M1.Loader
                 string sourceOverride;
                 projectManifest.Sources.TryGetValue(kv.Key, out sourceOverride);
 
-                SpaceInstallResult res = InstallRecursive(
+                CosmosInstallResult res = InstallRecursive(
                     kv.Key, kv.Key, kv.Value, sourceOverride, true,
                     projectRoot, projectRoot, spaceHome, installOpts, effectiveNoExperimental,
                     projectManifest, newLockfile, newIndex, extraDirs, visiting, installedMap);
@@ -1926,29 +1968,29 @@ namespace Era.M1.Loader
 
             if (!opts.DryRun)
             {
-                newLockfile.Save(lockPath);
-                newIndex.Save(SpacePathResolver.GetProjectIndexPath(projectRoot));
+                newLockfile.Save(CosmosPathResolver.GetLockfilePath(projectRoot));
+                newIndex.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
             }
             return syncResult;
         }
 
-        public static List<SpaceInstallResult> Update(IList<string> names, string projectDir, SpaceInstallOptions options)
+        public static List<CosmosInstallResult> Update(IList<string> names, string projectDir, CosmosInstallOptions options)
         {
-            SpaceInstallOptions opts = options ?? new SpaceInstallOptions();
+            CosmosInstallOptions opts = options ?? new CosmosInstallOptions();
             if (opts.Frozen)
             {
-                throw new SpaceManagerException("era space update cannot be run with --frozen.");
+                throw new CosmosManagerException("era cosmos update cannot be run with --frozen.");
             }
             string projectRoot = ResolveProjectRoot(projectDir, false);
             if (projectRoot == null)
             {
-                throw new SpaceManagerException("No Space project (era.space.json) found in '" + (projectDir ?? Directory.GetCurrentDirectory()) + "'.");
+                throw new CosmosManagerException("No Cosmos project (era.cosmos.json) found in '" + (projectDir ?? Directory.GetCurrentDirectory()) + "'.");
             }
-            SpaceProjectManifest manifest = LoadOrCreateProjectManifest(projectRoot);
+            CosmosProjectManifest manifest = LoadOrCreateProjectManifest(projectRoot);
             var targets = new List<string>();
             if (names == null || names.Count == 0)
             {
-                foreach (KeyValuePair<string, string> kv in manifest.Spaces)
+                foreach (KeyValuePair<string, string> kv in manifest.Nebulae)
                 {
                     targets.Add(kv.Key);
                 }
@@ -1957,25 +1999,25 @@ namespace Era.M1.Loader
             {
                 for (int i = 0; i < names.Count; i++)
                 {
-                    SpaceCatalogEntry cat;
-                    string id = SpaceCatalog.TryResolve(names[i], out cat) ? cat.Id : names[i];
-                    if (!manifest.Spaces.ContainsKey(id))
+                    NebulaCatalogEntry cat;
+                    string id = NebulaCatalog.TryResolve(names[i], out cat) ? cat.Id : names[i];
+                    if (!manifest.Nebulae.ContainsKey(id))
                     {
-                        if (!SpaceCatalog.IsKnownName(names[i]))
+                        if (!NebulaCatalog.IsKnownName(names[i]))
                         {
-                            throw new SpaceUsageException(SpaceCatalog.FormatUnknownSpaceMessage(names[i]));
+                            throw new CosmosUsageException(NebulaCatalog.FormatUnknownNebulaMessage(names[i]));
                         }
-                        throw new SpaceManagerException("Space '" + names[i] + "' is not listed in era.space.json.");
+                        throw new CosmosManagerException("Nebula '" + names[i] + "' is not listed in era.cosmos.json.");
                     }
                     targets.Add(id);
                 }
             }
 
-            var results = new List<SpaceInstallResult>();
+            var results = new List<CosmosInstallResult>();
             for (int i = 0; i < targets.Count; i++)
             {
                 string id = targets[i];
-                string constraint = manifest.Spaces[id];
+                string constraint = manifest.Nebulae[id];
                 string src;
                 manifest.Sources.TryGetValue(id, out src);
                 results.Add(InstallFromSource(id, constraint, src, projectRoot, opts));
@@ -1983,10 +2025,10 @@ namespace Era.M1.Loader
             return results;
         }
 
-        public static List<SpaceListItem> List(string projectDir, bool includeGlobal, string spaceHomeOverride)
+        public static List<CosmosListItem> List(string projectDir, bool includeGlobal, string cosmosHomeOverride)
         {
-            string spaceHome = ResolveSpaceHome(spaceHomeOverride);
-            var items = new List<SpaceListItem>();
+            string spaceHome = ResolveCosmosHome(cosmosHomeOverride);
+            var items = new List<CosmosListItem>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
 
             if (!includeGlobal)
@@ -1994,20 +2036,21 @@ namespace Era.M1.Loader
                 string projectRoot = ResolveProjectRoot(projectDir, false);
                 if (projectRoot != null)
                 {
-                    SpaceProjectManifest manifest = File.Exists(SpacePathResolver.GetProjectManifestPath(projectRoot))
-                        ? SpaceProjectManifest.Load(SpacePathResolver.GetProjectManifestPath(projectRoot))
-                        : new SpaceProjectManifest();
-                    SpaceProjectIndex idx = LoadProjectIndex(projectRoot);
-                    for (int i = 0; i < idx.Spaces.Count; i++)
+                    string manifestPath = CosmosPathResolver.ResolveProjectManifestPath(projectRoot);
+                    CosmosProjectManifest manifest = File.Exists(manifestPath)
+                        ? CosmosProjectManifest.Load(manifestPath)
+                        : new CosmosProjectManifest();
+                    CosmosProjectIndex idx = LoadProjectIndex(projectRoot);
+                    for (int i = 0; i < idx.Nebulae.Count; i++)
                     {
-                        SpaceIndexEntry e = idx.Spaces[i];
-                        var item = new SpaceListItem();
+                        CosmosIndexEntry e = idx.Nebulae[i];
+                        var item = new CosmosListItem();
                         item.Id = e.Id;
                         item.Version = e.Version;
                         item.Adapter = e.Adapter;
                         item.Path = e.Path;
                         item.Experimental = e.Experimental;
-                        item.Direct = manifest.Spaces.ContainsKey(e.Id);
+                        item.Direct = manifest.Nebulae.ContainsKey(e.Id);
                         item.Global = false;
                         item.Aliases = new List<string>(e.Aliases ?? new List<string>());
                         items.Add(item);
@@ -2018,15 +2061,15 @@ namespace Era.M1.Loader
 
             if (includeGlobal || items.Count == 0)
             {
-                SpaceProjectIndex globalIdx = LoadGlobalActiveIndex(spaceHome);
-                for (int i = 0; i < globalIdx.Spaces.Count; i++)
+                CosmosProjectIndex globalIdx = LoadGlobalActiveIndex(spaceHome);
+                for (int i = 0; i < globalIdx.Nebulae.Count; i++)
                 {
-                    SpaceIndexEntry e = globalIdx.Spaces[i];
+                    CosmosIndexEntry e = globalIdx.Nebulae[i];
                     if (seen.Contains(e.Id))
                     {
                         continue;
                     }
-                    var item = new SpaceListItem();
+                    var item = new CosmosListItem();
                     item.Id = e.Id;
                     item.Version = e.Version;
                     item.Adapter = e.Adapter;
@@ -2043,51 +2086,51 @@ namespace Era.M1.Loader
             return items;
         }
 
-        private static int CompareListItems(SpaceListItem a, SpaceListItem b)
+        private static int CompareListItems(CosmosListItem a, CosmosListItem b)
         {
             return string.CompareOrdinal(a.Id, b.Id);
         }
 
-        public static List<SpaceCatalogEntry> Search(string query)
+        public static List<NebulaCatalogEntry> Search(string query)
         {
-            return SpaceCatalog.Search(query);
+            return NebulaCatalog.Search(query);
         }
 
-        public static SpaceInfoReport Info(string aliasOrId, string projectDir, string spaceHomeOverride)
+        public static CosmosInfoReport Info(string aliasOrId, string projectDir, string cosmosHomeOverride)
         {
             if (string.IsNullOrEmpty(aliasOrId) || aliasOrId.Trim().Length == 0)
             {
-                throw new SpaceUsageException("Space name is required for 'space info'.");
+                throw new CosmosUsageException("Nebula (package) name is required for 'cosmos info'.");
             }
             string query = aliasOrId.Trim();
-            string spaceHome = ResolveSpaceHome(spaceHomeOverride);
+            string spaceHome = ResolveCosmosHome(cosmosHomeOverride);
 
-            SpaceIndexEntry idxEntry = null;
+            CosmosIndexEntry idxEntry = null;
             string projectRoot = ResolveProjectRoot(projectDir, false);
             if (projectRoot != null)
             {
-                SpaceProjectIndex projIdx = LoadProjectIndex(projectRoot);
-                projIdx.TryFindSpace(query, out idxEntry);
+                CosmosProjectIndex projIdx = LoadProjectIndex(projectRoot);
+                projIdx.TryFindNebula(query, out idxEntry);
             }
             if (idxEntry == null)
             {
-                SpaceProjectIndex globalIdx = LoadGlobalActiveIndex(spaceHome);
-                globalIdx.TryFindSpace(query, out idxEntry);
+                CosmosProjectIndex globalIdx = LoadGlobalActiveIndex(spaceHome);
+                globalIdx.TryFindNebula(query, out idxEntry);
             }
 
-            SpaceCatalogEntry catEntry;
-            SpaceCatalog.TryResolve(query, out catEntry);
+            NebulaCatalogEntry catEntry;
+            NebulaCatalog.TryResolve(query, out catEntry);
             if (catEntry == null && idxEntry != null)
             {
-                SpaceCatalog.TryResolve(idxEntry.Id, out catEntry);
+                NebulaCatalog.TryResolve(idxEntry.Id, out catEntry);
             }
 
             if (idxEntry == null && catEntry == null)
             {
-                throw new SpaceUsageException(SpaceCatalog.FormatUnknownSpaceMessage(query));
+                throw new CosmosUsageException(NebulaCatalog.FormatUnknownNebulaMessage(query));
             }
 
-            var report = new SpaceInfoReport();
+            var report = new CosmosInfoReport();
             report.Query = query;
             report.Id = idxEntry != null ? idxEntry.Id : catEntry.Id;
             report.Installed = idxEntry != null;
@@ -2095,131 +2138,131 @@ namespace Era.M1.Loader
             report.CatalogEntry = catEntry;
 
             if (idxEntry != null && !string.IsNullOrEmpty(idxEntry.Path) &&
-                File.Exists(Path.Combine(idxEntry.Path, SpaceManifest.FileName)))
+                NebulaManifest.FindManifestPath(idxEntry.Path) != null)
             {
                 try
                 {
                     report.Manifest = idxEntry.LoadManifest();
                 }
-                catch (SpaceManifestException)
+                catch (NebulaManifestException)
                 {
                 }
             }
             return report;
         }
 
-        public static SpaceDoctorReport Doctor(string projectDir, bool includeGlobal, bool noExperimental, string spaceHomeOverride)
+        public static CosmosDoctorReport Doctor(string projectDir, bool includeGlobal, bool noExperimental, string cosmosHomeOverride)
         {
-            string spaceHome = ResolveSpaceHome(spaceHomeOverride);
+            string spaceHome = ResolveCosmosHome(cosmosHomeOverride);
             string projectRoot = includeGlobal ? null : ResolveProjectRoot(projectDir, false);
 
-            var report = new SpaceDoctorReport();
-            report.SpaceHome = spaceHome;
+            var report = new CosmosDoctorReport();
+            report.CosmosHome = spaceHome;
             report.ProjectRoot = projectRoot ?? string.Empty;
 
-            SpaceProjectManifest projectManifest = null;
-            SpaceLockfile lockfile = null;
-            SpaceProjectIndex activeIndex = null;
+            CosmosProjectManifest projectManifest = null;
+            CosmosLockfile lockfile = null;
+            CosmosProjectIndex activeIndex = null;
 
             if (!includeGlobal && projectRoot != null)
             {
-                string manifestPath = SpacePathResolver.GetProjectManifestPath(projectRoot);
+                string manifestPath = CosmosPathResolver.ResolveProjectManifestPath(projectRoot);
                 if (File.Exists(manifestPath))
                 {
                     try
                     {
-                        projectManifest = SpaceProjectManifest.Load(manifestPath);
-                        if (projectManifest.SchemaVersion != SpaceProjectManifest.CurrentSchemaVersion)
+                        projectManifest = CosmosProjectManifest.Load(manifestPath);
+                        if (projectManifest.SchemaVersion != CosmosProjectManifest.CurrentSchemaVersion)
                         {
-                            report.Errors.Add("era.space.json has unsupported schemaVersion " + projectManifest.SchemaVersion.ToString(CultureInfo.InvariantCulture) + ".");
+                            report.Errors.Add("era.cosmos.json has unsupported schemaVersion " + projectManifest.SchemaVersion.ToString(CultureInfo.InvariantCulture) + ".");
                         }
                         if (!projectManifest.AllowExperimental)
                         {
                             noExperimental = true;
                         }
                     }
-                    catch (SpaceManifestException ex)
+                    catch (NebulaManifestException ex)
                     {
-                        report.Errors.Add("era.space.json error: " + ex.Message);
+                        report.Errors.Add("era.cosmos.json error: " + ex.Message);
                     }
                 }
-                string lockPath = SpacePathResolver.GetLockfilePath(projectRoot);
+                string lockPath = CosmosPathResolver.ResolveLockfilePath(projectRoot);
                 if (File.Exists(lockPath))
                 {
                     try
                     {
-                        lockfile = SpaceLockfile.Load(lockPath);
+                        lockfile = CosmosLockfile.Load(lockPath);
                     }
-                    catch (SpaceManifestException ex)
+                    catch (NebulaManifestException ex)
                     {
-                        report.Errors.Add("era.space.lock error: " + ex.Message);
+                        report.Errors.Add("era.cosmos.lock error: " + ex.Message);
                     }
                 }
-                string idxPath = SpacePathResolver.GetProjectIndexPath(projectRoot);
+                string idxPath = CosmosPathResolver.ResolveProjectIndexPath(projectRoot);
                 if (File.Exists(idxPath))
                 {
                     try
                     {
-                        activeIndex = SpaceProjectIndex.Load(idxPath);
+                        activeIndex = CosmosProjectIndex.Load(idxPath);
                     }
-                    catch (SpaceManifestException ex)
+                    catch (NebulaManifestException ex)
                     {
-                        report.Errors.Add(".era/space/index.json error: " + ex.Message);
+                        report.Errors.Add(".era/cosmos/index.json error: " + ex.Message);
                     }
                 }
                 else
                 {
-                    activeIndex = new SpaceProjectIndex();
-                    if (projectManifest != null && projectManifest.Spaces.Count > 0)
+                    activeIndex = new CosmosProjectIndex();
+                    if (projectManifest != null && projectManifest.Nebulae.Count > 0)
                     {
-                        report.Errors.Add("Project has Spaces declared in era.space.json but .era/space/index.json is missing. Run 'era space sync'.");
+                        report.Errors.Add("Project has Nebulae declared in era.cosmos.json but .era/cosmos/index.json is missing. Run 'era cosmos sync'.");
                     }
                 }
 
                 if (projectManifest != null && lockfile != null)
                 {
-                    foreach (KeyValuePair<string, string> kv in projectManifest.Spaces)
+                    foreach (KeyValuePair<string, string> kv in projectManifest.Nebulae)
                     {
-                        SpaceLockEntry le = lockfile.Find(kv.Key);
+                        CosmosLockEntry le = lockfile.Find(kv.Key);
                         if (le == null)
                         {
-                            report.Errors.Add("Space '" + kv.Key + "' in era.space.json is missing from era.space.lock.");
+                            report.Errors.Add("Nebula '" + kv.Key + "' in era.cosmos.json is missing from era.cosmos.lock.");
                         }
-                        else if (!SpaceVersionConstraint.Satisfies(le.Version, kv.Value))
+                        else if (!NebulaVersionConstraint.Satisfies(le.Version, kv.Value))
                         {
-                            report.Errors.Add("Locked Space '" + kv.Key + "@" + le.Version + "' does not satisfy '" + kv.Value + "' in era.space.json.");
+                            report.Errors.Add("Locked Nebula '" + kv.Key + "@" + le.Version + "' does not satisfy '" + kv.Value + "' in era.cosmos.json.");
                         }
                     }
                 }
             }
             else
             {
-                string activePath = SpacePathResolver.GetActiveIndexPath(spaceHome);
+                string activePath = CosmosPathResolver.GetActiveIndexPath(spaceHome);
                 if (File.Exists(activePath))
                 {
                     try
                     {
-                        activeIndex = SpaceProjectIndex.Load(activePath);
+                        activeIndex = CosmosProjectIndex.Load(activePath);
                     }
-                    catch (SpaceManifestException ex)
+                    catch (NebulaManifestException ex)
                     {
                         report.Errors.Add("active.json error: " + ex.Message);
                     }
                 }
                 else
                 {
-                    activeIndex = new SpaceProjectIndex();
+                    activeIndex = new CosmosProjectIndex();
                 }
             }
 
             if (activeIndex != null)
             {
-                for (int i = 0; i < activeIndex.Spaces.Count; i++)
+                for (int i = 0; i < activeIndex.Nebulae.Count; i++)
                 {
-                    SpaceIndexEntry entry = activeIndex.Spaces[i];
-                    SpaceLockEntry lockEntry = lockfile != null ? lockfile.Find(entry.Id) : null;
-                    SpaceDoctorSpaceReport sr = CheckInstalledSpace(entry, lockEntry, noExperimental, report.Warnings);
-                    report.Spaces.Add(sr);
+                    CosmosIndexEntry entry = activeIndex.Nebulae[i];
+                    CosmosLockEntry lockEntry = lockfile != null ? lockfile.Find(entry.Id) : null;
+                    CosmosDoctorNebulaReport sr = CheckInstalledNebula(entry, lockEntry, noExperimental, report.Warnings);
+                    report.Nebulae.Add(sr);
                     report.CheckedCount++;
                     if (!sr.Ok)
                     {
@@ -2235,13 +2278,13 @@ namespace Era.M1.Loader
             return report;
         }
 
-        private static SpaceDoctorSpaceReport CheckInstalledSpace(
-            SpaceIndexEntry entry,
-            SpaceLockEntry lockEntry,
+        private static CosmosDoctorNebulaReport CheckInstalledNebula(
+            CosmosIndexEntry entry,
+            CosmosLockEntry lockEntry,
             bool noExperimental,
             List<string> warnings)
         {
-            var sr = new SpaceDoctorSpaceReport();
+            var sr = new CosmosDoctorNebulaReport();
             sr.Id = entry.Id;
             sr.Version = entry.Version;
             sr.Adapter = entry.Adapter;
@@ -2255,14 +2298,14 @@ namespace Era.M1.Loader
                 return sr;
             }
 
-            SpaceManifest manifest;
+            NebulaManifest manifest;
             try
             {
                 manifest = entry.LoadManifest();
             }
-            catch (SpaceManifestException ex)
+            catch (NebulaManifestException ex)
             {
-                sr.Issues.Add("Cannot load space.json: " + ex.Message);
+                sr.Issues.Add("Cannot load nebula.json: " + ex.Message);
                 sr.Ok = false;
                 return sr;
             }
@@ -2273,42 +2316,42 @@ namespace Era.M1.Loader
             {
                 sr.Issues.Add(validationErrors[i]);
             }
-            if (!string.Equals(manifest.AbiVersion, SpaceManifest.CurrentAbiVersion, StringComparison.Ordinal))
+            if (!NebulaManifest.IsSupportedAbiVersion(manifest.AbiVersion))
             {
-                sr.Issues.Add("Incompatible abiVersion '" + manifest.AbiVersion + "' (expected '" + SpaceManifest.CurrentAbiVersion + "').");
+                sr.Issues.Add("Incompatible abiVersion '" + manifest.AbiVersion + "' (expected '" + NebulaManifest.CurrentAbiVersion + "' or legacy '" + NebulaManifest.LegacyAbiVersion + "').");
             }
 
-            SpaceAdapterSpec adapter = manifest.SelectAdapter(entry.Adapter) ?? manifest.Adapter;
+            NebulaAdapterSpec adapter = manifest.SelectAdapter(entry.Adapter) ?? manifest.Adapter;
             if (adapter == null)
             {
-                sr.Issues.Add("Selected adapter '" + entry.Adapter + "' is not defined in space.json.");
+                sr.Issues.Add("Selected adapter '" + entry.Adapter + "' is not defined in nebula.json.");
             }
             else
             {
                 sr.Experimental = manifest.IsExperimental(adapter);
                 if (noExperimental && sr.Experimental)
                 {
-                    sr.Issues.Add("Experimental Space/adapter blocked by --no-experimental.");
+                    sr.Issues.Add("Experimental Nebula/adapter blocked by --no-experimental.");
                 }
-                if (adapter.Kind == SpaceAdapterSpec.KindLocalRuntime && !string.IsNullOrEmpty(adapter.Entry))
+                if (adapter.Kind == NebulaAdapterSpec.KindLocalRuntime && !string.IsNullOrEmpty(adapter.Entry))
                 {
-                    string entryPath = SpacePathResolver.CombineRelative(entry.Path, adapter.Entry);
+                    string entryPath = CosmosPathResolver.CombineRelative(entry.Path, adapter.Entry);
                     if (entryPath == null || !File.Exists(entryPath))
                     {
                         sr.Issues.Add("Adapter entry script not found: " + adapter.Entry);
                     }
                 }
-                else if (adapter.Kind == SpaceAdapterSpec.KindNativeFfi)
+                else if (adapter.Kind == NebulaAdapterSpec.KindNativeFfi)
                 {
-                    SpacePlatformArtifact art = adapter.FindArtifactForCurrentPlatform();
+                    NebulaPlatformArtifact art = adapter.FindArtifactForCurrentPlatform();
                     if (art == null && string.IsNullOrEmpty(adapter.Library))
                     {
-                        warnings.Add(entry.Id + ": no native_ffi artifact declared for platform '" + SpacePlatformArtifact.CurrentPlatformId() + "'.");
+                        warnings.Add(entry.Id + ": no native_ffi artifact declared for platform '" + NebulaPlatformArtifact.CurrentPlatformId() + "'.");
                     }
                     else
                     {
                         string libRel = (art != null && !string.IsNullOrEmpty(art.Path)) ? art.Path : adapter.Library;
-                        string libPath = SpacePathResolver.CombineRelative(entry.Path, libRel);
+                        string libPath = CosmosPathResolver.CombineRelative(entry.Path, libRel);
                         if (libPath == null || !File.Exists(libPath))
                         {
                             warnings.Add(entry.Id + ": native_ffi binary not present at '" + libRel + "'.");
@@ -2317,12 +2360,12 @@ namespace Era.M1.Loader
                 }
             }
 
-            foreach (KeyValuePair<string, string> export in manifest.Exports)
+            foreach (KeyValuePair<string, string> star in manifest.Stars)
             {
-                string fp = SpacePathResolver.CombineRelative(entry.Path, export.Value);
+                string fp = CosmosPathResolver.CombineRelative(entry.Path, star.Value);
                 if (fp == null || !File.Exists(fp))
                 {
-                    sr.Issues.Add("Missing exported facade '" + export.Key + "' -> '" + export.Value + "'.");
+                    sr.Issues.Add("Missing Star facade '" + star.Key + "' -> '" + star.Value + "'.");
                 }
             }
 
@@ -2330,7 +2373,7 @@ namespace Era.M1.Loader
             {
                 VerifyManifestFileHashes(manifest, entry.Path);
             }
-            catch (SpaceManagerException ex)
+            catch (CosmosManagerException ex)
             {
                 sr.Issues.Add(ex.Message);
             }
@@ -2340,7 +2383,7 @@ namespace Era.M1.Loader
                 string actualHash = ComputeDirectorySha256(entry.Path);
                 if (!string.Equals(actualHash, lockEntry.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    sr.Issues.Add("Directory SHA-256 mismatch against era.space.lock (expected " + lockEntry.Sha256 + ", got " + actualHash + ").");
+                    sr.Issues.Add("Directory SHA-256 mismatch against era.cosmos.lock (expected " + lockEntry.Sha256 + ", got " + actualHash + ").");
                 }
             }
 
@@ -2348,12 +2391,12 @@ namespace Era.M1.Loader
             return sr;
         }
 
-        public static SpaceCleanResult Clean(string projectDir, bool cleanAllStore, bool dryRun, string spaceHomeOverride)
+        public static CosmosCleanResult Clean(string projectDir, bool cleanAllStore, bool dryRun, string spaceHomeOverride)
         {
-            string spaceHome = ResolveSpaceHome(spaceHomeOverride);
-            var result = new SpaceCleanResult();
+            string spaceHome = ResolveCosmosHome(spaceHomeOverride);
+            var result = new CosmosCleanResult();
 
-            string stagingDir = SpacePathResolver.GetStagingDirectory(spaceHome);
+            string stagingDir = CosmosPathResolver.GetStagingDirectory(spaceHome);
             if (Directory.Exists(stagingDir))
             {
                 string[] entries = Directory.GetFileSystemEntries(stagingDir);
@@ -2368,7 +2411,7 @@ namespace Era.M1.Loader
                 }
             }
 
-            string cacheDir = SpacePathResolver.GetCacheDirectory(spaceHome);
+            string cacheDir = CosmosPathResolver.GetCacheDirectory(spaceHome);
             if (Directory.Exists(cacheDir))
             {
                 string[] entries = Directory.GetFileSystemEntries(cacheDir);
@@ -2383,7 +2426,7 @@ namespace Era.M1.Loader
                 }
             }
 
-            string storeDir = SpacePathResolver.GetStoreDirectory(spaceHome);
+            string storeDir = CosmosPathResolver.GetStoreDirectory(spaceHome);
             if (Directory.Exists(storeDir))
             {
                 var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2393,10 +2436,10 @@ namespace Era.M1.Loader
                     if (projectRoot != null)
                     {
                         CollectReferencedPaths(LoadProjectIndex(projectRoot), referenced);
-                        SpaceLockfile lf = LoadLockfile(projectRoot);
+                        CosmosLockfile lf = LoadLockfile(projectRoot);
                         for (int i = 0; i < lf.Entries.Count; i++)
                         {
-                            referenced.Add(Path.GetFullPath(SpacePathResolver.GetInstallDirectory(spaceHome, lf.Entries[i].Id, lf.Entries[i].Version)));
+                            referenced.Add(Path.GetFullPath(CosmosPathResolver.GetInstallDirectory(spaceHome, lf.Entries[i].Id, lf.Entries[i].Version)));
                         }
                     }
                     CollectReferencedPaths(LoadGlobalActiveIndex(spaceHome), referenced);
@@ -2435,44 +2478,44 @@ namespace Era.M1.Loader
             return result;
         }
 
-        private static void CollectReferencedPaths(SpaceProjectIndex index, HashSet<string> referenced)
+        private static void CollectReferencedPaths(CosmosProjectIndex index, HashSet<string> referenced)
         {
             if (index == null)
             {
                 return;
             }
-            for (int i = 0; i < index.Spaces.Count; i++)
+            for (int i = 0; i < index.Nebulae.Count; i++)
             {
-                if (!string.IsNullOrEmpty(index.Spaces[i].Path))
+                if (!string.IsNullOrEmpty(index.Nebulae[i].Path))
                 {
-                    referenced.Add(Path.GetFullPath(index.Spaces[i].Path));
+                    referenced.Add(Path.GetFullPath(index.Nebulae[i].Path));
                 }
             }
         }
 
-        public static SpaceInitResult Init(string name, string targetDirectory, string adapterKind, bool force)
+        public static CosmosInitResult Init(string name, string targetDirectory, string adapterKind, bool force)
         {
             string baseDir = string.IsNullOrEmpty(targetDirectory)
                 ? Directory.GetCurrentDirectory()
                 : Path.GetFullPath(targetDirectory);
 
-            var result = new SpaceInitResult();
+            var result = new CosmosInitResult();
 
             if (string.IsNullOrEmpty(name))
             {
-                // Initialize project manifest (era.space.json) in baseDir.
+                // Initialize project manifest (era.cosmos.json) in baseDir.
                 result.IsProjectManifest = true;
                 result.TargetDirectory = baseDir;
                 if (!Directory.Exists(baseDir))
                 {
                     Directory.CreateDirectory(baseDir);
                 }
-                string manifestPath = SpacePathResolver.GetProjectManifestPath(baseDir);
+                string manifestPath = CosmosPathResolver.GetProjectManifestPath(baseDir);
                 if (File.Exists(manifestPath) && !force)
                 {
-                    throw new SpaceManagerException("Project manifest already exists: " + manifestPath + " (use --force to overwrite).");
+                    throw new CosmosManagerException("Project manifest already exists: " + manifestPath + " (use --force to overwrite).");
                 }
-                var proj = new SpaceProjectManifest();
+                var proj = new CosmosProjectManifest();
                 proj.Name = Path.GetFileName(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                 if (string.IsNullOrEmpty(proj.Name))
                 {
@@ -2481,40 +2524,40 @@ namespace Era.M1.Loader
                 proj.Save(manifestPath);
                 result.CreatedFiles.Add(manifestPath);
 
-                string idxPath = SpacePathResolver.GetProjectIndexPath(baseDir);
+                string idxPath = CosmosPathResolver.GetProjectIndexPath(baseDir);
                 if (!File.Exists(idxPath))
                 {
-                    var emptyIdx = new SpaceProjectIndex();
+                    var emptyIdx = new CosmosProjectIndex();
                     emptyIdx.Save(idxPath);
                     result.CreatedFiles.Add(idxPath);
                 }
                 return result;
             }
 
-            string spaceId = NormalizeInitSpaceId(name);
-            if (!SpaceCatalog.IsValidSpaceId(spaceId))
+            string nebulaId = NormalizeInitNebulaId(name);
+            if (!NebulaCatalog.IsValidNebulaId(nebulaId))
             {
-                throw new SpaceUsageException("Invalid Space name '" + name + "'. Use lowercase letters, digits, '.', '-', '_' (e.g. 'acme.math').");
+                throw new CosmosUsageException("Invalid Nebula name '" + name + "'. Use lowercase letters, digits, '.', '-', '_' (e.g. 'acme.math').");
             }
-            string kind = string.IsNullOrEmpty(adapterKind) ? SpaceAdapterSpec.KindInprocReference : adapterKind.Trim();
-            if (!SpaceAdapterSpec.IsKnownKind(kind))
+            string kind = string.IsNullOrEmpty(adapterKind) ? NebulaAdapterSpec.KindInprocReference : adapterKind.Trim();
+            if (!NebulaAdapterSpec.IsKnownKind(kind))
             {
-                throw new SpaceUsageException("Unknown adapter kind '" + kind + "'. Expected: " + string.Join(", ", new List<string>(SpaceAdapterSpec.KnownKinds).ToArray()));
-            }
-
-            string pkgDir = Path.Combine(baseDir, spaceId);
-            if (Directory.Exists(pkgDir) && File.Exists(Path.Combine(pkgDir, SpaceManifest.FileName)) && !force)
-            {
-                throw new SpaceManagerException("Space already exists at '" + pkgDir + "' (use --force to overwrite).");
+                throw new CosmosUsageException("Unknown adapter kind '" + kind + "'. Expected: " + string.Join(", ", new List<string>(NebulaAdapterSpec.KnownKinds).ToArray()));
             }
 
-            string shortName = ShortSegment(spaceId);
-            string typeName = ToPascalCase(shortName) + "Space";
+            string pkgDir = Path.Combine(baseDir, nebulaId);
+            if (Directory.Exists(pkgDir) && NebulaManifest.FindManifestPath(pkgDir) != null && !force)
+            {
+                throw new CosmosManagerException("Nebula already exists at '" + pkgDir + "' (use --force to overwrite).");
+            }
+
+            string shortName = ShortSegment(nebulaId);
+            string typeName = ToPascalCase(shortName) + "Nebula";
             string facadeRel = "facades/" + shortName + ".era";
 
-            var adapter = new SpaceAdapterSpec();
+            var adapter = new NebulaAdapterSpec();
             adapter.Kind = kind;
-            if (kind == SpaceAdapterSpec.KindLocalRuntime)
+            if (kind == NebulaAdapterSpec.KindLocalRuntime)
             {
                 adapter.Command = "python3";
                 adapter.Entry = "worker.py";
@@ -2522,61 +2565,61 @@ namespace Era.M1.Loader
                 adapter.TimeoutMs = 30000;
                 adapter.Experimental = true;
             }
-            else if (kind == SpaceAdapterSpec.KindService)
+            else if (kind == NebulaAdapterSpec.KindService)
             {
                 adapter.Url = "http://127.0.0.1:8080/rpc";
                 adapter.TimeoutMs = 15000;
             }
-            else if (kind == SpaceAdapterSpec.KindNativeFfi)
+            else if (kind == NebulaAdapterSpec.KindNativeFfi)
             {
                 adapter.Library = "native/" + shortName + ".dll";
-                adapter.Symbol = "era_space_invoke";
+                adapter.Symbol = "era_nebula_invoke";
             }
 
-            var manifest = new SpaceManifest();
-            manifest.Id = spaceId;
+            var manifest = new NebulaManifest();
+            manifest.Id = nebulaId;
             manifest.Version = "0.1.0";
-            manifest.AbiVersion = SpaceManifest.CurrentAbiVersion;
+            manifest.AbiVersion = NebulaManifest.CurrentAbiVersion;
             manifest.DisplayName = typeName;
-            manifest.Description = "Era Space package '" + spaceId + "'.";
-            manifest.Experimental = (kind == SpaceAdapterSpec.KindLocalRuntime);
+            manifest.Description = "Era Nebula package '" + nebulaId + "'.";
+            manifest.Experimental = (kind == NebulaAdapterSpec.KindLocalRuntime);
             manifest.Aliases.Add(shortName);
-            manifest.Capabilities.Add("echo");
+            manifest.Capabilities.Add("cpu");
             manifest.Adapter = adapter;
-            manifest.Exports[typeName] = facadeRel;
-            manifest.Exports[SpaceProjectIndex.ModulePrefix + spaceId] = facadeRel;
+            manifest.Stars[typeName] = facadeRel;
+            manifest.Stars[CosmosProjectIndex.ModulePrefix + nebulaId] = facadeRel;
 
             string facadeText =
-                "// Generated Era Space facade for " + spaceId + "\n" +
+                "// Generated Era Nebula facade for " + nebulaId + "\n" +
                 "type " + typeName + " {\n" +
                 "    long handle;\n\n" +
                 "    " + typeName + " {\n" +
-                "        set handle = _space_open(\"" + SpaceJson.Escape(spaceId) + "\", \"{}\");\n" +
+                "        set handle = _nebula_open(\"" + NebulaJson.Escape(nebulaId) + "\", \"{}\");\n" +
                 "    }\n\n" +
                 "    static function isAvailable returns bool {\n" +
-                "        return _space_available(\"" + SpaceJson.Escape(spaceId) + "\");\n" +
+                "        return _nebula_available(\"" + NebulaJson.Escape(nebulaId) + "\");\n" +
                 "    }\n\n" +
                 "    static function info returns String {\n" +
-                "        return _space_info(\"" + SpaceJson.Escape(spaceId) + "\");\n" +
+                "        return _nebula_info(\"" + NebulaJson.Escape(nebulaId) + "\");\n" +
                 "    }\n\n" +
                 "    function call using String op, String argsJson returns String {\n" +
-                "        return _space_call(handle, op, argsJson);\n" +
+                "        return _nebula_call(handle, op, argsJson);\n" +
                 "    }\n\n" +
                 "    function close returns void {\n" +
                 "        if handle != 0L {\n" +
-                "            _space_close(handle);\n" +
+                "            _nebula_close(handle);\n" +
                 "            set handle = 0L;\n" +
                 "        }\n" +
                 "    }\n" +
                 "}\n";
 
             Directory.CreateDirectory(pkgDir);
-            string facadePath = SpacePathResolver.CombineRelative(pkgDir, facadeRel);
-            SpaceJson.WriteTextAtomic(facadePath, facadeText);
+            string facadePath = CosmosPathResolver.CombineRelative(pkgDir, facadeRel);
+            NebulaJson.WriteTextAtomic(facadePath, facadeText);
             result.CreatedFiles.Add(facadePath);
 
-            manifest.Files[facadeRel] = SpaceJson.Sha256HexOfFile(facadePath);
-            if (kind == SpaceAdapterSpec.KindLocalRuntime)
+            manifest.Files[facadeRel] = NebulaJson.Sha256HexOfFile(facadePath);
+            if (kind == NebulaAdapterSpec.KindLocalRuntime)
             {
                 string workerPath = Path.Combine(pkgDir, "worker.py");
                 string workerText =
@@ -2585,22 +2628,354 @@ namespace Era.M1.Loader
                     "    req = json.loads(line)\n" +
                     "    sys.stdout.write(json.dumps({\"ok\": True, \"result\": req.get(\"args\", {})}) + \"\\n\")\n" +
                     "    sys.stdout.flush()\n";
-                SpaceJson.WriteTextAtomic(workerPath, workerText);
+                NebulaJson.WriteTextAtomic(workerPath, workerText);
                 result.CreatedFiles.Add(workerPath);
-                manifest.Files["worker.py"] = SpaceJson.Sha256HexOfFile(workerPath);
+                manifest.Files["worker.py"] = NebulaJson.Sha256HexOfFile(workerPath);
             }
 
-            string spaceJsonPath = Path.Combine(pkgDir, SpaceManifest.FileName);
-            SpaceJson.WriteFileAtomic(spaceJsonPath, manifest.ToJsonObject());
-            result.CreatedFiles.Add(spaceJsonPath);
+            string nebulaJsonPath = Path.Combine(pkgDir, NebulaManifest.FileName);
+            NebulaJson.WriteFileAtomic(nebulaJsonPath, manifest.ToJsonObject());
+            result.CreatedFiles.Add(nebulaJsonPath);
 
             result.IsProjectManifest = false;
             result.TargetDirectory = pkgDir;
-            result.SpaceId = spaceId;
+            result.NebulaId = nebulaId;
             return result;
         }
 
-        private static string NormalizeInitSpaceId(string name)
+        private sealed class MigrationPlanItem
+        {
+            public string FromPath;
+            public string ToPath;
+            public string Kind;
+            public NebulaJsonObject Transformed;
+            public List<string> Rewrites = new List<string>();
+        }
+
+        /// <summary>
+        /// Migrates a project or package directory from legacy Space filenames and keys
+        /// (era.space.json, era.space.lock, .era/space/index.json, space.json) to Cosmos/Nebula names
+        /// (era.cosmos.json, era.cosmos.lock, .era/cosmos/index.json, nebula.json) and rewrites
+        /// "exports" -> "stars", "spaces" -> "nebulae", and "space-abi-1" -> "nebula-abi-1".
+        /// Refuses to overwrite any destination file that already exists.
+        /// </summary>
+        public static CosmosMigrateResult Migrate(string targetDirectory, bool dryRun)
+        {
+            string root = string.IsNullOrEmpty(targetDirectory)
+                ? Directory.GetCurrentDirectory()
+                : Path.GetFullPath(targetDirectory);
+            if (!Directory.Exists(root))
+            {
+                throw new CosmosManagerException("Migration target directory does not exist: " + root);
+            }
+
+            var result = new CosmosMigrateResult();
+            result.TargetDirectory = root;
+            result.DryRun = dryRun;
+
+            using (CosmosDeprecation.BeginSuppressScope())
+            {
+                var plan = new List<MigrationPlanItem>();
+
+                string legacyProj = CosmosPathResolver.GetLegacyProjectManifestPath(root);
+                if (File.Exists(legacyProj))
+                {
+                    var item = new MigrationPlanItem();
+                    item.FromPath = legacyProj;
+                    item.ToPath = CosmosPathResolver.GetProjectManifestPath(root);
+                    item.Kind = "project";
+                    plan.Add(item);
+                }
+
+                string legacyLock = CosmosPathResolver.GetLegacyLockfilePath(root);
+                if (File.Exists(legacyLock))
+                {
+                    var item = new MigrationPlanItem();
+                    item.FromPath = legacyLock;
+                    item.ToPath = CosmosPathResolver.GetLockfilePath(root);
+                    item.Kind = "lockfile";
+                    plan.Add(item);
+                }
+
+                string legacyIndex = CosmosPathResolver.GetLegacyProjectIndexPath(root);
+                if (File.Exists(legacyIndex))
+                {
+                    var item = new MigrationPlanItem();
+                    item.FromPath = legacyIndex;
+                    item.ToPath = CosmosPathResolver.GetProjectIndexPath(root);
+                    item.Kind = "index";
+                    plan.Add(item);
+                }
+
+                var legacyManifests = new List<string>();
+                CollectLegacyNebulaManifests(root, legacyManifests);
+                legacyManifests.Sort(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < legacyManifests.Count; i++)
+                {
+                    string src = legacyManifests[i];
+                    string dir = Path.GetDirectoryName(src);
+                    var item = new MigrationPlanItem();
+                    item.FromPath = src;
+                    item.ToPath = Path.Combine(dir, NebulaManifest.FileName);
+                    item.Kind = "nebula";
+                    plan.Add(item);
+                }
+
+                // Refuse to overwrite ANY destination file that already exists (atomic pre-flight check).
+                var conflicts = new List<string>();
+                for (int i = 0; i < plan.Count; i++)
+                {
+                    if (File.Exists(plan[i].ToPath))
+                    {
+                        conflicts.Add(plan[i].ToPath);
+                    }
+                }
+                if (conflicts.Count > 0)
+                {
+                    throw new CosmosManagerException(
+                        "Refusing to overwrite existing file(s): " + string.Join(", ", conflicts.ToArray()) +
+                        ". Remove or merge the existing destination file(s) before running 'era cosmos migrate'.");
+                }
+
+                // Parse and transform all files before writing anything.
+                for (int i = 0; i < plan.Count; i++)
+                {
+                    MigrationPlanItem item = plan[i];
+                    NebulaJsonObject parsed = NebulaJson.ReadObjectFile(item.FromPath);
+                    item.Transformed = TransformLegacyJson(parsed, item.Kind, item.Rewrites);
+                }
+
+                // Apply filesystem changes when not in --dry-run mode.
+                for (int i = 0; i < plan.Count; i++)
+                {
+                    MigrationPlanItem item = plan[i];
+                    if (!dryRun)
+                    {
+                        NebulaJson.WriteFileAtomic(item.ToPath, item.Transformed);
+                        File.Delete(item.FromPath);
+                        if (item.Kind == "index")
+                        {
+                            string oldIndexDir = Path.GetDirectoryName(item.FromPath);
+                            if (!string.IsNullOrEmpty(oldIndexDir) &&
+                                Directory.Exists(oldIndexDir) &&
+                                Directory.GetFileSystemEntries(oldIndexDir).Length == 0)
+                            {
+                                TryDeleteDirectory(oldIndexDir);
+                            }
+                        }
+                    }
+
+                    var mf = new CosmosMigratedFile();
+                    mf.FromPath = item.FromPath;
+                    mf.ToPath = item.ToPath;
+                    mf.Rewrites.AddRange(item.Rewrites);
+                    result.MigratedFiles.Add(mf);
+                }
+            }
+
+            return result;
+        }
+
+        private static void CollectLegacyNebulaManifests(string directory, List<string> found)
+        {
+            string candidate = Path.Combine(directory, NebulaManifest.LegacyFileName);
+            if (File.Exists(candidate))
+            {
+                found.Add(candidate);
+            }
+            string[] subdirs = Directory.GetDirectories(directory);
+            for (int i = 0; i < subdirs.Length; i++)
+            {
+                string name = Path.GetFileName(subdirs[i]);
+                if (string.Equals(name, ".git", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, ".era", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "node_modules", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                CollectLegacyNebulaManifests(subdirs[i], found);
+            }
+        }
+
+        private static NebulaJsonObject TransformLegacyJson(NebulaJsonObject source, string kind, List<string> rewrites)
+        {
+            var dest = new NebulaJsonObject();
+            IList<string> keys = source.Keys;
+
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string k = keys[i];
+                object v = source[k];
+
+                if (kind == "project")
+                {
+                    if (string.Equals(k, "spaces", StringComparison.Ordinal) && !source.ContainsKey("nebulae"))
+                    {
+                        dest.Set("nebulae", v);
+                        AddUniqueRewrite(rewrites, "spaces -> nebulae");
+                        continue;
+                    }
+                    dest.Set(k, v);
+                }
+                else if (kind == "lockfile")
+                {
+                    if (string.Equals(k, "abiVersion", StringComparison.Ordinal) &&
+                        string.Equals(v as string, NebulaManifest.LegacyAbiVersion, StringComparison.Ordinal))
+                    {
+                        dest.Set(k, NebulaManifest.CurrentAbiVersion);
+                        AddUniqueRewrite(rewrites, "space-abi-1 -> nebula-abi-1");
+                        continue;
+                    }
+                    if (string.Equals(k, "spaces", StringComparison.Ordinal) && !source.ContainsKey("nebulae"))
+                    {
+                        dest.Set("nebulae", RewriteLockOrIndexEntries(v as List<object>, false, rewrites));
+                        AddUniqueRewrite(rewrites, "spaces -> nebulae");
+                        continue;
+                    }
+                    if (string.Equals(k, "nebulae", StringComparison.Ordinal))
+                    {
+                        dest.Set(k, RewriteLockOrIndexEntries(v as List<object>, false, rewrites));
+                        continue;
+                    }
+                    dest.Set(k, v);
+                }
+                else if (kind == "index")
+                {
+                    if (string.Equals(k, "abiVersion", StringComparison.Ordinal) &&
+                        string.Equals(v as string, NebulaManifest.LegacyAbiVersion, StringComparison.Ordinal))
+                    {
+                        dest.Set(k, NebulaManifest.CurrentAbiVersion);
+                        AddUniqueRewrite(rewrites, "space-abi-1 -> nebula-abi-1");
+                        continue;
+                    }
+                    if (string.Equals(k, "spaces", StringComparison.Ordinal) && !source.ContainsKey("nebulae"))
+                    {
+                        dest.Set("nebulae", RewriteLockOrIndexEntries(v as List<object>, true, rewrites));
+                        AddUniqueRewrite(rewrites, "spaces -> nebulae");
+                        continue;
+                    }
+                    if (string.Equals(k, "nebulae", StringComparison.Ordinal))
+                    {
+                        dest.Set(k, RewriteLockOrIndexEntries(v as List<object>, true, rewrites));
+                        continue;
+                    }
+                    dest.Set(k, v);
+                }
+                else
+                {
+                    // nebula manifest (space.json -> nebula.json)
+                    if (string.Equals(k, "abiVersion", StringComparison.Ordinal) &&
+                        string.Equals(v as string, NebulaManifest.LegacyAbiVersion, StringComparison.Ordinal))
+                    {
+                        dest.Set(k, NebulaManifest.CurrentAbiVersion);
+                        AddUniqueRewrite(rewrites, "space-abi-1 -> nebula-abi-1");
+                        continue;
+                    }
+                    if (string.Equals(k, "exports", StringComparison.Ordinal) && !source.ContainsKey("stars"))
+                    {
+                        dest.Set("stars", v);
+                        AddUniqueRewrite(rewrites, "exports -> stars");
+                        continue;
+                    }
+                    if (string.Equals(k, "adapter", StringComparison.Ordinal) && v is NebulaJsonObject)
+                    {
+                        dest.Set(k, RewriteAdapterProtocol((NebulaJsonObject)v, rewrites));
+                        continue;
+                    }
+                    if (string.Equals(k, "adapters", StringComparison.Ordinal) && v is List<object>)
+                    {
+                        var arr = (List<object>)v;
+                        var newArr = new List<object>(arr.Count);
+                        for (int j = 0; j < arr.Count; j++)
+                        {
+                            var ao = arr[j] as NebulaJsonObject;
+                            newArr.Add(ao != null ? (object)RewriteAdapterProtocol(ao, rewrites) : arr[j]);
+                        }
+                        dest.Set(k, newArr);
+                        continue;
+                    }
+                    dest.Set(k, v);
+                }
+            }
+
+            return dest;
+        }
+
+        private static object RewriteLockOrIndexEntries(List<object> entries, bool rewriteExportsToStars, List<string> rewrites)
+        {
+            if (entries == null)
+            {
+                return null;
+            }
+            var result = new List<object>(entries.Count);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var obj = entries[i] as NebulaJsonObject;
+                if (obj == null)
+                {
+                    result.Add(entries[i]);
+                    continue;
+                }
+                var copy = new NebulaJsonObject();
+                IList<string> keys = obj.Keys;
+                for (int k = 0; k < keys.Count; k++)
+                {
+                    string key = keys[k];
+                    object val = obj[key];
+                    if (rewriteExportsToStars && string.Equals(key, "exports", StringComparison.Ordinal) && !obj.ContainsKey("stars"))
+                    {
+                        copy.Set("stars", val);
+                        AddUniqueRewrite(rewrites, "exports -> stars");
+                    }
+                    else if (string.Equals(key, "abiVersion", StringComparison.Ordinal) &&
+                             string.Equals(val as string, NebulaManifest.LegacyAbiVersion, StringComparison.Ordinal))
+                    {
+                        copy.Set(key, NebulaManifest.CurrentAbiVersion);
+                        AddUniqueRewrite(rewrites, "space-abi-1 -> nebula-abi-1");
+                    }
+                    else
+                    {
+                        copy.Set(key, val);
+                    }
+                }
+                result.Add(copy);
+            }
+            return result;
+        }
+
+        private static NebulaJsonObject RewriteAdapterProtocol(NebulaJsonObject adapterObj, List<string> rewrites)
+        {
+            var copy = new NebulaJsonObject();
+            IList<string> keys = adapterObj.Keys;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string key = keys[i];
+                object val = adapterObj[key];
+                if (string.Equals(key, "protocol", StringComparison.Ordinal) &&
+                    string.Equals(val as string, NebulaManifest.LegacyAbiVersion, StringComparison.Ordinal))
+                {
+                    copy.Set(key, NebulaManifest.CurrentAbiVersion);
+                    AddUniqueRewrite(rewrites, "space-abi-1 -> nebula-abi-1");
+                }
+                else
+                {
+                    copy.Set(key, val);
+                }
+            }
+            return copy;
+        }
+
+        private static void AddUniqueRewrite(List<string> rewrites, string label)
+        {
+            if (!rewrites.Contains(label))
+            {
+                rewrites.Add(label);
+            }
+        }
+
+        private static string NormalizeInitNebulaId(string name)
         {
             return (name ?? string.Empty).Trim().ToLowerInvariant();
         }
@@ -2668,7 +3043,7 @@ namespace Era.M1.Loader
                 !url.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase) &&
                 !url.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase))
             {
-                throw new SpaceManagerException("Refusing insecure HTTP URL '" + url + "'. Use HTTPS (or localhost for local development).");
+                throw new CosmosManagerException("Refusing insecure HTTP URL '" + url + "'. Use HTTPS (or localhost for local development).");
             }
 #if NET5_0_OR_GREATER
             try
@@ -2676,12 +3051,12 @@ namespace Era.M1.Loader
                 using (var client = new System.Net.Http.HttpClient())
                 {
                     client.Timeout = TimeSpan.FromSeconds(60);
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("EraSpaceManager/1.0");
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("EraCosmosManager/1.0");
                     using (System.Net.Http.HttpResponseMessage resp = client.GetAsync(url).GetAwaiter().GetResult())
                     {
                         if (!resp.IsSuccessStatusCode)
                         {
-                            throw new SpaceManagerException(
+                            throw new CosmosManagerException(
                                 string.Format(CultureInfo.InvariantCulture, "HTTP {0} downloading '{1}'.", (int)resp.StatusCode, url));
                         }
                         byte[] data = resp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
@@ -2689,20 +3064,20 @@ namespace Era.M1.Loader
                     }
                 }
             }
-            catch (SpaceManagerException)
+            catch (CosmosManagerException)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                throw new SpaceManagerException("Failed to download '" + url + "': " + ex.Message, ex);
+                throw new CosmosManagerException("Failed to download '" + url + "': " + ex.Message, ex);
             }
 #else
             try
             {
                 var req = (HttpWebRequest)WebRequest.Create(url);
                 req.Method = "GET";
-                req.UserAgent = "EraSpaceManager/1.0";
+                req.UserAgent = "EraCosmosManager/1.0";
                 req.Timeout = 60000;
                 req.ReadWriteTimeout = 60000;
                 req.AllowAutoRedirect = true;
@@ -2710,7 +3085,7 @@ namespace Era.M1.Loader
                 {
                     if ((int)resp.StatusCode < 200 || (int)resp.StatusCode >= 300)
                     {
-                        throw new SpaceManagerException(
+                        throw new CosmosManagerException(
                             string.Format(CultureInfo.InvariantCulture, "HTTP {0} downloading '{1}'.", (int)resp.StatusCode, url));
                     }
                     using (Stream rs = resp.GetResponseStream())
@@ -2725,17 +3100,17 @@ namespace Era.M1.Loader
                     }
                 }
             }
-            catch (SpaceManagerException)
+            catch (CosmosManagerException)
             {
                 throw;
             }
             catch (WebException ex)
             {
-                throw new SpaceManagerException("Failed to download '" + url + "': " + ex.Message, ex);
+                throw new CosmosManagerException("Failed to download '" + url + "': " + ex.Message, ex);
             }
             catch (IOException ex)
             {
-                throw new SpaceManagerException("Failed to write downloaded archive '" + url + "': " + ex.Message, ex);
+                throw new CosmosManagerException("Failed to write downloaded archive '" + url + "': " + ex.Message, ex);
             }
 #endif
         }
@@ -2775,7 +3150,7 @@ namespace Era.M1.Loader
                     sb.Append('_');
                 }
             }
-            return sb.Length > 0 ? sb.ToString() : "space";
+            return sb.Length > 0 ? sb.ToString() : "nebula";
         }
 
         private static void DeletePath(string path)

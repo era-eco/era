@@ -383,16 +383,18 @@ Construct via `DateTime.fromMillis(long utcMillis)` or `DateTime.now()` (backed 
 
 ---
 
-## 10. Pure-ERA Python-Library & AI Ecosystem Roadmap
+## 10. Pure-ERA Python-Library & AI Ecosystem Roadmap (Cosmos, Nebula & Star)
 
-ERA's product direction pairs a readable Java-like core with a **Python-like data and AI standard library written in pure ERA** — with **no required external Python process** (`python` bridge / ONNX Runtime remain optional future host integrations):
+ERA keeps the core compiler (`erac`), runtime (`era`), and `stdlib/` lightweight and pure ERA, while optional data, science, and AI packages ship outside the core as **Nebulae** (packages) loaded into your project's **Cosmos** (environment) with `era load <name>` and imported as **Stars** (modules) via `use` — with **no required external Python process**.
+
+On the `preview-0.2` development branch (unreleased after `v0.3.0`), pure-ERA prototype Nebulae live under `nebulae/` (`space.echo`, `num.numpy`, `data.pandas`, `viz.matplotlib`); heavy native C/C++ backends and the broader catalogue are planned in [docs/plans/NEBULA_CATALOGUE.md](plans/NEBULA_CATALOGUE.md).
 
 | Planned Module | Python Inspiration | Pure-ERA Design Direction | Status |
 |---|---|---|---|
-| `Vector` & `Matrix` | `numpy` arrays / linear algebra | Typed `List of double` / 2D numeric buffers, dot product, transpose, matrix multiply, element-wise ops in ERA (`stdlib/` + optional future SIMD/native host kernels) | Planned (post-`v0.2.0`) |
-| `Table` | `pandas.DataFrame` | Columnar `Map of String and List` / typed columns, filtering, grouping, summary stats | Planned (post-`v0.2.0`) |
-| `Csv` | Python `csv` | Pure-ERA RFC-4180 parser/writer built over `File.readText`, `String.split`, and `StringBuilder` | Planned (post-`v0.2.0`) |
-| `Json` | Python `json` | Pure-ERA recursive-descent JSON parser/serializer mapping to `Map` / `List` / primitives | Planned (`v0.2+`) |
+| `Vector` & `Matrix` | `numpy` arrays / linear algebra | Typed `List of double` / 2D numeric buffers, dot product, transpose, matrix multiply, element-wise ops (`nebulae/num.numpy/` pure-ERA prototype exists on `preview-0.2`; native C/C++ backend planned) | Prototype (`nebulae/num.numpy/`); native backend planned |
+| `Table` | `pandas.DataFrame` | Columnar `Map of String and List` / typed columns, filtering, grouping, summary stats (`nebulae/data.pandas/` pure-ERA prototype exists on `preview-0.2`; Arrow/DuckDB native backend planned) | Prototype (`nebulae/data.pandas/`); native backend planned |
+| `Csv` | Python `csv` | Pure-ERA RFC-4180 parser/writer (`edk/modules/era.data/csv.era`) | Implemented in `era.data` (`v0.3.0`) |
+| `Json` | Python `json` | Pure-ERA recursive-descent JSON parser/serializer (`edk/modules/era.data/json.era`) | Implemented in `era.data` (`v0.3.0`) |
 | `Http` | Python `requests` | Host capability-gated HTTP client (`IVmHost` / host module registry) | Proposed (requires host capability approval) |
 | `Ai` | `openai` / `litellm` | Provider-neutral chat & embeddings client built on `Http` + `Json` in pure ERA | Proposed (depends on `Http` & `Json`) |
 

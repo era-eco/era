@@ -66,11 +66,11 @@ type Figure {
     String yLabel;
     bool gridEnabled;
     List of PlotSeries seriesList;
-    long spaceHandle;
+    long nebulaHandle;
     bool sessionOpen;
     bool closedFlag;
 
-    Figure using int w and int h throws InvalidArgumentError, SpaceError {
+    Figure using int w and int h throws InvalidArgumentError, NebulaError {
         if w < 200 || h < 150 {
             throw new InvalidArgumentError("Figure size must be at least 200x150 (got " + _str_from_int(w) + "x" + _str_from_int(h) + ").");
         }
@@ -83,11 +83,11 @@ type Figure {
         set seriesList = new List of PlotSeries();
         set closedFlag = false;
 
-        if _space_available("viz.matplotlib") {
-            set spaceHandle = _space_open("viz.matplotlib", "{}");
+        if _nebula_available("viz.matplotlib") {
+            set nebulaHandle = _nebula_open("viz.matplotlib", "{}");
             set sessionOpen = true;
         } else {
-            set spaceHandle = -1L;
+            set nebulaHandle = -1L;
             set sessionOpen = false;
         }
     }
@@ -146,13 +146,13 @@ type Figure {
         set closedFlag = true;
         if sessionOpen {
             set sessionOpen = false;
-            _space_close(spaceHandle);
+            _nebula_close(nebulaHandle);
         }
     }
 
-    function ensureActive returns void throws SpaceError {
+    function ensureActive returns void throws NebulaError {
         if closedFlag {
-            throw new SpaceError("Figure session is already closed.");
+            throw new NebulaError("Figure session is already closed.");
         }
     }
 
@@ -160,7 +160,7 @@ type Figure {
         return seriesList.length;
     }
 
-    function setSize using int w and int h returns void throws InvalidArgumentError, SpaceError {
+    function setSize using int w and int h returns void throws InvalidArgumentError, NebulaError {
         ensureActive();
         if w < 200 || h < 150 {
             throw new InvalidArgumentError("Figure.setSize requires width >= 200 and height >= 150.");
@@ -169,7 +169,7 @@ type Figure {
         set height = h;
     }
 
-    function setTitle using String text returns void throws SpaceError {
+    function setTitle using String text returns void throws NebulaError {
         ensureActive();
         if text == null {
             set title = "";
@@ -178,7 +178,7 @@ type Figure {
         }
     }
 
-    function setXLabel using String text returns void throws SpaceError {
+    function setXLabel using String text returns void throws NebulaError {
         ensureActive();
         if text == null {
             set xLabel = "";
@@ -187,7 +187,7 @@ type Figure {
         }
     }
 
-    function setYLabel using String text returns void throws SpaceError {
+    function setYLabel using String text returns void throws NebulaError {
         ensureActive();
         if text == null {
             set yLabel = "";
@@ -196,12 +196,12 @@ type Figure {
         }
     }
 
-    function setGrid using bool enabled returns void throws SpaceError {
+    function setGrid using bool enabled returns void throws NebulaError {
         ensureActive();
         set gridEnabled = enabled;
     }
 
-    function line using List of double xVals, List of double yVals and String seriesLabel returns void throws InvalidArgumentError, SpaceError {
+    function line using List of double xVals, List of double yVals and String seriesLabel returns void throws InvalidArgumentError, NebulaError {
         ensureActive();
         if xVals == null || yVals == null {
             throw new InvalidArgumentError("Figure.line requires non-null x and y lists.");
@@ -213,7 +213,7 @@ type Figure {
         seriesList.add(new PlotSeries("line", xVals, yVals, new List of String(), seriesLabel, clr));
     }
 
-    function scatter using List of double xVals, List of double yVals and String seriesLabel returns void throws InvalidArgumentError, SpaceError {
+    function scatter using List of double xVals, List of double yVals and String seriesLabel returns void throws InvalidArgumentError, NebulaError {
         ensureActive();
         if xVals == null || yVals == null {
             throw new InvalidArgumentError("Figure.scatter requires non-null x and y lists.");
@@ -225,7 +225,7 @@ type Figure {
         seriesList.add(new PlotSeries("scatter", xVals, yVals, new List of String(), seriesLabel, clr));
     }
 
-    function bar using List of String catLabels, List of double values and String seriesLabel returns void throws InvalidArgumentError, SpaceError {
+    function bar using List of String catLabels, List of double values and String seriesLabel returns void throws InvalidArgumentError, NebulaError {
         ensureActive();
         if catLabels == null || values == null {
             throw new InvalidArgumentError("Figure.bar requires non-null labels and values lists.");
@@ -241,7 +241,7 @@ type Figure {
         seriesList.add(new PlotSeries("bar", xCoords, values, catLabels, seriesLabel, clr));
     }
 
-    function hist using List of double values, int bins and String seriesLabel returns void throws InvalidArgumentError, SpaceError {
+    function hist using List of double values, int bins and String seriesLabel returns void throws InvalidArgumentError, NebulaError {
         ensureActive();
         if values == null || values.length == 0 {
             throw new InvalidArgumentError("Figure.hist requires a non-empty list of values.");
@@ -284,7 +284,7 @@ type Figure {
         seriesList.add(new PlotSeries("hist", centers, counts, binLabels, seriesLabel, clr));
     }
 
-    function toSvg returns String throws SpaceError {
+    function toSvg returns String throws NebulaError {
         ensureActive();
 
         int padLeft = 75;
@@ -733,7 +733,7 @@ type Figure {
         return sb.toString();
     }
 
-    function saveSvg using String path returns void throws InvalidArgumentError, SpaceError {
+    function saveSvg using String path returns void throws InvalidArgumentError, NebulaError {
         ensureActive();
         if path == null || path.trim() == "" {
             throw new InvalidArgumentError("Figure.saveSvg requires a non-empty path.");
@@ -741,7 +741,7 @@ type Figure {
         File.writeText(path, toSvg());
     }
 
-    function toHtml returns String throws SpaceError {
+    function toHtml returns String throws NebulaError {
         ensureActive();
         String svgMarkup = toSvg();
         String pageTitle = title;
@@ -805,7 +805,7 @@ type Figure {
         return sb.toString();
     }
 
-    function saveHtml using String path returns void throws InvalidArgumentError, SpaceError {
+    function saveHtml using String path returns void throws InvalidArgumentError, NebulaError {
         ensureActive();
         if path == null || path.trim() == "" {
             throw new InvalidArgumentError("Figure.saveHtml requires a non-empty path.");
@@ -816,26 +816,26 @@ type Figure {
 
 type MatPlot {
     static function isAvailable returns bool {
-        return _space_available("viz.matplotlib");
+        return _nebula_available("viz.matplotlib");
     }
 
     static function info returns String {
-        return _space_info("viz.matplotlib");
+        return _nebula_info("viz.matplotlib");
     }
 
-    static function openSession returns long throws SpaceError {
-        return _space_open("viz.matplotlib", "{}");
+    static function openSession returns long throws NebulaError {
+        return _nebula_open("viz.matplotlib", "{}");
     }
 
     static function closeSession using long handle returns void {
-        _space_close(handle);
+        _nebula_close(handle);
     }
 
-    static function figure returns Figure throws InvalidArgumentError, SpaceError {
+    static function figure returns Figure throws InvalidArgumentError, NebulaError {
         return new Figure(800, 500);
     }
 
-    static function figureWithSize using int w and int h returns Figure throws InvalidArgumentError, SpaceError {
+    static function figureWithSize using int w and int h returns Figure throws InvalidArgumentError, NebulaError {
         return new Figure(w, h);
     }
 }

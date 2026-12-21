@@ -99,12 +99,12 @@ type Series {
         return NDArray.of1d(nums);
     }
 
-    function sum returns double throws InvalidArgumentError, SpaceError {
+    function sum returns double throws InvalidArgumentError, NebulaError {
         NDArray arr = toNonNullDoubles();
         return arr.sum();
     }
 
-    function mean returns double throws InvalidArgumentError, SpaceError {
+    function mean returns double throws InvalidArgumentError, NebulaError {
         NDArray arr = toNonNullDoubles();
         if arr.size == 0 {
             throw new InvalidArgumentError("Cannot compute mean on Series '" + name + "' with no numeric values.");
@@ -112,7 +112,7 @@ type Series {
         return arr.mean();
     }
 
-    function min returns double throws InvalidArgumentError, SpaceError {
+    function min returns double throws InvalidArgumentError, NebulaError {
         NDArray arr = toNonNullDoubles();
         if arr.size == 0 {
             throw new InvalidArgumentError("Cannot compute min on Series '" + name + "' with no numeric values.");
@@ -120,7 +120,7 @@ type Series {
         return arr.min();
     }
 
-    function max returns double throws InvalidArgumentError, SpaceError {
+    function max returns double throws InvalidArgumentError, NebulaError {
         NDArray arr = toNonNullDoubles();
         if arr.size == 0 {
             throw new InvalidArgumentError("Cannot compute max on Series '" + name + "' with no numeric values.");
@@ -128,7 +128,7 @@ type Series {
         return arr.max();
     }
 
-    function std returns double throws InvalidArgumentError, SpaceError {
+    function std returns double throws InvalidArgumentError, NebulaError {
         NDArray arr = toNonNullDoubles();
         if arr.size == 0 {
             throw new InvalidArgumentError("Cannot compute std on Series '" + name + "' with no numeric values.");
@@ -189,11 +189,11 @@ type DataFrame {
     List of String columns;
     List of Series seriesList;
     int numRows;
-    long spaceHandle;
+    long nebulaHandle;
     bool sessionOpen;
     bool closedFlag;
 
-    DataFrame using List of String colNames and List of Series colSeries throws InvalidArgumentError, SpaceError {
+    DataFrame using List of String colNames and List of Series colSeries throws InvalidArgumentError, NebulaError {
         if colNames == null || colSeries == null {
             throw new InvalidArgumentError("DataFrame requires non-null column names and series list.");
         }
@@ -233,11 +233,11 @@ type DataFrame {
         set numRows = expectedRows;
         set closedFlag = false;
 
-        if _space_available("data.pandas") {
-            set spaceHandle = _space_open("data.pandas", "{}");
+        if _nebula_available("data.pandas") {
+            set nebulaHandle = _nebula_open("data.pandas", "{}");
             set sessionOpen = true;
         } else {
-            set spaceHandle = -1L;
+            set nebulaHandle = -1L;
             set sessionOpen = false;
         }
     }
@@ -250,13 +250,13 @@ type DataFrame {
         set closedFlag = true;
         if sessionOpen {
             set sessionOpen = false;
-            _space_close(spaceHandle);
+            _nebula_close(nebulaHandle);
         }
     }
 
-    function ensureActive returns void throws SpaceError {
+    function ensureActive returns void throws NebulaError {
         if closedFlag {
-            throw new SpaceError("DataFrame session is already closed.");
+            throw new NebulaError("DataFrame session is already closed.");
         }
     }
 
@@ -296,7 +296,7 @@ type DataFrame {
         return idx;
     }
 
-    function rowAt using int rowIdx returns List of String throws InvalidArgumentError, SpaceError {
+    function rowAt using int rowIdx returns List of String throws InvalidArgumentError, NebulaError {
         ensureActive();
         if rowIdx < 0 || rowIdx >= numRows {
             throw new InvalidArgumentError("DataFrame.rowAt index out of bounds: " + _str_from_int(rowIdx));
@@ -308,7 +308,7 @@ type DataFrame {
         return rowVals;
     }
 
-    function sliceRows using List of int rowIndices returns DataFrame throws InvalidArgumentError, SpaceError {
+    function sliceRows using List of int rowIndices returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         List of Series nextSeries = new List of Series();
         loop int c = 0; c < seriesList.length; c++ {
@@ -322,7 +322,7 @@ type DataFrame {
         return new DataFrame(columns, nextSeries);
     }
 
-    function head using int n returns DataFrame throws InvalidArgumentError, SpaceError {
+    function head using int n returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         if n < 0 {
             throw new InvalidArgumentError("DataFrame.head requires n >= 0.");
@@ -338,7 +338,7 @@ type DataFrame {
         return sliceRows(indices);
     }
 
-    function tail using int n returns DataFrame throws InvalidArgumentError, SpaceError {
+    function tail using int n returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         if n < 0 {
             throw new InvalidArgumentError("DataFrame.tail requires n >= 0.");
@@ -354,14 +354,14 @@ type DataFrame {
         return sliceRows(indices);
     }
 
-    function column using String name returns Series throws InvalidArgumentError, SpaceError {
+    function column using String name returns Series throws InvalidArgumentError, NebulaError {
         ensureActive();
         int idx = requireColumnIndex(name);
         Series src = seriesList.get(idx);
         return new Series(src.name, src.values);
     }
 
-    function select using List of String cols returns DataFrame throws InvalidArgumentError, SpaceError {
+    function select using List of String cols returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         if cols == null {
             throw new InvalidArgumentError("DataFrame.select requires a non-null list of column names.");
@@ -377,7 +377,7 @@ type DataFrame {
         return new DataFrame(nextNames, nextSeries);
     }
 
-    function filterEq using String col and String val returns DataFrame throws InvalidArgumentError, SpaceError {
+    function filterEq using String col and String val returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         int idx = requireColumnIndex(col);
         String target = val;
@@ -394,7 +394,7 @@ type DataFrame {
         return sliceRows(keep);
     }
 
-    function filterGt using String col and double threshold returns DataFrame throws InvalidArgumentError, SpaceError {
+    function filterGt using String col and double threshold returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         int idx = requireColumnIndex(col);
         Series s = seriesList.get(idx);
@@ -413,7 +413,7 @@ type DataFrame {
         return sliceRows(keep);
     }
 
-    function filterWhere using (List of String) -> bool predicate returns DataFrame throws InvalidArgumentError, SpaceError {
+    function filterWhere using (List of String) -> bool predicate returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         List of int keep = new List of int();
         loop int r = 0; r < numRows; r++ {
@@ -465,7 +465,7 @@ type DataFrame {
         return cmp;
     }
 
-    function sortBy using String col and bool ascending returns DataFrame throws InvalidArgumentError, SpaceError {
+    function sortBy using String col and bool ascending returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         int idx = requireColumnIndex(col);
         Series s = seriesList.get(idx);
@@ -480,7 +480,7 @@ type DataFrame {
         return sliceRows(order);
     }
 
-    function addColumn using String name and List of String values returns DataFrame throws InvalidArgumentError, SpaceError {
+    function addColumn using String name and List of String values returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         if name == null || name.trim() == "" {
             throw new InvalidArgumentError("DataFrame.addColumn requires a non-empty column name.");
@@ -511,7 +511,7 @@ type DataFrame {
         return new DataFrame(nextNames, nextSeries);
     }
 
-    function addNumericColumn using String name and List of double values returns DataFrame throws InvalidArgumentError, SpaceError {
+    function addNumericColumn using String name and List of double values returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         if values == null {
             throw new InvalidArgumentError("DataFrame.addNumericColumn requires non-null values.");
@@ -523,7 +523,7 @@ type DataFrame {
         return addColumn(name, asStrings);
     }
 
-    function dropColumn using String name returns DataFrame throws InvalidArgumentError, SpaceError {
+    function dropColumn using String name returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         int dropIdx = requireColumnIndex(name);
         List of String nextNames = new List of String();
@@ -537,7 +537,7 @@ type DataFrame {
         return new DataFrame(nextNames, nextSeries);
     }
 
-    function dropNulls returns DataFrame throws InvalidArgumentError, SpaceError {
+    function dropNulls returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         List of int keep = new List of int();
         loop int r = 0; r < numRows; r++ {
@@ -554,7 +554,7 @@ type DataFrame {
         return sliceRows(keep);
     }
 
-    function fillNull using String col and String value returns DataFrame throws InvalidArgumentError, SpaceError {
+    function fillNull using String col and String value returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         int targetIdx = requireColumnIndex(col);
         List of Series nextSeries = new List of Series();
@@ -568,7 +568,7 @@ type DataFrame {
         return new DataFrame(columns, nextSeries);
     }
 
-    function describe returns DataFrame throws InvalidArgumentError, SpaceError {
+    function describe returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         List of String colList = new List of String();
         List of String countList = new List of String();
@@ -610,7 +610,7 @@ type DataFrame {
         return new DataFrame(outNames, outSeries);
     }
 
-    function groupSum using String keyCol and String valCol returns DataFrame throws InvalidArgumentError, SpaceError {
+    function groupSum using String keyCol and String valCol returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         int keyIdx = requireColumnIndex(keyCol);
         int valIdx = requireColumnIndex(valCol);
@@ -657,7 +657,7 @@ type DataFrame {
         return new DataFrame(outNames, outSeries);
     }
 
-    function groupMean using String keyCol and String valCol returns DataFrame throws InvalidArgumentError, SpaceError {
+    function groupMean using String keyCol and String valCol returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         int keyIdx = requireColumnIndex(keyCol);
         int valIdx = requireColumnIndex(valCol);
@@ -708,7 +708,7 @@ type DataFrame {
         return new DataFrame(outNames, outSeries);
     }
 
-    function groupCount using String keyCol returns DataFrame throws InvalidArgumentError, SpaceError {
+    function groupCount using String keyCol returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         int keyIdx = requireColumnIndex(keyCol);
         Series keySeries = seriesList.get(keyIdx);
@@ -743,7 +743,7 @@ type DataFrame {
         return new DataFrame(outNames, outSeries);
     }
 
-    function innerJoin using DataFrame other and String onCol returns DataFrame throws InvalidArgumentError, SpaceError {
+    function innerJoin using DataFrame other and String onCol returns DataFrame throws InvalidArgumentError, NebulaError {
         ensureActive();
         if other == null {
             throw new InvalidArgumentError("DataFrame.innerJoin requires a non-null right DataFrame.");
@@ -911,7 +911,7 @@ type DataFrame {
         return sb.toString();
     }
 
-    function toCsv returns String throws SpaceError {
+    function toCsv returns String throws NebulaError {
         ensureActive();
         if columns.length == 0 {
             return "";
@@ -935,7 +935,7 @@ type DataFrame {
         return sb.toString();
     }
 
-    function saveCsv using String path returns void throws InvalidArgumentError, SpaceError {
+    function saveCsv using String path returns void throws InvalidArgumentError, NebulaError {
         ensureActive();
         if path == null || path.trim() == "" {
             throw new InvalidArgumentError("DataFrame.saveCsv requires a non-empty path.");
@@ -944,7 +944,7 @@ type DataFrame {
         File.writeText(path, csvText);
     }
 
-    function toMarkdown returns String throws SpaceError {
+    function toMarkdown returns String throws NebulaError {
         ensureActive();
         return formatMarkdown();
     }
@@ -959,22 +959,22 @@ type DataFrame {
 
 type Pandas {
     static function isAvailable returns bool {
-        return _space_available("data.pandas");
+        return _nebula_available("data.pandas");
     }
 
     static function info returns String {
-        return _space_info("data.pandas");
+        return _nebula_info("data.pandas");
     }
 
-    static function openSession returns long throws SpaceError {
-        return _space_open("data.pandas", "{}");
+    static function openSession returns long throws NebulaError {
+        return _nebula_open("data.pandas", "{}");
     }
 
     static function closeSession using long handle returns void {
-        _space_close(handle);
+        _nebula_close(handle);
     }
 
-    static function fromColumns using List of String names and List of Series cols returns DataFrame throws InvalidArgumentError, SpaceError {
+    static function fromColumns using List of String names and List of Series cols returns DataFrame throws InvalidArgumentError, NebulaError {
         return new DataFrame(names, cols);
     }
 
@@ -1049,7 +1049,7 @@ type Pandas {
         return rows;
     }
 
-    static function fromCsv using String csvText returns DataFrame throws InvalidArgumentError, SpaceError {
+    static function fromCsv using String csvText returns DataFrame throws InvalidArgumentError, NebulaError {
         if csvText == null || csvText.trim() == "" {
             throw new InvalidArgumentError("Pandas.fromCsv requires non-empty CSV text.");
         }
@@ -1087,7 +1087,7 @@ type Pandas {
         return new DataFrame(colNames, cols);
     }
 
-    static function readCsv using String path returns DataFrame throws InvalidArgumentError, IOError, SpaceError {
+    static function readCsv using String path returns DataFrame throws InvalidArgumentError, IOError, NebulaError {
         if path == null || path.trim() == "" {
             throw new InvalidArgumentError("Pandas.readCsv requires a non-empty file path.");
         }

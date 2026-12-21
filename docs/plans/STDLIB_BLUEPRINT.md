@@ -1,26 +1,26 @@
 # Plan: ERA Standard Library & Ecosystem Blueprint
 
 > **Status:** **Plan** — Planning blueprint for ERA v0.4+ (Target: Public Beta Jan 1, 2027). Sections marked **Implemented** reflect the `preview-0.2` baseline; all other waves are plans, not implemented features.
-> **Decision Records:** [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) and [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) *(accepted 2026-12-20: Space is being renamed to Cosmos / Nebula / Star in Wave 2; current `preview-0.2` code still uses Space)*.
+> **Decision Records:** [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) and [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) *(accepted 2026-12-20; Cosmos / Nebula / Star naming is implemented on `preview-0.2` with one-release Space compatibility aliases)*.
 > **Source Inventory:** [NEBULA_CATALOGUE.md](NEBULA_CATALOGUE.md) (moved from `LIBARIES_PLANNED.md`; planned Nebula catalogue grouped by provider mode plus upstream Java JDK and Python reference inventory).
-> **Rule of Separation:** This document clearly separates **Implemented Baseline (`preview-0.2` / `.erab v1.4`–`v1.5`)** from **Planned Core `stdlib/` Waves and Modular Nebulae (Spaces)**.
+> **Rule of Separation:** This document clearly separates **Implemented Baseline (`preview-0.2` / `.erab v1.4`–`v1.5`)** from **Planned Core `stdlib/` Waves and Modular Nebulae**.
 
 ---
 
 ## 1. Vision & Design Principles
 
-ERA gives beginners and production engineers one cohesive, readable ecosystem—keeping the **core toolchain (`erac`, `era`, `stdlib/`, `era.base`) 100% pure ERA and lightweight**, while offloading heavy numerical, tabular, visualization, ML, DL, LLM/RAG, vision, audio, graph, geo, Bayesian, RL, and MLOps workloads into on-demand **Modular Spaces** (`era load <name> to Space`) with zero Python installation required for end users.
+ERA gives beginners and production engineers one cohesive, readable ecosystem—keeping the **core toolchain (`erac`, `era`, `stdlib/`, `era.base`) 100% pure ERA and lightweight**, while offloading heavy numerical, tabular, visualization, ML, DL, LLM/RAG, vision, audio, graph, geo, Bayesian, RL, and MLOps workloads into on-demand **Modular Nebulae** (`era load <name>`) inside a project or machine **Cosmos** (environment) with zero Python installation required for end users.
 
 1. **Readable ERA Idioms Everywhere:**
-   - **Lowercase primitives** (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`, `void`) and **capitalized non-primitives** (`String`, `Number`, `BigInt`, `BigDecimal`, `Error`, `Exception`, `SpaceError`, `List`, `Set`, `Map`, `Optional`, `Stream`, `NDArray`, `DataFrame`, etc.).
+   - **Lowercase primitives** (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`, `void`) and **capitalized non-primitives** (`String`, `Number`, `BigInt`, `BigDecimal`, `Error`, `Exception`, `NebulaError`, `List`, `Set`, `Map`, `Optional`, `Stream`, `NDArray`, `DataFrame`, etc.).
    - Natural English-style signatures (`List of T`, `using ... and ...`, `returns ...`, `throws ...`, `try / catch / finally`), while staying compatible with parentheses and `<T>` generic calls.
-   - Explicit typed errors from `stdlib/errors/errors.era` (`InvalidArgumentError`, `ArithmeticError`, `IndexOutOfBoundsError`, `StateError`, `ParseError`, `IOError`, `NotFoundError`, `SpaceError`) instead of silent sentinel failures.
-2. **Core `stdlib/` vs. Modular Spaces (`era load <name> to Space`):**
+   - Explicit typed errors from `stdlib/errors/errors.era` (`InvalidArgumentError`, `ArithmeticError`, `IndexOutOfBoundsError`, `StateError`, `ParseError`, `IOError`, `NotFoundError`, `NebulaError`, with legacy `SpaceError` compatibility for one release) instead of silent sentinel failures.
+2. **Core `stdlib/` vs. Modular Nebulae (`era load <name>`):**
    - **Core `stdlib/` & `era.base`:** Small, pure-ERA modules auto-discovered via `use <Module>`.
-   - **Spaces (`%LOCALAPPDATA%\Era\spaces\` / `~/.era/spaces/`):** Versioned capability packs containing thin typed ERA facades (`facades/*.era`) backed by self-contained **`native_ffi`**, isolated **`local_runtime`** workers, or explicit **`service`** bridges over 6 generic `.erab v1.5` Space syscalls (`79..84`). Temporary local-worker bridges are restricted to explicitly flagged prototyping mode (`--experimental`) and rejected in production mode (`--no-experimental --frozen`).
+   - **Nebulae (`%LOCALAPPDATA%\Era\nebulae\` / `~/.era/nebulae/`):** Versioned capability packs containing thin typed ERA **Stars** (`facades/*.era`) backed by self-contained **`native_ffi`**, isolated **`local_runtime`** workers, or explicit **`service`** bridges over 6 generic `.erab v1.5` Nebula syscalls (`79..84`). Temporary local-worker bridges are restricted to explicitly flagged prototyping mode (`--experimental`) and rejected in production mode (`--no-experimental --frozen`).
 3. **Distribution & Production Reliability:**
-   - Install from local/offline directories or GitHub Releases in Space Phase 1, then connect the hosted catalog at `era.aisdop.tech/spaces/catalog.json`.
-   - Pin exact versions and SHA-256 digests in `era.space.json` + `era.space.lock` for deterministic `era space sync --frozen` builds.
+   - Install from local/offline directories or GitHub Releases in Cosmos Phase 1, then connect the planned hosted catalog at `era.aisdop.tech/nebulae/catalog.json`.
+   - Pin exact versions and SHA-256 digests in `era.cosmos.json` + `era.cosmos.lock` for deterministic `era cosmos sync --frozen` builds.
 
 ---
 
@@ -31,7 +31,7 @@ ERA gives beginners and production engineers one cohesive, readable ecosystem—
 | Module File | `use` Import | Declared `type`s | Status |
 |---|---|---|---|
 | `stdlib/collections/collections.era` | `Collections` | `Optional<T>`, `Stack<T>`, `Queue<T>`, `Deque<T>`, `StringMapNode<V>`, `StringMap<V>`, `StringSet`, `Map<K, V>`, `Set<T>`, `Random`, `Collections` | Implemented |
-| `stdlib/errors/errors.era` | `Errors` (auto-loaded) | `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError` | Implemented |
+| `stdlib/errors/errors.era` | `Errors` (auto-loaded) | `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError`, `NebulaError` (`SpaceError` legacy alias) | Implemented |
 | `stdlib/io/io.era` | `Io` | `StringBuilder`, `Io`, `Scanner`, `File` | Implemented (includes `appendChar`, `printChar`) |
 | `stdlib/math/math.era` | `Math` | `Math` | Implemented |
 | `stdlib/stream/stream.era` | `Stream` (auto-loaded) | `Stream<T>` | Implemented |
@@ -66,26 +66,26 @@ Implemented directly in `compiler/m1/sema/SemanticAnalyzer.Builtins.cs`:
 To build high-value libraries without drowning the runtime in obsolete APIs, [NEBULA_CATALOGUE.md](NEBULA_CATALOGUE.md) is triaged into three tiers:
 
 - **Tier A — Core Standard Library (`stdlib/` + `era.base` — Pure ERA, Zero Bloat)**:
-  Lightweight language essentials (`java.lang` / `java.util` / `java.math` / `java.text` / `java.time` / `java.io` / Python `builtins` / `collections` / `itertools` / `functools` / `math` / `statistics` / `decimal` / `fractions` / `graphlib` / `heapq` / `bisect` / `re` / `pathlib` / `unittest` / `argparse` equivalents + `json`/`csv`/`toml`/`ini`/`xml` + `SpaceError`), written 100% in pure ERA.
-- **Tier B — On-Demand Modular Spaces (`era load <name> to Space`)**:
-  Heavy domain stacks packaged outside the core binary via thin typed ERA facades + self-contained `native_ffi` / `local_runtime` / `service` adapters: Numerical (`num.numpy`, `num.scipy`, `num.statsmodels`), Tabular/Lakehouse (`data.pandas`, `data.polars`, `data.duckdb`, `data.arrow`, `data.sql`, `data.http`, `data.scrape`, `data.validate`, `data.distributed`, `data.lakehouse`), Visualization (`viz.matplotlib`, `viz.seaborn`, `viz.plotly`, `viz.altair`, `viz.bokeh`, `viz.apps`), Classical ML (`ml.sklearn`, `ml.xgboost`, `ml.lightgbm`, `ml.catboost`, `ml.optuna`, `ml.explain`), Deep Learning (`dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.lightning`, `dl.onnx`), LLM/RAG (`llm.transformers`, `llm.tokenizers`, `llm.datasets`, `llm.peft`, `llm.nlp`, `llm.vector`, `llm.agents`, `llm.serving`, `llm.eval`), Vision (`vision.opencv`, `vision.pillow`, `vision.skimage`), Audio (`audio.librosa`, `audio.torchaudio`), Graph/Geo (`graph.networkx`, `geo.shapely`, `geo.geopandas`), Bayesian (`bayes.pymc`, `bayes.arviz`), RL (`rl.gymnasium`, `rl.sb3`), MLOps (`mlops.tracking`, `mlops.workflows`), Web/Test (`web.fastapi`, `test.pytest`), plus curated beginner bundles (`DataScience`, `DeepLearning`, `GenAI`).
+  Lightweight language essentials (`java.lang` / `java.util` / `java.math` / `java.text` / `java.time` / `java.io` / Python `builtins` / `collections` / `itertools` / `functools` / `math` / `statistics` / `decimal` / `fractions` / `graphlib` / `heapq` / `bisect` / `re` / `pathlib` / `unittest` / `argparse` equivalents + `json`/`csv`/`toml`/`ini`/`xml` + `NebulaError`), written 100% in pure ERA.
+- **Tier B — On-Demand Modular Nebulae (`era load <name>`)**:
+  Heavy domain stacks packaged outside the core binary via thin typed ERA Stars + self-contained `native_ffi` / `local_runtime` / `service` adapters: Numerical (`num.numpy`, `num.scipy`, `num.statsmodels`), Tabular/Lakehouse (`data.pandas`, `data.polars`, `data.duckdb`, `data.arrow`, `data.sql`, `data.http`, `data.scrape`, `data.validate`, `data.distributed`, `data.lakehouse`), Visualization (`viz.matplotlib`, `viz.seaborn`, `viz.plotly`, `viz.altair`, `viz.bokeh`, `viz.apps`), Classical ML (`ml.sklearn`, `ml.xgboost`, `ml.lightgbm`, `ml.catboost`, `ml.optuna`, `ml.explain`), Deep Learning (`dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.lightning`, `dl.onnx`), LLM/RAG (`llm.transformers`, `llm.tokenizers`, `llm.datasets`, `llm.peft`, `llm.nlp`, `llm.vector`, `llm.agents`, `llm.serving`, `llm.eval`), Vision (`vision.opencv`, `vision.pillow`, `vision.skimage`), Audio (`audio.librosa`, `audio.torchaudio`), Graph/Geo (`graph.networkx`, `geo.shapely`, `geo.geopandas`), Bayesian (`bayes.pymc`, `bayes.arviz`), RL (`rl.gymnasium`, `rl.sb3`), MLOps (`mlops.tracking`, `mlops.workflows`), Web/Test (`web.fastapi`, `test.pytest`), plus curated beginner bundles (`DataScience`, `DeepLearning`, `GenAI`).
 - **Tier C — Intentionally Excluded Legacy / Out-of-Scope Baggage**:
   JDK desktop/legacy modules (`java.desktop` Swing/AWT, `java.rmi`, `java.smartcardio`, `java.management.rmi`, `java.scripting`/Nashorn, `java.xml.crypto`, `Pack200`, `CORBA`/`orb`, `jdk.editpad`) and Python runtime-specific internals (`pickle`, `marshal`, `tkinter`, `wsgiref`, `xmlrpc`, `ctypes`, `pdb`, `venv`, `ensurepip`).
 
 ---
 
-## 4. Rollout Roadmap (`Space Phase 1 -> Wave 1 Core Stdlib -> Heavy Spaces & Systems`)
+## 4. Rollout Roadmap (`Cosmos Phase 1 -> Wave 1 Core Stdlib -> Heavy Nebulae & Systems`)
 
-Per [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md), implementation follows a clean foundation-first sequence (note: Phase S1 core and Phase 2 pure-ERA prototype Spaces `space.echo`, `num.numpy`, `data.pandas`, `viz.matplotlib` have landed on `preview-0.2`; Wave 1 `stdlib/` expansion and native C/C++ Nebula backends remain planned):
+Per [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) and [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md), implementation follows a clean foundation-first sequence (note: Phase S1 core and Phase 2 pure-ERA prototype Nebulae `space.echo`, `num.numpy`, `data.pandas`, `viz.matplotlib` under `nebulae/` have landed on `preview-0.2`; Wave 1 `stdlib/` expansion and native C/C++ Nebula backends remain planned):
 
-### Phase S1 — Space Subsystem Core *(Build FIRST — Next Swarm Target)*
+### Phase S1 — Cosmos / Nebula Subsystem Core *(Implemented on `preview-0.2`)*
 Minimal C# 5 toolchain foundation keeping `erac.exe`/`era.exe` lightweight:
-- **CLI & Manifest Engine (`vm/EraMain.cs`, `vm/SpaceCli.cs`, `vm/SpaceManager.cs`):** `era load <name>[@ver] to Space`, `era unload <name> from Space`, `era space list|search|info|update|sync|doctor|clean|init`; `era.space.json`, `era.space.lock`, `.era/space/index.json`, shared global cache (`%LOCALAPPDATA%\Era\spaces\` / `~/.era/spaces/`), SHA-256 verification, offline/local-folder + GitHub Releases installs.
-- **Compiler Module Loader Hook (`compiler/m1/sema/ModuleLoader.cs`):** `ProbeSpaceModules(...)` + missing-Space compile hint (`Load it first with: era load ... to Space`).
-- **6 Generic Space Syscalls (`bytecode/`, `loader/`, `vm/`, `gc/`):** `.erab v1.5` syscalls `79..84` (`SpaceOpen`, `SpaceCall`, `SpaceCallBin`, `SpaceClose`, `SpaceInfo`, `SpaceAvailable`), `vm/SpaceBridge.cs` (`LocalRuntimeAdapter`, `ServiceAdapter`, `NativeFfiAdapter` skeleton), `GcHeap` external handle finalization, and `SpaceError` in `stdlib/errors/errors.era`.
-- **Self-Test Verification:** Reference Space + M1 end-to-end tests (`era load ... to Space`, `era space sync --frozen`, `era space doctor --json`, error handling via `catch SpaceError`).
+- **CLI & Manifest Engine (`vm/EraMain.cs`, `loader/CosmosCli.cs`, `loader/CosmosManager.cs`, `loader/NebulaManifest.cs`):** `era load <name>[@ver]`, `era unload <name>`, `era cosmos list|search|info|update|sync|doctor|clean|init|migrate` (plus one-release legacy `era space ...` / `to Space` / `from Space` aliases); `nebula.json` (`"stars"`, `nebula-abi-1`), `era.cosmos.json`, `era.cosmos.lock`, `.era/cosmos/index.json`, shared global cache (`%LOCALAPPDATA%\Era\nebulae\` / `~/.era/nebulae/`, `ERA_COSMOS_HOME`), SHA-256 verification, offline/local-folder + GitHub Releases installs.
+- **Compiler Module Loader Hook (`compiler/m1/sema/ModuleLoader.cs`):** `ProbeCosmosModules(...)` + beginner-friendly missing-Nebula compile hint (`Nebula '<alias>' (package) is not loaded. Run: era load <alias>`).
+- **6 Generic Nebula Syscalls (`bytecode/`, `loader/`, `vm/`, `gc/`):** `.erab v1.5` syscalls `79..84` (`NebulaOpen`, `NebulaCall`, `NebulaCallBin`, `NebulaClose`, `NebulaInfo`, `NebulaAvailable`), `loader/NebulaBridge.cs` (`LocalRuntimeAdapter`, `ServiceAdapter`, `NativeFfiAdapter` skeleton), `GcHeap` external handle finalization, and `NebulaError` (with one-release `SpaceError` compatibility) in `stdlib/errors/errors.era`.
+- **Self-Test Verification:** Reference Nebula (`nebulae/space.echo/`) + M1 end-to-end tests (`CosmosTests.cs`, `NebulaPhase2Tests.cs`, `--frozen`, `--no-experimental`, `doctor --json`, `era cosmos migrate`, `catch NebulaError` / legacy `catch SpaceError`).
 
-### Wave 1 — Pure ERA Core Standard Library & Formats *(Build SECOND — Right After Space Phase 1)*
+### Wave 1 — Pure ERA Core Standard Library & Formats *(Plan — Next Swarm Target)*
 Zero core binary bloat; pure `.era` libraries with full `throws`/`Error` integration and M1 tests:
 
 | Area | Files (`use` Name) | Planned Types & Key Capabilities | Maps From (`NEBULA_CATALOGUE.md`) |
@@ -104,55 +104,55 @@ Zero core binary bloat; pure `.era` libraries with full `throws`/`Error` integra
 
 ---
 
-### Wave 2 / Space Phase 2 — Flagship Data, Numerical & Visualization Spaces (`era load ... to Space`)
-Delivered as Spaces (thin ERA facades + self-contained `native_ffi` / `local_runtime` adapters, **not** bundled into core `era.exe`), plus optional pure-ERA lightweight matrix/table helpers if desired:
+### Wave 2 / Nebula Phase 2 — Flagship Data, Numerical & Visualization Nebulae (`era load <name>`) *(Plan — Native Backends)*
+Delivered as Nebulae (thin ERA Stars + self-contained `native_ffi` / `local_runtime` adapters, **not** bundled into core `era.exe`), building on the pure-ERA prototypes under `nebulae/`:
 - `num.numpy`, `num.scipy`, `num.statsmodels` (`NDArray`, `LinAlg`, `Fft`, `Optimize`, `Signal`, `OLS`/`ARIMA`).
 - `data.pandas`, `data.polars`, `data.duckdb`, `data.arrow` (`Series`, `DataFrame`, `LazyFrame`, SQL analytics, Parquet/IPC).
 - `viz.matplotlib`, `viz.seaborn`, `viz.plotly`, `viz.altair` (SVG/PNG/HTML figure & interactive chart generation).
 
 ---
 
-### Wave 3 / Space Phase 3 — Classical ML & Inference Spaces
-Thin ERA facades backed by self-contained native engines (`native_ffi` / `local_runtime` + zero-copy `SpaceCallBin`):
+### Wave 3 / Nebula Phase 3 — Classical ML & Inference Nebulae *(Plan)*
+Thin ERA Stars backed by self-contained native engines (`native_ffi` / `local_runtime` + zero-copy `NebulaCallBin`):
 - `ml.sklearn` (`StandardScaler`, `MinMaxScaler`, `OneHotEncoder`, linear/tree/forest/clustering/PCA/metrics, `Pipeline`).
 - `ml.lightgbm`, `ml.xgboost`, `ml.catboost`, `ml.optuna`, `ml.explain` (`SHAP`/`LIME`), and `dl.onnx` (ONNX Runtime inference).
 
 ---
 
-### Wave 4 — Language Polymorphism, OS Systems & Hosted Space Catalog
+### Wave 4 — Language Polymorphism, OS Systems & Hosted Nebula Catalog *(Plan)*
 Requires **compiler & VM upgrades** (separate Architecture Proposal required per `AGENTS.md`):
-1. **Language Upgrades:** Unreserve `interface`, `extends`, `abstract`, `override`, `enum`, `async`, `await` -> enables polymorphic `Comparable`, `Iterable`, `AutoCloseable`, `Stream` / `Channel` / `Estimator` interfaces across `stdlib/` and Space facades.
+1. **Language Upgrades:** Unreserve `interface`, `extends`, `abstract`, `override`, `enum`, `async`, `await` -> enables polymorphic `Comparable`, `Iterable`, `AutoCloseable`, `Stream` / `Channel` / `Estimator` interfaces across `stdlib/` and Nebula facades.
 2. **Core Networking / Concurrency / Compression / Crypto:** Fixed `ByteBuffer` + OS syscalls for `era.net` (`HttpClient`, `HttpServer`, `WebSocket`, TLS), `era.compress` (`gzip`/`zip`), `era.sql` (`Connection`/`PreparedStatement`/`ResultSet`), `era.concurrent` (`Future<T>`, pools, locks), and `era.crypto`.
-3. **Hosted Catalog:** Connect `era load <name> to Space` to `era.aisdop.tech/spaces/catalog.json` alongside GitHub Releases & offline mirrors.
+3. **Hosted Catalog:** Connect `era load <name>` to the planned hosted catalog at `era.aisdop.tech/nebulae/catalog.json` alongside GitHub Releases & offline mirrors.
 
 ---
 
-### Wave 5 / Space Phase 4–5 — Deep Learning, Vision, Audio, Geo, GenAI/LLM, Bayesian, RL & MLOps Spaces
-- **Deep Learning & Multimodal Spaces:** `dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.lightning`, `vision.opencv`, `vision.pillow`, `vision.skimage`, `audio.librosa`, `audio.torchaudio`, `geo.shapely`, `geo.geopandas`, `graph.networkx`.
-- **LLM/RAG, Bayesian, RL & MLOps Spaces:** `llm.transformers`, `llm.tokenizers`, `llm.datasets`, `llm.peft`, `llm.nlp`, `llm.vector` (FAISS/Qdrant/Chroma), `llm.agents`, `llm.serving` (vLLM/Ollama HTTP), `llm.eval`, `bayes.pymc`, `bayes.arviz`, `rl.gymnasium`, `rl.sb3`, `mlops.tracking` (`mlflow`/`wandb`), `mlops.workflows`.
+### Wave 5 / Nebula Phase 4–5 — Deep Learning, Vision, Audio, Geo, GenAI/LLM, Bayesian, RL & MLOps Nebulae *(Plan)*
+- **Deep Learning & Multimodal Nebulae:** `dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.lightning`, `vision.opencv`, `vision.pillow`, `vision.skimage`, `audio.librosa`, `audio.torchaudio`, `geo.shapely`, `geo.geopandas`, `graph.networkx`.
+- **LLM/RAG, Bayesian, RL & MLOps Nebulae:** `llm.transformers`, `llm.tokenizers`, `llm.datasets`, `llm.peft`, `llm.nlp`, `llm.vector` (FAISS/Qdrant/Chroma), `llm.agents`, `llm.serving` (vLLM/Ollama HTTP), `llm.eval`, `bayes.pymc`, `bayes.arviz`, `rl.gymnasium`, `rl.sb3`, `mlops.tracking` (`mlflow`/`wandb`), `mlops.workflows`.
 
 ---
 
-### Wave 6 — Optional Native Acceleration & `EraBackendFramework`
-- **Unified Native/GPU Acceleration** across Spaces (while core `erac`/`era` always preserve the independent toolchain).
-- **`EraBackendFramework`** (Spring Boot / FastAPI equivalent for ERA): DI container, declarative HTTP routing (`web.fastapi`-style ergonomics), middleware, config binding, ORM/SQL repositories, JWT security, OpenAPI spec generation, and test client built cleanly on core `stdlib/` + Wave 4 systems + Spaces.
+### Wave 6 — Optional Native Acceleration & `EraBackendFramework` *(Plan)*
+- **Unified Native/GPU Acceleration** across Nebulae (while core `erac`/`era` always preserve the independent toolchain).
+- **`EraBackendFramework`** (Spring Boot / FastAPI equivalent for ERA): DI container, declarative HTTP routing (`web.fastapi`-style ergonomics), middleware, config binding, ORM/SQL repositories, JWT security, OpenAPI spec generation, and test client built cleanly on core `stdlib/` + Wave 4 systems + Nebulae.
 
 ---
 
-## 5. Execution Blueprints (`Phase S1 First -> Wave 1 Second`)
+## 5. Execution Blueprints (`Phase S1 Implemented -> Wave 1 Next`)
 
-### 5.1 Step A — Space Phase 1 Swarm Scope *(Build First)*
-Implement the core Space subsystem in one disjoint `/swarm` (before Wave 1 `stdlib/`):
-1. **`@space-abi-loader`** (`bytecode/`, `loader/`, `compiler/m1/sema/ModuleLoader.cs`): Add `.erab v1.5` 6 generic Space syscalls (`79..84`), `ErabValidator` checks (preserving `v1.0`–`v1.4` unchanged), and `ModuleLoader.ProbeSpaceModules(...)` + missing-Space diagnostics.
-2. **`@space-vm-runtime`** (`vm/SpaceBridge.cs`, `vm/VirtualMachine.cs`, `gc/GcHeap.cs`, `stdlib/errors/errors.era`, `edk/modules/era.base/errors.era`): Implement `ISpaceAdapter` (`LocalRuntimeAdapter`, `ServiceAdapter`, `NativeFfiAdapter` skeleton), timeouts, `SpaceError`, and `GcHeap` external handle finalization.
-3. **`@space-cli-manager`** (`vm/EraMain.cs`, `vm/SpaceCli.cs`, `vm/SpaceManager.cs`): Implement `era load <name> to Space`, `era unload <name> from Space`, `era space list|search|info|update|sync|doctor|clean|init`, alias normalization, SHA-256 verification, atomic staging, `era.space.json` / `era.space.lock` / `.era/space/index.json`, and local + GitHub Release archive resolution.
-4. **`@space-tests-demo`** (`tests/m1/`, `examples/`): Add a self-contained reference test Space, M1 unit/E2E tests (`SpaceTests.cs`, `--frozen`, `--no-experimental`, `doctor --json`, `catch SpaceError`), and run the 4 sequential verification gates (`build.ps1`, `run_tests.ps1`, `run_ude_tests.ps1`, `dotnet build Era.sln --configuration Release -m:1 --disable-build-servers`).
+### 5.1 Step A — Cosmos / Nebula Phase 1 Scope *(Implemented on `preview-0.2`)*
+Core Cosmos / Nebula subsystem components now in place on `preview-0.2`:
+1. **ABI & Module Loader** (`bytecode/`, `loader/`, `compiler/m1/sema/ModuleLoader.cs`): `.erab v1.5` 6 generic Nebula syscalls (`79..84`), `ErabValidator` checks (preserving `v1.0`–`v1.4` unchanged), and `ModuleLoader.ProbeCosmosModules(...)` + missing-Nebula diagnostics.
+2. **VM Runtime & Bridge** (`loader/NebulaBridge.cs`, `vm/VirtualMachine.cs`, `gc/GcHeap.cs`, `stdlib/errors/errors.era`, `edk/modules/era.base/errors.era`): `INebulaAdapter` (`LocalRuntimeAdapter`, `ServiceAdapter`, `NativeFfiAdapter` skeleton), timeouts, `NebulaError` (with one-release `SpaceError` compatibility), and `GcHeap` external handle finalization.
+3. **CLI & Package Manager** (`vm/EraMain.cs`, `loader/CosmosCli.cs`, `loader/CosmosManager.cs`, `loader/NebulaManifest.cs`): `era load <name>`, `era unload <name>`, `era cosmos list|search|info|update|sync|doctor|clean|init|migrate`, alias normalization, SHA-256 verification, atomic staging, `era.cosmos.json` / `era.cosmos.lock` / `.era/cosmos/index.json`, legacy Space compatibility, and local + GitHub Release archive resolution.
+4. **Tests & Demos** (`tests/m1/`, `examples/`): Self-contained reference Nebula (`nebulae/space.echo/`), pure-ERA prototype Nebulae (`num.numpy`, `data.pandas`, `viz.matplotlib`), `examples/nebula_echo_demo.era`, `examples/nebula_datascience_demo.era`, and M1 unit/E2E tests (`CosmosTests.cs`, `NebulaPhase2Tests.cs`).
 
 ---
 
-### 5.2 Step B — Wave 1 Core `stdlib/` Swarm Blueprint *(Build Second)*
+### 5.2 Step B — Wave 1 Core `stdlib/` Swarm Blueprint *(Plan — Next)*
 
-Once Space Phase 1 is verified green, run this `/swarm` configuration to implement **all of Wave 1 pure-ERA core `stdlib/`** in parallel with zero merge conflicts.
+With Cosmos Phase 1 in place, run this `/swarm` configuration to implement **all of Wave 1 pure-ERA core `stdlib/`** in parallel with zero merge conflicts.
 
 #### Pre-Flight Model & Quota Check
 - Requested models: **`Claude Opus 5.5 (High)`** (`claude-opus-5-5-high`) + **`Gemini 4 Neon (High)`** (`gemini-4-neon-high`).
@@ -176,7 +176,7 @@ Once Space Phase 1 is verified green, run this `/swarm` configuration to impleme
 5. **Single Build Runner Rule:** Only `@lib-edk-tests` runs `compiler\m1\build.ps1`, `tests\m1\run_tests.ps1`, `ude\tests\run_ude_tests.ps1`, and `dotnet build Era.sln --configuration Release -m:1 --disable-build-servers` sequentially after all 3 library workers post `[*-ready]`.
 6. **Frozen Paths Untouched:** Never touch `AGENTS.md`, `docs/decisions/SYNTAX_FREEZE_0.1_2026-12-12.md`, `docs/plans/NEBULA_CATALOGUE.md`, `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`, `sources/`, `website/`, `ude/`, `compiler/`, `vm/`, `loader/`, `bytecode/`, or `gc/`.
 
-#### Copy-Paste `/swarm` Launch Prompt for Wave 1 (After Space Phase 1)
+#### Copy-Paste `/swarm` Launch Prompt for Wave 1
 ```text
 /swarm Read docs/plans/STDLIB_BLUEPRINT.md Section 5.2 ("Step B — Wave 1 Core stdlib/ Swarm Blueprint") and implement all Wave 1 pure-ERA standard libraries cleanly with workspace:"inherit".
 

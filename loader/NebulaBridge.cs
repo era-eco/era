@@ -17,21 +17,21 @@ using System.Threading;
 namespace Era.M1.Loader
 {
     // ------------------------------------------------------------------------------------------------
-    // Space runtime bridge (space-abi-1).
+    // Nebula runtime bridge (nebula-abi-1; accepts legacy space-abi-1).
     //
     // This file is compiled into Era.Loader and is only touched by the VM when a program actually
-    // executes one of the Space syscalls (79..84). Nothing in here runs at VM startup: the registry is
-    // created lazily by the VM on first use, so programs that never use Spaces pay zero cost.
+    // executes one of the Nebula syscalls (79..84). Nothing in here runs at VM startup: the registry is
+    // created lazily by the VM on first use, so programs that never use Nebulae pay zero cost.
     // ------------------------------------------------------------------------------------------------
 
-    /// <summary>Runtime policy applied by the Space bridge (set from CLI flags or by tests).</summary>
-    public sealed class SpaceRuntimePolicy
+    /// <summary>Runtime policy applied by the Nebula bridge (set from CLI flags or by tests).</summary>
+    public sealed class CosmosRuntimePolicy
     {
         public const int DefaultTimeoutMillis = 30000;
 
-        public SpaceRuntimePolicy()
+        public CosmosRuntimePolicy()
         {
-            AllowedSpaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AllowedNebulae = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             DefaultTimeoutMs = DefaultTimeoutMillis;
         }
 
@@ -41,8 +41,8 @@ namespace Era.M1.Loader
         /// <summary>Strict production mode (<c>--no-experimental</c>): reject adapters flagged experimental.</summary>
         public bool NoExperimental { get; set; }
 
-        /// <summary>Allow-list of Space ids / aliases. An empty set means "no restriction".</summary>
-        public HashSet<string> AllowedSpaces { get; set; }
+        /// <summary>Allow-list of Nebula ids / aliases. An empty set means "no restriction".</summary>
+        public HashSet<string> AllowedNebulae { get; set; }
 
         /// <summary>Timeout applied to worker/service operations when the adapter does not set its own.</summary>
         public int DefaultTimeoutMs { get; set; }
@@ -50,13 +50,13 @@ namespace Era.M1.Loader
         /// <summary>Project working directory (null = process current directory).</summary>
         public string WorkingDirectory { get; set; }
 
-        public bool IsAllowed(string spaceId)
+        public bool IsAllowed(string nebulaId)
         {
-            if (AllowedSpaces == null || AllowedSpaces.Count == 0)
+            if (AllowedNebulae == null || AllowedNebulae.Count == 0)
             {
                 return true;
             }
-            return !string.IsNullOrEmpty(spaceId) && AllowedSpaces.Contains(spaceId);
+            return !string.IsNullOrEmpty(nebulaId) && AllowedNebulae.Contains(nebulaId);
         }
 
         public static HashSet<string> ParseAllowList(string csv)
@@ -78,10 +78,11 @@ namespace Era.M1.Loader
         }
     }
 
-    /// <summary>Error raised by the Space bridge. <see cref="ErrorKind"/> maps to an ERA error type name.</summary>
-    public class SpaceBridgeException : Exception
+    /// <summary>Error raised by the Nebula bridge. <see cref="ErrorKind"/> maps to an ERA error type name.</summary>
+    public class NebulaBridgeException : Exception
     {
-        public const string KindSpaceError = "SpaceError";
+        public const string KindNebulaError = "NebulaError";
+        public const string LegacyKindSpaceError = "SpaceError";
         public const string KindTimeoutError = "TimeoutError";
         public const string KindNotFoundError = "NotFoundError";
         public const string KindInvalidArgumentError = "InvalidArgumentError";
@@ -89,13 +90,13 @@ namespace Era.M1.Loader
 
         private readonly string _errorKind;
 
-        public SpaceBridgeException(string errorKind, string message)
+        public NebulaBridgeException(string errorKind, string message)
             : base(message)
         {
             _errorKind = NormalizeKind(errorKind);
         }
 
-        public SpaceBridgeException(string errorKind, string message, Exception inner)
+        public NebulaBridgeException(string errorKind, string message, Exception inner)
             : base(message, inner)
         {
             _errorKind = NormalizeKind(errorKind);
@@ -116,45 +117,45 @@ namespace Era.M1.Loader
                 case KindIOError:
                     return kind;
                 default:
-                    return KindSpaceError;
+                    return KindNebulaError;
             }
         }
 
-        public static SpaceBridgeException Space(string message)
+        public static NebulaBridgeException Nebula(string message)
         {
-            return new SpaceBridgeException(KindSpaceError, message);
+            return new NebulaBridgeException(KindNebulaError, message);
         }
 
-        public static SpaceBridgeException Timeout(string message)
+        public static NebulaBridgeException Timeout(string message)
         {
-            return new SpaceBridgeException(KindTimeoutError, message);
+            return new NebulaBridgeException(KindTimeoutError, message);
         }
 
-        public static SpaceBridgeException NotFound(string message)
+        public static NebulaBridgeException NotFound(string message)
         {
-            return new SpaceBridgeException(KindNotFoundError, message);
+            return new NebulaBridgeException(KindNotFoundError, message);
         }
 
-        public static SpaceBridgeException InvalidArgument(string message)
+        public static NebulaBridgeException InvalidArgument(string message)
         {
-            return new SpaceBridgeException(KindInvalidArgumentError, message);
+            return new NebulaBridgeException(KindInvalidArgumentError, message);
         }
 
-        public static SpaceBridgeException IO(string message)
+        public static NebulaBridgeException IO(string message)
         {
-            return new SpaceBridgeException(KindIOError, message);
+            return new NebulaBridgeException(KindIOError, message);
         }
     }
 
     /// <summary>
-    /// Everything the bridge needs to know to open a Space, independent of how the manifest was stored.
-    /// Produced by a <see cref="SpaceAdapterResolver"/> (installed manifests) or by the built-in reference Space.
+    /// Everything the bridge needs to know to open a Nebula, independent of how the manifest was stored.
+    /// Produced by a <see cref="NebulaAdapterResolver"/> (installed manifests) or by the built-in reference Nebula.
     /// </summary>
-    public sealed class SpaceBridgeAdapterSpec
+    public sealed class NebulaBridgeAdapterSpec
     {
-        public const string AbiVersion = "space-abi-1";
+        public const string AbiVersion = "nebula-abi-1";
 
-        public SpaceBridgeAdapterSpec()
+        public NebulaBridgeAdapterSpec()
         {
             Capabilities = new List<string>();
             NativeBinaries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -163,12 +164,12 @@ namespace Era.M1.Loader
             AbiVersionText = AbiVersion;
         }
 
-        public string SpaceId { get; set; }
+        public string NebulaId { get; set; }
         public string Version { get; set; }
         public string AbiVersionText { get; set; }
         /// <summary>inproc_reference | local_runtime | service | native_ffi.</summary>
         public string Kind { get; set; }
-        /// <summary>Install directory of the Space (used to resolve relative commands and binaries).</summary>
+        /// <summary>Install directory of the Nebula (used to resolve relative commands and binaries).</summary>
         public string RootDirectory { get; set; }
         public bool Experimental { get; set; }
         /// <summary>0 = use the adapter/policy default.</summary>
@@ -189,15 +190,15 @@ namespace Era.M1.Loader
         public Dictionary<string, string> NativeBinaries { get; private set; }
         public string NativeSha256 { get; set; }
 
-        public static SpaceBridgeAdapterSpec FromManifest(SpaceManifest manifest, SpaceAdapterSpec adapter)
+        public static NebulaBridgeAdapterSpec FromManifest(NebulaManifest manifest, NebulaAdapterSpec adapter)
         {
             if (manifest == null)
             {
                 throw new ArgumentNullException("manifest");
             }
-            SpaceAdapterSpec chosen = adapter ?? manifest.SelectAdapter(null) ?? manifest.Adapter;
-            SpaceBridgeAdapterSpec spec = new SpaceBridgeAdapterSpec();
-            spec.SpaceId = manifest.Id;
+            NebulaAdapterSpec chosen = adapter ?? manifest.SelectAdapter(null) ?? manifest.Adapter;
+            NebulaBridgeAdapterSpec spec = new NebulaBridgeAdapterSpec();
+            spec.NebulaId = manifest.Id;
             spec.Version = manifest.Version;
             spec.AbiVersionText = string.IsNullOrEmpty(manifest.AbiVersion) ? AbiVersion : manifest.AbiVersion;
             spec.RootDirectory = manifest.RootDirectory;
@@ -238,13 +239,13 @@ namespace Era.M1.Loader
                 {
                     for (int i = 0; i < chosen.Platforms.Count; i++)
                     {
-                        SpacePlatformArtifact art = chosen.Platforms[i];
+                        NebulaPlatformArtifact art = chosen.Platforms[i];
                         if (art != null && !string.IsNullOrEmpty(art.Platform) && !string.IsNullOrEmpty(art.Path))
                         {
                             spec.NativeBinaries[art.Platform] = art.Path;
                         }
                     }
-                    SpacePlatformArtifact cur = chosen.FindArtifactForCurrentPlatform();
+                    NebulaPlatformArtifact cur = chosen.FindArtifactForCurrentPlatform();
                     if (cur != null && !string.IsNullOrEmpty(cur.Sha256))
                     {
                         spec.NativeSha256 = cur.Sha256;
@@ -255,29 +256,29 @@ namespace Era.M1.Loader
         }
     }
 
-    public delegate SpaceBridgeAdapterSpec SpaceAdapterResolver(string spaceId, SpaceRuntimePolicy policy);
+    public delegate NebulaBridgeAdapterSpec NebulaAdapterResolver(string nebulaId, CosmosRuntimePolicy policy);
 
-    public interface ISpaceSession : IDisposable
+    public interface INebulaSession : IDisposable
     {
         string Call(string method, string argsJson);
         double[] CallBin(string method, double[] payload, string metaJson);
         string Info();
     }
 
-    public interface ISpaceAdapter
+    public interface INebulaAdapter
     {
         string Kind { get; }
-        bool IsAvailable(SpaceBridgeAdapterSpec spec);
-        ISpaceSession Open(SpaceBridgeAdapterSpec spec, SpaceRuntimePolicy policy, string optionsJson);
+        bool IsAvailable(NebulaBridgeAdapterSpec spec);
+        INebulaSession Open(NebulaBridgeAdapterSpec spec, CosmosRuntimePolicy policy, string optionsJson);
     }
 
     // ------------------------------------------------------------------------------------------------
     // Registry
     // ------------------------------------------------------------------------------------------------
 
-    public sealed class SpaceBridgeRegistry : IDisposable
+    public sealed class NebulaBridgeRegistry : IDisposable
     {
-        public const string EchoSpaceId = "space.echo";
+        public const string EchoNebulaId = "space.echo";
 
         /// <summary>
         /// High 32 bits of every handle issued by the bridge. Handles are Era <c>long</c> values; the tag makes
@@ -293,28 +294,28 @@ namespace Era.M1.Loader
         private sealed class SessionEntry
         {
             public long Handle;
-            public string SpaceId;
-            public ISpaceSession Session;
+            public string NebulaId;
+            public INebulaSession Session;
         }
 
         private readonly object _gate = new object();
-        private readonly SpaceRuntimePolicy _policy;
-        private readonly SpaceAdapterResolver _resolver;
-        private readonly Dictionary<string, ISpaceAdapter> _adapters;
+        private readonly CosmosRuntimePolicy _policy;
+        private readonly NebulaAdapterResolver _resolver;
+        private readonly Dictionary<string, INebulaAdapter> _adapters;
         private readonly Dictionary<long, SessionEntry> _sessions;
         private long _nextHandle;
         private bool _disposed;
 
-        public SpaceBridgeRegistry(SpaceRuntimePolicy policy)
+        public NebulaBridgeRegistry(CosmosRuntimePolicy policy)
             : this(policy, null)
         {
         }
 
-        public SpaceBridgeRegistry(SpaceRuntimePolicy policy, SpaceAdapterResolver resolver)
+        public NebulaBridgeRegistry(CosmosRuntimePolicy policy, NebulaAdapterResolver resolver)
         {
-            _policy = policy ?? new SpaceRuntimePolicy();
+            _policy = policy ?? new CosmosRuntimePolicy();
             _resolver = resolver;
-            _adapters = new Dictionary<string, ISpaceAdapter>(StringComparer.Ordinal);
+            _adapters = new Dictionary<string, INebulaAdapter>(StringComparer.Ordinal);
             _sessions = new Dictionary<long, SessionEntry>();
             _nextHandle = HandleTag;
             RegisterAdapter(new InprocReferenceAdapter());
@@ -323,7 +324,7 @@ namespace Era.M1.Loader
             RegisterAdapter(new NativeFfiAdapter());
         }
 
-        public SpaceRuntimePolicy Policy
+        public CosmosRuntimePolicy Policy
         {
             get { return _policy; }
         }
@@ -339,7 +340,7 @@ namespace Era.M1.Loader
             }
         }
 
-        public void RegisterAdapter(ISpaceAdapter adapter)
+        public void RegisterAdapter(INebulaAdapter adapter)
         {
             if (adapter == null)
             {
@@ -351,18 +352,18 @@ namespace Era.M1.Loader
             }
         }
 
-        /// <summary>True when the Space resolves, its adapter can run here, and policy allows it. Never throws.</summary>
-        public bool IsAvailable(string spaceId)
+        /// <summary>True when the Nebula resolves, its adapter can run here, and policy allows it. Never throws.</summary>
+        public bool IsAvailable(string nebulaId)
         {
             try
             {
-                SpaceBridgeAdapterSpec spec = ResolveSpec(spaceId);
-                ISpaceAdapter adapter;
+                NebulaBridgeAdapterSpec spec = ResolveSpec(nebulaId);
+                INebulaAdapter adapter;
                 if (!_adapters.TryGetValue(spec.Kind ?? string.Empty, out adapter))
                 {
                     return false;
                 }
-                if (!_policy.IsAllowed(spaceId) && !_policy.IsAllowed(spec.SpaceId))
+                if (!_policy.IsAllowed(nebulaId) && !_policy.IsAllowed(spec.NebulaId))
                 {
                     return false;
                 }
@@ -372,36 +373,36 @@ namespace Era.M1.Loader
                 }
                 return adapter.IsAvailable(spec);
             }
-            catch (SpaceBridgeException)
+            catch (NebulaBridgeException)
             {
                 return false;
             }
         }
 
-        public long Open(string spaceId, string optionsJson)
+        public long Open(string nebulaId, string optionsJson)
         {
             ThrowIfDisposed();
-            SpaceBridgeAdapterSpec spec = ResolveSpec(spaceId);
-            EnforcePolicy(spaceId, spec);
+            NebulaBridgeAdapterSpec spec = ResolveSpec(nebulaId);
+            EnforcePolicy(nebulaId, spec);
 
-            ISpaceAdapter adapter;
+            INebulaAdapter adapter;
             if (!_adapters.TryGetValue(spec.Kind ?? string.Empty, out adapter))
             {
-                throw SpaceBridgeException.Space("Space '" + spec.SpaceId + "' uses unsupported adapter kind '" + spec.Kind + "'.");
+                throw NebulaBridgeException.Nebula("Nebula '" + spec.NebulaId + "' uses unsupported adapter kind '" + spec.Kind + "'.");
             }
 
-            ISpaceSession session;
+            INebulaSession session;
             try
             {
                 session = adapter.Open(spec, _policy, optionsJson);
             }
-            catch (SpaceBridgeException)
+            catch (NebulaBridgeException)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                throw new SpaceBridgeException(SpaceBridgeException.KindSpaceError, "Failed to open Space '" + spec.SpaceId + "': " + ex.Message, ex);
+                throw new NebulaBridgeException(NebulaBridgeException.KindNebulaError, "Failed to open Nebula '" + spec.NebulaId + "': " + ex.Message, ex);
             }
 
             lock (_gate)
@@ -409,7 +410,7 @@ namespace Era.M1.Loader
                 _nextHandle++;
                 SessionEntry entry = new SessionEntry();
                 entry.Handle = _nextHandle;
-                entry.SpaceId = spec.SpaceId;
+                entry.NebulaId = spec.NebulaId;
                 entry.Session = session;
                 _sessions[entry.Handle] = entry;
                 return entry.Handle;
@@ -418,37 +419,37 @@ namespace Era.M1.Loader
 
         public string Call(long handle, string method, string argsJson)
         {
-            ISpaceSession session = RequireSession(handle);
+            INebulaSession session = RequireSession(handle);
             RequireMethod(method);
             try
             {
                 return session.Call(method, argsJson);
             }
-            catch (SpaceBridgeException)
+            catch (NebulaBridgeException)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                throw new SpaceBridgeException(SpaceBridgeException.KindSpaceError, "Space call '" + method + "' failed: " + ex.Message, ex);
+                throw new NebulaBridgeException(NebulaBridgeException.KindNebulaError, "Nebula call '" + method + "' failed: " + ex.Message, ex);
             }
         }
 
         public double[] CallBin(long handle, string method, double[] payload, string metaJson)
         {
-            ISpaceSession session = RequireSession(handle);
+            INebulaSession session = RequireSession(handle);
             RequireMethod(method);
             try
             {
                 return session.CallBin(method, payload ?? new double[0], metaJson);
             }
-            catch (SpaceBridgeException)
+            catch (NebulaBridgeException)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                throw new SpaceBridgeException(SpaceBridgeException.KindSpaceError, "Space binary call '" + method + "' failed: " + ex.Message, ex);
+                throw new NebulaBridgeException(NebulaBridgeException.KindNebulaError, "Nebula binary call '" + method + "' failed: " + ex.Message, ex);
             }
         }
 
@@ -478,26 +479,26 @@ namespace Era.M1.Loader
 
         public string InfoForHandle(long handle)
         {
-            ISpaceSession session = RequireSession(handle);
+            INebulaSession session = RequireSession(handle);
             return session.Info();
         }
 
-        /// <summary>JSON description of a Space (id, adapter, capabilities, availability). Does not open it.</summary>
-        public string Info(string spaceId)
+        /// <summary>JSON description of a Nebula (id, adapter, capabilities, availability). Does not open it.</summary>
+        public string Info(string nebulaId)
         {
-            SpaceBridgeAdapterSpec spec = ResolveSpec(spaceId);
+            NebulaBridgeAdapterSpec spec = ResolveSpec(nebulaId);
             StringBuilder sb = new StringBuilder();
-            sb.Append("{\"id\":").Append(SpaceBridgeJson.Quote(spec.SpaceId));
-            sb.Append(",\"version\":").Append(SpaceBridgeJson.Quote(spec.Version ?? string.Empty));
-            sb.Append(",\"abi\":").Append(SpaceBridgeJson.Quote(spec.AbiVersionText ?? SpaceBridgeAdapterSpec.AbiVersion));
-            sb.Append(",\"adapter\":").Append(SpaceBridgeJson.Quote(spec.Kind ?? string.Empty));
+            sb.Append("{\"id\":").Append(NebulaBridgeJson.Quote(spec.NebulaId));
+            sb.Append(",\"version\":").Append(NebulaBridgeJson.Quote(spec.Version ?? string.Empty));
+            sb.Append(",\"abi\":").Append(NebulaBridgeJson.Quote(spec.AbiVersionText ?? NebulaBridgeAdapterSpec.AbiVersion));
+            sb.Append(",\"adapter\":").Append(NebulaBridgeJson.Quote(spec.Kind ?? string.Empty));
             sb.Append(",\"experimental\":").Append(spec.Experimental ? "true" : "false");
-            sb.Append(",\"available\":").Append(IsAvailable(spaceId) ? "true" : "false");
+            sb.Append(",\"available\":").Append(IsAvailable(nebulaId) ? "true" : "false");
             sb.Append(",\"capabilities\":[");
             for (int i = 0; i < spec.Capabilities.Count; i++)
             {
                 if (i > 0) sb.Append(',');
-                sb.Append(SpaceBridgeJson.Quote(spec.Capabilities[i]));
+                sb.Append(NebulaBridgeJson.Quote(spec.Capabilities[i]));
             }
             sb.Append("]}");
             return sb.ToString();
@@ -522,11 +523,11 @@ namespace Era.M1.Loader
         {
             if (_disposed)
             {
-                throw SpaceBridgeException.Space("Space bridge has been shut down.");
+                throw NebulaBridgeException.Nebula("Nebula bridge has been shut down.");
             }
         }
 
-        private static void DisposeSessionSafely(ISpaceSession session)
+        private static void DisposeSessionSafely(INebulaSession session)
         {
             try
             {
@@ -542,11 +543,11 @@ namespace Era.M1.Loader
         {
             if (string.IsNullOrEmpty(method))
             {
-                throw SpaceBridgeException.InvalidArgument("Space method name must not be empty.");
+                throw NebulaBridgeException.InvalidArgument("Nebula method name must not be empty.");
             }
         }
 
-        private ISpaceSession RequireSession(long handle)
+        private INebulaSession RequireSession(long handle)
         {
             lock (_gate)
             {
@@ -556,27 +557,27 @@ namespace Era.M1.Loader
                     return entry.Session;
                 }
             }
-            throw SpaceBridgeException.Space("Space handle " + handle + " is closed or invalid.");
+            throw NebulaBridgeException.Nebula("Nebula handle " + handle + " is closed or invalid.");
         }
 
-        private SpaceBridgeAdapterSpec ResolveSpec(string spaceId)
+        private NebulaBridgeAdapterSpec ResolveSpec(string nebulaId)
         {
-            if (string.IsNullOrEmpty(spaceId))
+            if (string.IsNullOrEmpty(nebulaId))
             {
-                throw SpaceBridgeException.InvalidArgument("Space id must not be empty.");
+                throw NebulaBridgeException.InvalidArgument("Nebula id must not be empty.");
             }
 
-            SpaceBridgeAdapterSpec spec = null;
+            NebulaBridgeAdapterSpec spec = null;
             if (_resolver != null)
             {
-                spec = _resolver(spaceId, _policy);
+                spec = _resolver(nebulaId, _policy);
             }
             else
             {
-                spec = ResolveInstalledSpec(spaceId, _policy);
+                spec = ResolveInstalledSpec(nebulaId, _policy);
             }
 
-            if (spec == null && !_policy.Frozen && IsEchoAlias(spaceId))
+            if (spec == null && !_policy.Frozen && IsEchoAlias(nebulaId))
             {
                 spec = CreateEchoSpec();
             }
@@ -584,41 +585,42 @@ namespace Era.M1.Loader
             {
                 if (_policy.Frozen)
                 {
-                    throw SpaceBridgeException.Space("Space '" + spaceId + "' is not installed and verified in era.space.lock (--frozen).");
+                    throw NebulaBridgeException.Nebula("Nebula '" + nebulaId + "' (package) is not loaded and verified in era.cosmos.lock (--frozen).");
                 }
-                throw SpaceBridgeException.NotFound("Space '" + spaceId + "' is not installed. Install it with: " + SpaceCatalog.GetLoadHint(spaceId));
+                string alias = NebulaCatalog.GetPreferredAlias(nebulaId);
+                throw NebulaBridgeException.NotFound("Nebula '" + alias + "' (package) is not loaded. Run: " + NebulaCatalog.GetLoadHint(nebulaId));
             }
-            if (string.IsNullOrEmpty(spec.SpaceId))
+            if (string.IsNullOrEmpty(spec.NebulaId))
             {
-                spec.SpaceId = spaceId;
+                spec.NebulaId = nebulaId;
             }
             return spec;
         }
 
-        public static SpaceBridgeAdapterSpec ResolveInstalledSpec(string spaceId, SpaceRuntimePolicy policy)
+        public static NebulaBridgeAdapterSpec ResolveInstalledSpec(string nebulaId, CosmosRuntimePolicy policy)
         {
             string workDir = (policy != null && !string.IsNullOrEmpty(policy.WorkingDirectory))
                 ? policy.WorkingDirectory
                 : Environment.CurrentDirectory;
 
-            SpaceIndexEntry entry;
-            if (!SpacePathResolver.TryFindInstalledSpace(spaceId, workDir, out entry) || entry == null)
+            CosmosIndexEntry entry;
+            if (!CosmosPathResolver.TryFindInstalledNebula(nebulaId, workDir, out entry) || entry == null)
             {
                 return null;
             }
 
-            SpaceManifest manifest;
+            NebulaManifest manifest;
             try
             {
                 manifest = entry.LoadManifest();
             }
-            catch (SpaceManifestException ex)
+            catch (NebulaManifestException ex)
             {
-                throw new SpaceBridgeException(SpaceBridgeException.KindSpaceError, "Failed to load manifest for Space '" + spaceId + "': " + ex.Message, ex);
+                throw new NebulaBridgeException(NebulaBridgeException.KindNebulaError, "Failed to load manifest for Nebula '" + nebulaId + "': " + ex.Message, ex);
             }
-            catch (SpaceJsonException ex)
+            catch (NebulaJsonException ex)
             {
-                throw new SpaceBridgeException(SpaceBridgeException.KindSpaceError, "Failed to parse manifest for Space '" + spaceId + "': " + ex.Message, ex);
+                throw new NebulaBridgeException(NebulaBridgeException.KindNebulaError, "Failed to parse manifest for Nebula '" + nebulaId + "': " + ex.Message, ex);
             }
 
             if (policy != null && policy.Frozen)
@@ -626,80 +628,81 @@ namespace Era.M1.Loader
                 VerifyFrozenLock(manifest, workDir);
             }
 
-            SpaceAdapterSpec adapter = manifest.SelectAdapter(entry.Adapter) ?? manifest.Adapter;
-            return SpaceBridgeAdapterSpec.FromManifest(manifest, adapter);
+            NebulaAdapterSpec adapter = manifest.SelectAdapter(entry.Adapter) ?? manifest.Adapter;
+            return NebulaBridgeAdapterSpec.FromManifest(manifest, adapter);
         }
 
-        private static void VerifyFrozenLock(SpaceManifest manifest, string workDir)
+        private static void VerifyFrozenLock(NebulaManifest manifest, string workDir)
         {
-            string projectRoot = SpacePathResolver.FindProjectRoot(workDir) ?? workDir;
-            string lockPath = SpacePathResolver.GetLockfilePath(projectRoot);
+            string projectRoot = CosmosPathResolver.FindProjectRoot(workDir) ?? workDir;
+            string lockPath = CosmosPathResolver.ResolveLockfilePath(projectRoot);
             if (!File.Exists(lockPath))
             {
-                throw SpaceBridgeException.Space("Frozen mode requires era.space.lock in '" + projectRoot + "'. Run 'era space sync' first.");
+                throw NebulaBridgeException.Nebula("Frozen mode requires era.cosmos.lock in '" + projectRoot + "'. Run 'era cosmos sync' first.");
             }
-            SpaceLockfile lockfile;
+            CosmosLockfile lockfile;
             try
             {
-                lockfile = SpaceLockfile.Load(lockPath);
+                lockfile = CosmosLockfile.Load(lockPath);
             }
-            catch (SpaceManifestException ex)
+            catch (NebulaManifestException ex)
             {
-                throw new SpaceBridgeException(SpaceBridgeException.KindSpaceError, "Invalid era.space.lock under --frozen: " + ex.Message, ex);
+                throw new NebulaBridgeException(NebulaBridgeException.KindNebulaError, "Invalid era.cosmos.lock under --frozen: " + ex.Message, ex);
             }
-            SpaceLockEntry lockEntry = lockfile.Find(manifest.Id);
+            CosmosLockEntry lockEntry = lockfile.Find(manifest.Id);
             if (lockEntry == null)
             {
-                throw SpaceBridgeException.Space("Space '" + manifest.Id + "' is not pinned in era.space.lock (--frozen).");
+                throw NebulaBridgeException.Nebula("Nebula '" + manifest.Id + "' is not pinned in era.cosmos.lock (--frozen).");
             }
             if (!string.IsNullOrEmpty(lockEntry.Version) &&
                 !string.Equals(lockEntry.Version, manifest.Version, StringComparison.Ordinal))
             {
-                throw SpaceBridgeException.Space("Space '" + manifest.Id + "' version mismatch: installed " + manifest.Version + ", locked " + lockEntry.Version + " (--frozen).");
+                throw NebulaBridgeException.Nebula("Nebula '" + manifest.Id + "' version mismatch: installed " + manifest.Version + ", locked " + lockEntry.Version + " (--frozen).");
             }
             if (!string.IsNullOrEmpty(lockEntry.Sha256) &&
                 !string.IsNullOrEmpty(manifest.RootDirectory) &&
                 Directory.Exists(manifest.RootDirectory))
             {
-                string actualSha = SpaceManager.ComputeDirectorySha256(manifest.RootDirectory);
+                string actualSha = CosmosManager.ComputeDirectorySha256(manifest.RootDirectory);
                 if (!string.Equals(actualSha, lockEntry.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw SpaceBridgeException.Space("Space '" + manifest.Id + "' failed SHA-256 integrity verification against era.space.lock (--frozen).");
+                    throw NebulaBridgeException.Nebula("Nebula '" + manifest.Id + "' failed SHA-256 integrity verification against era.cosmos.lock (--frozen).");
                 }
             }
         }
 
         private static bool IsEchoAlias(string id)
         {
-            return string.Equals(id, EchoSpaceId, StringComparison.OrdinalIgnoreCase) ||
+            return string.Equals(id, EchoNebulaId, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(id, "nebula.echo", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(id, "echo", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static SpaceBridgeAdapterSpec CreateEchoSpec()
+        private static NebulaBridgeAdapterSpec CreateEchoSpec()
         {
-            SpaceBridgeAdapterSpec spec = new SpaceBridgeAdapterSpec();
-            spec.SpaceId = EchoSpaceId;
+            NebulaBridgeAdapterSpec spec = new NebulaBridgeAdapterSpec();
+            spec.NebulaId = EchoNebulaId;
             spec.Version = "1.0.0";
             spec.Kind = InprocReferenceAdapter.AdapterKind;
             spec.Capabilities.Add("cpu");
             return spec;
         }
 
-        private void EnforcePolicy(string requestedId, SpaceBridgeAdapterSpec spec)
+        private void EnforcePolicy(string requestedId, NebulaBridgeAdapterSpec spec)
         {
-            if (!_policy.IsAllowed(requestedId) && !_policy.IsAllowed(spec.SpaceId))
+            if (!_policy.IsAllowed(requestedId) && !_policy.IsAllowed(spec.NebulaId))
             {
-                throw SpaceBridgeException.Space("Space '" + spec.SpaceId + "' is not permitted by --allow-spaces.");
+                throw NebulaBridgeException.Nebula("Nebula '" + spec.NebulaId + "' (package) is not permitted by --allow-nebulae.");
             }
             if (_policy.NoExperimental && spec.Experimental)
             {
-                throw SpaceBridgeException.Space("Space '" + spec.SpaceId + "' uses an experimental adapter, which is rejected by --no-experimental.");
+                throw NebulaBridgeException.Nebula("Nebula '" + spec.NebulaId + "' uses an experimental adapter, which is rejected by --no-experimental.");
             }
             for (int i = 0; i < spec.Capabilities.Count; i++)
             {
                 if (!IsKnownCapability(spec.Capabilities[i]))
                 {
-                    throw SpaceBridgeException.InvalidArgument("Space '" + spec.SpaceId + "' declares unknown capability '" + spec.Capabilities[i] + "'.");
+                    throw NebulaBridgeException.InvalidArgument("Nebula '" + spec.NebulaId + "' declares unknown capability '" + spec.Capabilities[i] + "'.");
                 }
             }
         }
@@ -724,38 +727,38 @@ namespace Era.M1.Loader
     // Shared adapter helpers
     // ------------------------------------------------------------------------------------------------
 
-    internal static class SpaceBridgeCommon
+    internal static class NebulaBridgeCommon
     {
-        public static int ResolveTimeout(SpaceBridgeAdapterSpec spec, SpaceRuntimePolicy policy, string optionsJson)
+        public static int ResolveTimeout(NebulaBridgeAdapterSpec spec, CosmosRuntimePolicy policy, string optionsJson)
         {
             int timeout = spec.TimeoutMs;
             int fromOptions;
-            if (SpaceBridgeJson.TryGetOptionInt(optionsJson, "timeoutMs", out fromOptions) && fromOptions > 0)
+            if (NebulaBridgeJson.TryGetOptionInt(optionsJson, "timeoutMs", out fromOptions) && fromOptions > 0)
             {
                 timeout = fromOptions;
             }
             if (timeout <= 0)
             {
-                timeout = (policy != null && policy.DefaultTimeoutMs > 0) ? policy.DefaultTimeoutMs : SpaceRuntimePolicy.DefaultTimeoutMillis;
+                timeout = (policy != null && policy.DefaultTimeoutMs > 0) ? policy.DefaultTimeoutMs : CosmosRuntimePolicy.DefaultTimeoutMillis;
             }
             return timeout;
         }
 
-        public static void GuardExperimental(SpaceBridgeAdapterSpec spec, SpaceRuntimePolicy policy)
+        public static void GuardExperimental(NebulaBridgeAdapterSpec spec, CosmosRuntimePolicy policy)
         {
             if (spec.Experimental && policy != null && policy.NoExperimental)
             {
-                throw SpaceBridgeException.Space("Space '" + spec.SpaceId + "' is an experimental adapter and --no-experimental is active.");
+                throw NebulaBridgeException.Nebula("Nebula '" + spec.NebulaId + "' is an experimental adapter and --no-experimental is active.");
             }
         }
 
-        public static string BuildInfoJson(SpaceBridgeAdapterSpec spec)
+        public static string BuildInfoJson(NebulaBridgeAdapterSpec spec)
         {
             StringBuilder sb = new StringBuilder();
-            sb.Append("{\"id\":").Append(SpaceBridgeJson.Quote(spec.SpaceId));
-            sb.Append(",\"version\":").Append(SpaceBridgeJson.Quote(spec.Version ?? string.Empty));
-            sb.Append(",\"abi\":").Append(SpaceBridgeJson.Quote(spec.AbiVersionText ?? SpaceBridgeAdapterSpec.AbiVersion));
-            sb.Append(",\"adapter\":").Append(SpaceBridgeJson.Quote(spec.Kind ?? string.Empty));
+            sb.Append("{\"id\":").Append(NebulaBridgeJson.Quote(spec.NebulaId));
+            sb.Append(",\"version\":").Append(NebulaBridgeJson.Quote(spec.Version ?? string.Empty));
+            sb.Append(",\"abi\":").Append(NebulaBridgeJson.Quote(spec.AbiVersionText ?? NebulaBridgeAdapterSpec.AbiVersion));
+            sb.Append(",\"adapter\":").Append(NebulaBridgeJson.Quote(spec.Kind ?? string.Empty));
             sb.Append(",\"experimental\":").Append(spec.Experimental ? "true" : "false");
             sb.Append('}');
             return sb.ToString();
@@ -780,7 +783,7 @@ namespace Era.M1.Loader
         {
             if (count % 8 != 0)
             {
-                throw SpaceBridgeException.Space("Binary response length " + count + " is not a multiple of 8.");
+                throw NebulaBridgeException.Nebula("Binary response length " + count + " is not a multiple of 8.");
             }
             double[] values = new double[count / 8];
             byte[] one = new byte[8];
@@ -839,7 +842,7 @@ namespace Era.M1.Loader
     // inproc_reference: deterministic built-in reference adapter (space.echo)
     // ------------------------------------------------------------------------------------------------
 
-    public sealed class InprocReferenceAdapter : ISpaceAdapter
+    public sealed class InprocReferenceAdapter : INebulaAdapter
     {
         public const string AdapterKind = "inproc_reference";
 
@@ -848,30 +851,30 @@ namespace Era.M1.Loader
             get { return AdapterKind; }
         }
 
-        public bool IsAvailable(SpaceBridgeAdapterSpec spec)
+        public bool IsAvailable(NebulaBridgeAdapterSpec spec)
         {
             return true;
         }
 
-        public ISpaceSession Open(SpaceBridgeAdapterSpec spec, SpaceRuntimePolicy policy, string optionsJson)
+        public INebulaSession Open(NebulaBridgeAdapterSpec spec, CosmosRuntimePolicy policy, string optionsJson)
         {
-            SpaceBridgeCommon.GuardExperimental(spec, policy);
+            NebulaBridgeCommon.GuardExperimental(spec, policy);
             return new InprocSession(spec);
         }
 
-        private sealed class InprocSession : ISpaceSession
+        private sealed class InprocSession : INebulaSession
         {
-            private readonly SpaceBridgeAdapterSpec _spec;
+            private readonly NebulaBridgeAdapterSpec _spec;
             private bool _closed;
 
-            public InprocSession(SpaceBridgeAdapterSpec spec)
+            public InprocSession(NebulaBridgeAdapterSpec spec)
             {
                 _spec = spec;
             }
 
             public string Info()
             {
-                return SpaceBridgeCommon.BuildInfoJson(_spec);
+                return NebulaBridgeCommon.BuildInfoJson(_spec);
             }
 
             public string Call(string method, string argsJson)
@@ -886,38 +889,38 @@ namespace Era.M1.Loader
                         }
                         try
                         {
-                            return SpaceBridgeJson.Serialize(SpaceBridgeJson.Parse(argsJson));
+                            return NebulaBridgeJson.Serialize(NebulaBridgeJson.Parse(argsJson));
                         }
-                        catch (SpaceBridgeException)
+                        catch (NebulaBridgeException)
                         {
                             return argsJson;
                         }
                     case "add_scaled":
                         {
                             Dictionary<string, object> args = RequireObject(argsJson);
-                            double[] a = SpaceBridgeJson.RequireDoubleArray(args, "a");
-                            double[] b = SpaceBridgeJson.RequireDoubleArray(args, "b");
-                            double scale = SpaceBridgeJson.RequireDouble(args, "scale");
-                            return "{\"result\":" + SpaceBridgeJson.SerializeDoubles(AddScaled(a, b, scale)) + "}";
+                            double[] a = NebulaBridgeJson.RequireDoubleArray(args, "a");
+                            double[] b = NebulaBridgeJson.RequireDoubleArray(args, "b");
+                            double scale = NebulaBridgeJson.RequireDouble(args, "scale");
+                            return "{\"result\":" + NebulaBridgeJson.SerializeDoubles(AddScaled(a, b, scale)) + "}";
                         }
                     case "dot":
                         {
                             Dictionary<string, object> args = RequireObject(argsJson);
-                            double[] a = SpaceBridgeJson.RequireDoubleArray(args, "a");
-                            double[] b = SpaceBridgeJson.RequireDoubleArray(args, "b");
-                            return "{\"result\":" + SpaceBridgeJson.FormatDouble(Dot(a, b)) + "}";
+                            double[] a = NebulaBridgeJson.RequireDoubleArray(args, "a");
+                            double[] b = NebulaBridgeJson.RequireDoubleArray(args, "b");
+                            return "{\"result\":" + NebulaBridgeJson.FormatDouble(Dot(a, b)) + "}";
                         }
                     case "stats":
                         {
                             Dictionary<string, object> args = RequireObject(argsJson);
-                            double[] values = SpaceBridgeJson.RequireDoubleArray(args, "values");
+                            double[] values = NebulaBridgeJson.RequireDoubleArray(args, "values");
                             double[] s = Stats(values);
-                            return "{\"count\":" + SpaceBridgeJson.FormatDouble(s[0]) +
-                                   ",\"sum\":" + SpaceBridgeJson.FormatDouble(s[1]) +
-                                   ",\"mean\":" + SpaceBridgeJson.FormatDouble(s[2]) +
-                                   ",\"min\":" + SpaceBridgeJson.FormatDouble(s[3]) +
-                                   ",\"max\":" + SpaceBridgeJson.FormatDouble(s[4]) +
-                                   ",\"variance\":" + SpaceBridgeJson.FormatDouble(s[5]) + "}";
+                            return "{\"count\":" + NebulaBridgeJson.FormatDouble(s[0]) +
+                                   ",\"sum\":" + NebulaBridgeJson.FormatDouble(s[1]) +
+                                   ",\"mean\":" + NebulaBridgeJson.FormatDouble(s[2]) +
+                                   ",\"min\":" + NebulaBridgeJson.FormatDouble(s[3]) +
+                                   ",\"max\":" + NebulaBridgeJson.FormatDouble(s[4]) +
+                                   ",\"variance\":" + NebulaBridgeJson.FormatDouble(s[5]) + "}";
                         }
                     case "fail":
                         {
@@ -926,7 +929,7 @@ namespace Era.M1.Loader
                             {
                                 try
                                 {
-                                    Dictionary<string, object> args = SpaceBridgeJson.Parse(argsJson) as Dictionary<string, object>;
+                                    Dictionary<string, object> args = NebulaBridgeJson.Parse(argsJson) as Dictionary<string, object>;
                                     if (args != null)
                                     {
                                         object raw;
@@ -940,15 +943,15 @@ namespace Era.M1.Loader
                                         message = argsJson;
                                     }
                                 }
-                                catch (SpaceBridgeException)
+                                catch (NebulaBridgeException)
                                 {
                                     message = argsJson;
                                 }
                             }
-                            throw SpaceBridgeException.Space(string.IsNullOrEmpty(message) ? "space.echo fail requested" : message);
+                            throw NebulaBridgeException.Nebula(string.IsNullOrEmpty(message) ? "space.echo fail requested" : message);
                         }
                     default:
-                        throw SpaceBridgeException.NotFound("space.echo has no method '" + method + "'.");
+                        throw NebulaBridgeException.NotFound("space.echo has no method '" + method + "'.");
                 }
             }
 
@@ -982,14 +985,14 @@ namespace Era.M1.Loader
                             {
                                 if (payload.Length < 1)
                                 {
-                                    throw SpaceBridgeException.InvalidArgument("add_scaled expects meta {\"scale\":s} or a leading scale element.");
+                                    throw NebulaBridgeException.InvalidArgument("add_scaled expects meta {\"scale\":s} or a leading scale element.");
                                 }
                                 scale = payload[0];
                                 offset = 1;
                             }
                             if ((payload.Length - offset) % 2 != 0)
                             {
-                                throw SpaceBridgeException.InvalidArgument("add_scaled expects two equal-length vectors.");
+                                throw NebulaBridgeException.InvalidArgument("add_scaled expects two equal-length vectors.");
                             }
                             int n = (payload.Length - offset) / 2;
                             double[] a = new double[n];
@@ -1002,7 +1005,7 @@ namespace Era.M1.Loader
                         {
                             if (payload.Length % 2 != 0)
                             {
-                                throw SpaceBridgeException.InvalidArgument("dot expects [a0..an-1, b0..bn-1].");
+                                throw NebulaBridgeException.InvalidArgument("dot expects [a0..an-1, b0..bn-1].");
                             }
                             int n = payload.Length / 2;
                             double[] a = new double[n];
@@ -1014,9 +1017,9 @@ namespace Era.M1.Loader
                     case "stats":
                         return Stats(payload);
                     case "fail":
-                        throw SpaceBridgeException.Space("space.echo fail requested");
+                        throw NebulaBridgeException.Nebula("space.echo fail requested");
                     default:
-                        throw SpaceBridgeException.NotFound("space.echo has no binary method '" + method + "'.");
+                        throw NebulaBridgeException.NotFound("space.echo has no binary method '" + method + "'.");
                 }
             }
 
@@ -1029,7 +1032,7 @@ namespace Era.M1.Loader
             {
                 if (_closed)
                 {
-                    throw SpaceBridgeException.Space("Space session is closed.");
+                    throw NebulaBridgeException.Nebula("Nebula session is closed.");
                 }
             }
 
@@ -1040,7 +1043,7 @@ namespace Era.M1.Loader
                 {
                     return false;
                 }
-                Dictionary<string, object> meta = SpaceBridgeJson.Parse(metaJson) as Dictionary<string, object>;
+                Dictionary<string, object> meta = NebulaBridgeJson.Parse(metaJson) as Dictionary<string, object>;
                 object raw;
                 if (meta == null || !meta.TryGetValue("scale", out raw) || !(raw is double))
                 {
@@ -1055,17 +1058,17 @@ namespace Era.M1.Loader
                 double scale;
                 if (!TryGetMetaScale(metaJson, out scale))
                 {
-                    throw SpaceBridgeException.InvalidArgument("scale requires meta {\"scale\":s}.");
+                    throw NebulaBridgeException.InvalidArgument("scale requires meta {\"scale\":s}.");
                 }
                 return scale;
             }
 
             private static Dictionary<string, object> RequireObject(string argsJson)
             {
-                Dictionary<string, object> args = SpaceBridgeJson.Parse(argsJson) as Dictionary<string, object>;
+                Dictionary<string, object> args = NebulaBridgeJson.Parse(argsJson) as Dictionary<string, object>;
                 if (args == null)
                 {
-                    throw SpaceBridgeException.InvalidArgument("Expected a JSON object for arguments.");
+                    throw NebulaBridgeException.InvalidArgument("Expected a JSON object for arguments.");
                 }
                 return args;
             }
@@ -1074,7 +1077,7 @@ namespace Era.M1.Loader
             {
                 if (a.Length != b.Length)
                 {
-                    throw SpaceBridgeException.InvalidArgument("add_scaled requires vectors of equal length (" + a.Length + " vs " + b.Length + ").");
+                    throw NebulaBridgeException.InvalidArgument("add_scaled requires vectors of equal length (" + a.Length + " vs " + b.Length + ").");
                 }
                 double[] r = new double[a.Length];
                 for (int i = 0; i < r.Length; i++)
@@ -1088,7 +1091,7 @@ namespace Era.M1.Loader
             {
                 if (a.Length != b.Length)
                 {
-                    throw SpaceBridgeException.InvalidArgument("dot requires vectors of equal length (" + a.Length + " vs " + b.Length + ").");
+                    throw NebulaBridgeException.InvalidArgument("dot requires vectors of equal length (" + a.Length + " vs " + b.Length + ").");
                 }
                 double sum = 0.0;
                 for (int i = 0; i < a.Length; i++)
@@ -1102,7 +1105,7 @@ namespace Era.M1.Loader
             {
                 if (values.Length == 0)
                 {
-                    throw SpaceBridgeException.InvalidArgument("stats requires at least one value.");
+                    throw NebulaBridgeException.InvalidArgument("stats requires at least one value.");
                 }
                 double sum = 0.0;
                 double min = values[0];
@@ -1129,7 +1132,7 @@ namespace Era.M1.Loader
     // local_runtime: managed out-of-process worker, newline-delimited JSON-RPC over stdio
     // ------------------------------------------------------------------------------------------------
 
-    public sealed class LocalRuntimeAdapter : ISpaceAdapter
+    public sealed class LocalRuntimeAdapter : INebulaAdapter
     {
         public const string AdapterKind = "local_runtime";
 
@@ -1138,7 +1141,7 @@ namespace Era.M1.Loader
             get { return AdapterKind; }
         }
 
-        public bool IsAvailable(SpaceBridgeAdapterSpec spec)
+        public bool IsAvailable(NebulaBridgeAdapterSpec spec)
         {
             if (string.IsNullOrEmpty(spec.Command))
             {
@@ -1152,14 +1155,14 @@ namespace Era.M1.Loader
             return true;
         }
 
-        public ISpaceSession Open(SpaceBridgeAdapterSpec spec, SpaceRuntimePolicy policy, string optionsJson)
+        public INebulaSession Open(NebulaBridgeAdapterSpec spec, CosmosRuntimePolicy policy, string optionsJson)
         {
-            SpaceBridgeCommon.GuardExperimental(spec, policy);
+            NebulaBridgeCommon.GuardExperimental(spec, policy);
             if (string.IsNullOrEmpty(spec.Command))
             {
-                throw SpaceBridgeException.Space("Space '" + spec.SpaceId + "' declares no local_runtime command.");
+                throw NebulaBridgeException.Nebula("Nebula '" + spec.NebulaId + "' declares no local_runtime command.");
             }
-            int timeout = SpaceBridgeCommon.ResolveTimeout(spec, policy, optionsJson);
+            int timeout = NebulaBridgeCommon.ResolveTimeout(spec, policy, optionsJson);
             WorkerSession session = new WorkerSession(spec, policy, timeout);
             try
             {
@@ -1173,7 +1176,7 @@ namespace Era.M1.Loader
             return session;
         }
 
-        internal static string ResolveCommand(SpaceBridgeAdapterSpec spec)
+        internal static string ResolveCommand(NebulaBridgeAdapterSpec spec)
         {
             string command = spec.Command;
             if (!Path.IsPathRooted(command) && !string.IsNullOrEmpty(spec.RootDirectory))
@@ -1187,12 +1190,12 @@ namespace Era.M1.Loader
             return command;
         }
 
-        private sealed class WorkerSession : ISpaceSession
+        private sealed class WorkerSession : INebulaSession
         {
             private const int MaxStderrChars = 8192;
 
-            private readonly SpaceBridgeAdapterSpec _spec;
-            private readonly SpaceRuntimePolicy _policy;
+            private readonly NebulaBridgeAdapterSpec _spec;
+            private readonly CosmosRuntimePolicy _policy;
             private readonly int _timeoutMs;
             private readonly object _ioGate = new object();
             private readonly StringBuilder _stderr = new StringBuilder();
@@ -1203,7 +1206,7 @@ namespace Era.M1.Loader
             private bool _dead;
             private bool _disposed;
 
-            public WorkerSession(SpaceBridgeAdapterSpec spec, SpaceRuntimePolicy policy, int timeoutMs)
+            public WorkerSession(NebulaBridgeAdapterSpec spec, CosmosRuntimePolicy policy, int timeoutMs)
             {
                 _spec = spec;
                 _policy = policy;
@@ -1245,15 +1248,15 @@ namespace Era.M1.Loader
                 }
                 catch (Win32Exception ex)
                 {
-                    throw new SpaceBridgeException(SpaceBridgeException.KindSpaceError, "Could not launch worker for Space '" + _spec.SpaceId + "' (" + command + "): " + ex.Message, ex);
+                    throw new NebulaBridgeException(NebulaBridgeException.KindNebulaError, "Could not launch worker for Nebula '" + _spec.NebulaId + "' (" + command + "): " + ex.Message, ex);
                 }
                 catch (InvalidOperationException ex)
                 {
-                    throw new SpaceBridgeException(SpaceBridgeException.KindSpaceError, "Could not launch worker for Space '" + _spec.SpaceId + "' (" + command + "): " + ex.Message, ex);
+                    throw new NebulaBridgeException(NebulaBridgeException.KindNebulaError, "Could not launch worker for Nebula '" + _spec.NebulaId + "' (" + command + "): " + ex.Message, ex);
                 }
                 if (_process == null)
                 {
-                    throw SpaceBridgeException.Space("Could not launch worker for Space '" + _spec.SpaceId + "'.");
+                    throw NebulaBridgeException.Nebula("Could not launch worker for Nebula '" + _spec.NebulaId + "'.");
                 }
 
                 _process.ErrorDataReceived += OnStderrData;
@@ -1262,44 +1265,45 @@ namespace Era.M1.Loader
                 StreamReader stdout = _process.StandardOutput;
                 _stdoutThread = new Thread(delegate() { PumpStdout(stdout); });
                 _stdoutThread.IsBackground = true;
-                _stdoutThread.Name = "era-space-stdout";
+                _stdoutThread.Name = "era-nebula-stdout";
                 _stdoutThread.Start();
 
                 StringBuilder open = new StringBuilder();
-                open.Append("{\"space\":").Append(SpaceBridgeJson.Quote(_spec.SpaceId));
-                open.Append(",\"abi\":").Append(SpaceBridgeJson.Quote(SpaceBridgeAdapterSpec.AbiVersion));
+                open.Append("{\"nebula\":").Append(NebulaBridgeJson.Quote(_spec.NebulaId));
+                open.Append(",\"space\":").Append(NebulaBridgeJson.Quote(_spec.NebulaId));
+                open.Append(",\"abi\":").Append(NebulaBridgeJson.Quote(NebulaBridgeAdapterSpec.AbiVersion));
                 open.Append(",\"options\":").Append(NormalizeJsonOrNull(optionsJson)).Append('}');
                 RoundTrip("open", open.ToString());
             }
 
             public string Info()
             {
-                return SpaceBridgeCommon.BuildInfoJson(_spec);
+                return NebulaBridgeCommon.BuildInfoJson(_spec);
             }
 
             public string Call(string method, string argsJson)
             {
-                string p = "{\"method\":" + SpaceBridgeJson.Quote(method) + ",\"args\":" + NormalizeJsonOrNull(argsJson) + "}";
+                string p = "{\"method\":" + NebulaBridgeJson.Quote(method) + ",\"args\":" + NormalizeJsonOrNull(argsJson) + "}";
                 object result = RoundTrip("call", p);
-                return SpaceBridgeJson.Serialize(result);
+                return NebulaBridgeJson.Serialize(result);
             }
 
             public double[] CallBin(string method, double[] payload, string metaJson)
             {
-                string p = "{\"method\":" + SpaceBridgeJson.Quote(method) + ",\"data\":" + SpaceBridgeJson.SerializeDoubles(payload) +
+                string p = "{\"method\":" + NebulaBridgeJson.Quote(method) + ",\"data\":" + NebulaBridgeJson.SerializeDoubles(payload) +
                            ",\"meta\":" + NormalizeJsonOrNull(metaJson) + "}";
                 object result = RoundTrip("call_bin", p);
                 List<object> list = result as List<object>;
                 if (list == null)
                 {
-                    throw SpaceBridgeException.Space("Worker returned a non-array result for binary call '" + method + "'.");
+                    throw NebulaBridgeException.Nebula("Worker returned a non-array result for binary call '" + method + "'.");
                 }
                 double[] values = new double[list.Count];
                 for (int i = 0; i < values.Length; i++)
                 {
                     if (!(list[i] is double))
                     {
-                        throw SpaceBridgeException.Space("Worker returned a non-numeric element in binary call '" + method + "'.");
+                        throw NebulaBridgeException.Nebula("Worker returned a non-numeric element in binary call '" + method + "'.");
                     }
                     values[i] = (double)list[i];
                 }
@@ -1343,12 +1347,12 @@ namespace Era.M1.Loader
                 List<string> parts = new List<string>();
                 if (command.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                 {
-                    parts.Add(SpaceBridgeCommon.QuoteWindowsArgument(command));
+                    parts.Add(NebulaBridgeCommon.QuoteWindowsArgument(command));
                     command = "dotnet";
                 }
                 for (int i = 0; i < _spec.Arguments.Count; i++)
                 {
-                    parts.Add(SpaceBridgeCommon.QuoteWindowsArgument(_spec.Arguments[i]));
+                    parts.Add(NebulaBridgeCommon.QuoteWindowsArgument(_spec.Arguments[i]));
                 }
                 return string.Join(" ", parts.ToArray());
             }
@@ -1359,7 +1363,7 @@ namespace Era.M1.Loader
                 {
                     return "null";
                 }
-                return SpaceBridgeJson.Serialize(SpaceBridgeJson.Parse(json));
+                return NebulaBridgeJson.Serialize(NebulaBridgeJson.Parse(json));
             }
 
             private void OnStderrData(object sender, DataReceivedEventArgs e)
@@ -1460,16 +1464,16 @@ namespace Era.M1.Loader
                 {
                     if (_disposed)
                     {
-                        throw SpaceBridgeException.Space("Space session is closed.");
+                        throw NebulaBridgeException.Nebula("Nebula session is closed.");
                     }
                     if (_dead)
                     {
-                        throw SpaceBridgeException.Space("Space worker for '" + _spec.SpaceId + "' has terminated.");
+                        throw NebulaBridgeException.Nebula("Nebula worker for '" + _spec.NebulaId + "' has terminated.");
                     }
 
                     long id = ++_nextId;
                     string request = "{\"jsonrpc\":\"2.0\",\"id\":" + id.ToString(CultureInfo.InvariantCulture) +
-                                     ",\"method\":" + SpaceBridgeJson.Quote(rpcMethod) + ",\"params\":" + paramsJson + "}";
+                                     ",\"method\":" + NebulaBridgeJson.Quote(rpcMethod) + ",\"params\":" + paramsJson + "}";
                     try
                     {
                         _process.StandardInput.WriteLine(request);
@@ -1491,7 +1495,7 @@ namespace Era.M1.Loader
                         if (remaining <= 0)
                         {
                             Terminate();
-                            throw SpaceBridgeException.Timeout("Space '" + _spec.SpaceId + "' call '" + rpcMethod + "' timed out after " + _timeoutMs + " ms." + StderrSuffix());
+                            throw NebulaBridgeException.Timeout("Nebula '" + _spec.NebulaId + "' call '" + rpcMethod + "' timed out after " + _timeoutMs + " ms." + StderrSuffix());
                         }
 
                         string line;
@@ -1502,7 +1506,7 @@ namespace Era.M1.Loader
                         }
                         catch (ObjectDisposedException)
                         {
-                            throw SpaceBridgeException.Space("Space session is closed.");
+                            throw NebulaBridgeException.Nebula("Nebula session is closed.");
                         }
                         if (!got)
                         {
@@ -1516,9 +1520,9 @@ namespace Era.M1.Loader
                         object parsed;
                         try
                         {
-                            parsed = SpaceBridgeJson.Parse(line);
+                            parsed = NebulaBridgeJson.Parse(line);
                         }
-                        catch (SpaceBridgeException)
+                        catch (NebulaBridgeException)
                         {
                             continue; // stray non-JSON stdout noise from the worker
                         }
@@ -1545,9 +1549,9 @@ namespace Era.M1.Loader
                 }
             }
 
-            private SpaceBridgeException MapRpcError(object errorValue)
+            private NebulaBridgeException MapRpcError(object errorValue)
             {
-                string kind = SpaceBridgeException.KindSpaceError;
+                string kind = NebulaBridgeException.KindNebulaError;
                 string message = "worker reported an error";
                 Dictionary<string, object> map = errorValue as Dictionary<string, object>;
                 if (map != null)
@@ -1567,10 +1571,10 @@ namespace Era.M1.Loader
                 {
                     message = (string)errorValue;
                 }
-                return new SpaceBridgeException(kind, message);
+                return new NebulaBridgeException(kind, message);
             }
 
-            private SpaceBridgeException FailWorker(string reason, Exception inner)
+            private NebulaBridgeException FailWorker(string reason, Exception inner)
             {
                 int exitCode = 0;
                 bool exited = false;
@@ -1588,10 +1592,10 @@ namespace Era.M1.Loader
                 }
                 Terminate();
                 string detail = exited ? (" (exit code " + exitCode + ")") : string.Empty;
-                string message = "Space worker for '" + _spec.SpaceId + "' failed: " + reason + detail + "." + StderrSuffix();
+                string message = "Nebula worker for '" + _spec.NebulaId + "' failed: " + reason + detail + "." + StderrSuffix();
                 return inner == null
-                    ? SpaceBridgeException.Space(message)
-                    : new SpaceBridgeException(SpaceBridgeException.KindSpaceError, message, inner);
+                    ? NebulaBridgeException.Nebula(message)
+                    : new NebulaBridgeException(NebulaBridgeException.KindNebulaError, message, inner);
             }
 
             private string StderrSuffix()
@@ -1641,7 +1645,7 @@ namespace Era.M1.Loader
     // service: HTTP client adapter
     // ------------------------------------------------------------------------------------------------
 
-    public sealed class ServiceAdapter : ISpaceAdapter
+    public sealed class ServiceAdapter : INebulaAdapter
     {
         public const string AdapterKind = "service";
 
@@ -1650,25 +1654,25 @@ namespace Era.M1.Loader
             get { return AdapterKind; }
         }
 
-        public bool IsAvailable(SpaceBridgeAdapterSpec spec)
+        public bool IsAvailable(NebulaBridgeAdapterSpec spec)
         {
             Uri uri;
             return TryParseBase(spec.Url, out uri);
         }
 
-        public ISpaceSession Open(SpaceBridgeAdapterSpec spec, SpaceRuntimePolicy policy, string optionsJson)
+        public INebulaSession Open(NebulaBridgeAdapterSpec spec, CosmosRuntimePolicy policy, string optionsJson)
         {
-            SpaceBridgeCommon.GuardExperimental(spec, policy);
+            NebulaBridgeCommon.GuardExperimental(spec, policy);
             Uri uri;
             if (!TryParseBase(spec.Url, out uri))
             {
-                throw SpaceBridgeException.InvalidArgument("Space '" + spec.SpaceId + "' declares an invalid service url '" + spec.Url + "'.");
+                throw NebulaBridgeException.InvalidArgument("Nebula '" + spec.NebulaId + "' declares an invalid service url '" + spec.Url + "'.");
             }
             if (spec.Capabilities.Count > 0 && !spec.Capabilities.Contains("net"))
             {
-                throw SpaceBridgeException.Space("Space '" + spec.SpaceId + "' uses a service adapter but does not declare the 'net' capability.");
+                throw NebulaBridgeException.Nebula("Nebula '" + spec.NebulaId + "' uses a service adapter but does not declare the 'net' capability.");
             }
-            return new ServiceSession(spec, uri, SpaceBridgeCommon.ResolveTimeout(spec, policy, optionsJson));
+            return new ServiceSession(spec, uri, NebulaBridgeCommon.ResolveTimeout(spec, policy, optionsJson));
         }
 
         private static bool TryParseBase(string url, out Uri uri)
@@ -1685,14 +1689,14 @@ namespace Era.M1.Loader
             return uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
         }
 
-        private sealed class ServiceSession : ISpaceSession
+        private sealed class ServiceSession : INebulaSession
         {
-            private readonly SpaceBridgeAdapterSpec _spec;
+            private readonly NebulaBridgeAdapterSpec _spec;
             private readonly Uri _baseUri;
             private readonly int _timeoutMs;
             private bool _closed;
 
-            public ServiceSession(SpaceBridgeAdapterSpec spec, Uri baseUri, int timeoutMs)
+            public ServiceSession(NebulaBridgeAdapterSpec spec, Uri baseUri, int timeoutMs)
             {
                 _spec = spec;
                 _baseUri = baseUri;
@@ -1701,13 +1705,13 @@ namespace Era.M1.Loader
 
             public string Info()
             {
-                return SpaceBridgeCommon.BuildInfoJson(_spec);
+                return NebulaBridgeCommon.BuildInfoJson(_spec);
             }
 
             public string Call(string method, string argsJson)
             {
                 RequireOpen();
-                string body = string.IsNullOrEmpty(argsJson) ? "null" : SpaceBridgeJson.Serialize(SpaceBridgeJson.Parse(argsJson));
+                string body = string.IsNullOrEmpty(argsJson) ? "null" : NebulaBridgeJson.Serialize(NebulaBridgeJson.Parse(argsJson));
                 byte[] response = Post("call", method, Encoding.UTF8.GetBytes(body), "application/json", null);
                 return Encoding.UTF8.GetString(response);
             }
@@ -1715,9 +1719,9 @@ namespace Era.M1.Loader
             public double[] CallBin(string method, double[] payload, string metaJson)
             {
                 RequireOpen();
-                string meta = string.IsNullOrEmpty(metaJson) ? null : SpaceBridgeJson.Serialize(SpaceBridgeJson.Parse(metaJson));
-                byte[] response = Post("call_bin", method, SpaceBridgeCommon.DoublesToBytes(payload), "application/octet-stream", meta);
-                return SpaceBridgeCommon.BytesToDoubles(response, response.Length);
+                string meta = string.IsNullOrEmpty(metaJson) ? null : NebulaBridgeJson.Serialize(NebulaBridgeJson.Parse(metaJson));
+                byte[] response = Post("call_bin", method, NebulaBridgeCommon.DoublesToBytes(payload), "application/octet-stream", meta);
+                return NebulaBridgeCommon.BytesToDoubles(response, response.Length);
             }
 
             public void Dispose()
@@ -1729,7 +1733,7 @@ namespace Era.M1.Loader
             {
                 if (_closed)
                 {
-                    throw SpaceBridgeException.Space("Space session is closed.");
+                    throw NebulaBridgeException.Nebula("Nebula session is closed.");
                 }
             }
 
@@ -1745,10 +1749,10 @@ namespace Era.M1.Loader
 
             private string Who()
             {
-                return "Space '" + _spec.SpaceId + "' service";
+                return "Nebula '" + _spec.NebulaId + "' service";
             }
 
-            private SpaceBridgeException MapStatus(int code, string detail, string method)
+            private NebulaBridgeException MapStatus(int code, string detail, string method)
             {
                 string who = Who();
                 string text = detail ?? string.Empty;
@@ -1759,21 +1763,21 @@ namespace Era.M1.Loader
                 string suffix = text.Trim().Length > 0 ? (": " + text.Trim()) : string.Empty;
                 if (code == 404)
                 {
-                    return SpaceBridgeException.NotFound(who + " has no method '" + method + "' (HTTP 404)" + suffix);
+                    return NebulaBridgeException.NotFound(who + " has no method '" + method + "' (HTTP 404)" + suffix);
                 }
                 if (code == 400 || code == 422)
                 {
-                    return SpaceBridgeException.InvalidArgument(who + " rejected the request (HTTP " + code + ")" + suffix);
+                    return NebulaBridgeException.InvalidArgument(who + " rejected the request (HTTP " + code + ")" + suffix);
                 }
                 if (code == 408 || code == 504)
                 {
-                    return SpaceBridgeException.Timeout(who + " timed out (HTTP " + code + ")" + suffix);
+                    return NebulaBridgeException.Timeout(who + " timed out (HTTP " + code + ")" + suffix);
                 }
                 if (code == 401 || code == 403)
                 {
-                    return SpaceBridgeException.Space(who + " denied access (HTTP " + code + ")" + suffix);
+                    return NebulaBridgeException.Nebula(who + " denied access (HTTP " + code + ")" + suffix);
                 }
-                return SpaceBridgeException.Space(who + " failed (HTTP " + code + ")" + suffix);
+                return NebulaBridgeException.Nebula(who + " failed (HTTP " + code + ")" + suffix);
             }
 
 #if NET5_0_OR_GREATER
@@ -1789,10 +1793,12 @@ namespace Era.M1.Loader
                         {
                             request.Content = new ByteArrayContent(body);
                             request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
-                            request.Headers.TryAddWithoutValidation("User-Agent", "era-space/1");
+                            request.Headers.TryAddWithoutValidation("User-Agent", "era-nebula/1");
                             if (meta != null)
                             {
-                                request.Headers.TryAddWithoutValidation("X-Era-Space-Meta", Uri.EscapeDataString(meta));
+                                string escapedMeta = Uri.EscapeDataString(meta);
+                                request.Headers.TryAddWithoutValidation("X-Era-Nebula-Meta", escapedMeta);
+                                request.Headers.TryAddWithoutValidation("X-Era-Space-Meta", escapedMeta);
                             }
                             using (HttpResponseMessage response = client.Send(request))
                             {
@@ -1809,15 +1815,15 @@ namespace Era.M1.Loader
                 }
                 catch (OperationCanceledException)
                 {
-                    throw SpaceBridgeException.Timeout(Who() + " call '" + method + "' timed out after " + _timeoutMs + " ms.");
+                    throw NebulaBridgeException.Timeout(Who() + " call '" + method + "' timed out after " + _timeoutMs + " ms.");
                 }
                 catch (HttpRequestException ex)
                 {
-                    throw new SpaceBridgeException(SpaceBridgeException.KindIOError, Who() + " is unreachable: " + ex.Message, ex);
+                    throw new NebulaBridgeException(NebulaBridgeException.KindIOError, Who() + " is unreachable: " + ex.Message, ex);
                 }
                 catch (IOException ex)
                 {
-                    throw new SpaceBridgeException(SpaceBridgeException.KindIOError, "Service I/O error for Space '" + _spec.SpaceId + "': " + ex.Message, ex);
+                    throw new NebulaBridgeException(NebulaBridgeException.KindIOError, "Service I/O error for Nebula '" + _spec.NebulaId + "': " + ex.Message, ex);
                 }
             }
 #else
@@ -1832,10 +1838,12 @@ namespace Era.M1.Loader
                     request.ReadWriteTimeout = _timeoutMs;
                     request.ContentType = contentType;
                     request.ContentLength = body.Length;
-                    request.UserAgent = "era-space/1";
+                    request.UserAgent = "era-nebula/1";
                     if (meta != null)
                     {
-                        request.Headers["X-Era-Space-Meta"] = Uri.EscapeDataString(meta);
+                        string escapedMeta = Uri.EscapeDataString(meta);
+                        request.Headers["X-Era-Nebula-Meta"] = escapedMeta;
+                        request.Headers["X-Era-Space-Meta"] = escapedMeta;
                     }
                     using (Stream requestStream = request.GetRequestStream())
                     {
@@ -1852,7 +1860,7 @@ namespace Era.M1.Loader
                 }
                 catch (IOException ex)
                 {
-                    throw new SpaceBridgeException(SpaceBridgeException.KindIOError, "Service I/O error for Space '" + _spec.SpaceId + "': " + ex.Message, ex);
+                    throw new NebulaBridgeException(NebulaBridgeException.KindIOError, "Service I/O error for Nebula '" + _spec.NebulaId + "': " + ex.Message, ex);
                 }
             }
 
@@ -1872,13 +1880,13 @@ namespace Era.M1.Loader
                 }
             }
 
-            private SpaceBridgeException MapWebException(WebException ex, string method)
+            private NebulaBridgeException MapWebException(WebException ex, string method)
             {
                 string who = Who();
                 switch (ex.Status)
                 {
                     case WebExceptionStatus.Timeout:
-                        return SpaceBridgeException.Timeout(who + " call '" + method + "' timed out after " + _timeoutMs + " ms.");
+                        return NebulaBridgeException.Timeout(who + " call '" + method + "' timed out after " + _timeoutMs + " ms.");
                     case WebExceptionStatus.ProtocolError:
                         {
                             HttpWebResponse response = ex.Response as HttpWebResponse;
@@ -1903,9 +1911,9 @@ namespace Era.M1.Loader
                     case WebExceptionStatus.ConnectionClosed:
                     case WebExceptionStatus.ReceiveFailure:
                     case WebExceptionStatus.SendFailure:
-                        return new SpaceBridgeException(SpaceBridgeException.KindIOError, who + " is unreachable: " + ex.Message, ex);
+                        return new NebulaBridgeException(NebulaBridgeException.KindIOError, who + " is unreachable: " + ex.Message, ex);
                     default:
-                        return new SpaceBridgeException(SpaceBridgeException.KindSpaceError, who + " request failed: " + ex.Message, ex);
+                        return new NebulaBridgeException(NebulaBridgeException.KindNebulaError, who + " request failed: " + ex.Message, ex);
                 }
             }
 #endif
@@ -1916,12 +1924,12 @@ namespace Era.M1.Loader
     // native_ffi: skeleton (Phase 2 native C-ABI binaries)
     // ------------------------------------------------------------------------------------------------
 
-    public sealed class NativeFfiAdapter : ISpaceAdapter
+    public sealed class NativeFfiAdapter : INebulaAdapter
     {
         public const string AdapterKind = "native_ffi";
 
         // Native invocation is wired in Phase 2. Until then a present, verified binary still yields a
-        // clean SpaceError rather than loading unvetted code.
+        // clean NebulaError rather than loading unvetted code.
         private static readonly bool NativeCallsEnabled = false;
 
         public string Kind
@@ -1931,39 +1939,39 @@ namespace Era.M1.Loader
 
         public static string CurrentPlatformKey()
         {
-            return SpacePlatformArtifact.CurrentPlatformId();
+            return NebulaPlatformArtifact.CurrentPlatformId();
         }
 
-        public bool IsAvailable(SpaceBridgeAdapterSpec spec)
+        public bool IsAvailable(NebulaBridgeAdapterSpec spec)
         {
             return NativeCallsEnabled && FindBinary(spec) != null;
         }
 
-        public ISpaceSession Open(SpaceBridgeAdapterSpec spec, SpaceRuntimePolicy policy, string optionsJson)
+        public INebulaSession Open(NebulaBridgeAdapterSpec spec, CosmosRuntimePolicy policy, string optionsJson)
         {
-            SpaceBridgeCommon.GuardExperimental(spec, policy);
+            NebulaBridgeCommon.GuardExperimental(spec, policy);
             string platform = CurrentPlatformKey();
             string binary = FindBinary(spec);
             if (binary == null)
             {
-                throw SpaceBridgeException.Space("Space '" + spec.SpaceId + "' has no native binary for platform '" + platform + "'. Reinstall a build that ships this platform.");
+                throw NebulaBridgeException.Nebula("Nebula '" + spec.NebulaId + "' has no native binary for platform '" + platform + "'. Reinstall a build that ships this platform.");
             }
             if (!string.IsNullOrEmpty(spec.NativeSha256))
             {
                 string actual = ComputeSha256(binary);
                 if (!string.Equals(actual, spec.NativeSha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw SpaceBridgeException.Space("Native binary for Space '" + spec.SpaceId + "' failed SHA-256 verification.");
+                    throw NebulaBridgeException.Nebula("Native binary for Nebula '" + spec.NebulaId + "' failed SHA-256 verification.");
                 }
             }
             if (!NativeCallsEnabled)
             {
-                throw SpaceBridgeException.Space("native_ffi invocation for Space '" + spec.SpaceId + "' is not enabled in this ERA runtime (planned for Space Phase 2).");
+                throw NebulaBridgeException.Nebula("native_ffi invocation for Nebula '" + spec.NebulaId + "' is not enabled in this ERA runtime (planned for Nebula Phase 2).");
             }
-            throw SpaceBridgeException.Space("native_ffi invocation is unavailable.");
+            throw NebulaBridgeException.Nebula("native_ffi invocation is unavailable.");
         }
 
-        private static string FindBinary(SpaceBridgeAdapterSpec spec)
+        private static string FindBinary(NebulaBridgeAdapterSpec spec)
         {
             string relative;
             if (!spec.NativeBinaries.TryGetValue(CurrentPlatformKey(), out relative))
@@ -2000,7 +2008,7 @@ namespace Era.M1.Loader
     // Minimal JSON reader/writer (no external dependencies)
     // ------------------------------------------------------------------------------------------------
 
-    internal static class SpaceBridgeJson
+    internal static class NebulaBridgeJson
     {
         private const int MaxDepth = 64;
 
@@ -2044,7 +2052,7 @@ namespace Era.M1.Loader
         {
             if (depth > MaxDepth)
             {
-                throw SpaceBridgeException.InvalidArgument("JSON nesting is too deep.");
+                throw NebulaBridgeException.InvalidArgument("JSON nesting is too deep.");
             }
             if (value == null)
             {
@@ -2090,7 +2098,7 @@ namespace Era.M1.Loader
             }
             else
             {
-                throw SpaceBridgeException.InvalidArgument("Unsupported JSON value type '" + value.GetType().Name + "'.");
+                throw NebulaBridgeException.InvalidArgument("Unsupported JSON value type '" + value.GetType().Name + "'.");
             }
         }
 
@@ -2128,7 +2136,7 @@ namespace Era.M1.Loader
         {
             if (text == null)
             {
-                throw SpaceBridgeException.InvalidArgument("JSON text is null.");
+                throw NebulaBridgeException.InvalidArgument("JSON text is null.");
             }
             int pos = 0;
             SkipWhitespace(text, ref pos);
@@ -2168,7 +2176,7 @@ namespace Era.M1.Loader
             object raw;
             if (!map.TryGetValue(key, out raw) || !(raw is double))
             {
-                throw SpaceBridgeException.InvalidArgument("Missing or non-numeric argument '" + key + "'.");
+                throw NebulaBridgeException.InvalidArgument("Missing or non-numeric argument '" + key + "'.");
             }
             return (double)raw;
         }
@@ -2179,23 +2187,23 @@ namespace Era.M1.Loader
             List<object> list;
             if (!map.TryGetValue(key, out raw) || (list = raw as List<object>) == null)
             {
-                throw SpaceBridgeException.InvalidArgument("Missing or non-array argument '" + key + "'.");
+                throw NebulaBridgeException.InvalidArgument("Missing or non-array argument '" + key + "'.");
             }
             double[] values = new double[list.Count];
             for (int i = 0; i < values.Length; i++)
             {
                 if (!(list[i] is double))
                 {
-                    throw SpaceBridgeException.InvalidArgument("Argument '" + key + "' must contain only numbers.");
+                    throw NebulaBridgeException.InvalidArgument("Argument '" + key + "' must contain only numbers.");
                 }
                 values[i] = (double)list[i];
             }
             return values;
         }
 
-        private static SpaceBridgeException Fail(string text, int pos, string what)
+        private static NebulaBridgeException Fail(string text, int pos, string what)
         {
-            return SpaceBridgeException.InvalidArgument("Invalid JSON at offset " + pos + ": " + what + ".");
+            return NebulaBridgeException.InvalidArgument("Invalid JSON at offset " + pos + ": " + what + ".");
         }
 
         private static void SkipWhitespace(string text, ref int pos)

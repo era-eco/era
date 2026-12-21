@@ -2097,7 +2097,7 @@ namespace Era.M1.Loader
                             break;
                         }
                         bool isV15 = isV14 && module.MinorVersion >= ErabModule.V15MinorVersion;
-                        if (!isV15 && ins.B >= NativeSyscalls.SpaceOpen)
+                        if (!isV15 && ins.B >= NativeSyscalls.NebulaOpen)
                         {
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_SYSCALL", FormatInstrError(fIdx, ip, "Native syscall ID requires .erab v1.5."), fIdx, ip);
                             break;

@@ -63,6 +63,14 @@ namespace Era.M1.Compiler.Sema
                 }
             }
 
+            if ((string.Equals(tgtTs.Name, "NebulaError", StringComparison.Ordinal) &&
+                 string.Equals(valTs.Name, "SpaceError", StringComparison.Ordinal)) ||
+                (string.Equals(tgtTs.Name, "SpaceError", StringComparison.Ordinal) &&
+                 string.Equals(valTs.Name, "NebulaError", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+
             return false;
         }
 
@@ -123,6 +131,22 @@ namespace Era.M1.Compiler.Sema
                     {
                         ids.Add(subTs.TypeId);
                     }
+                }
+            }
+            else if (string.Equals(catchType.Name, "NebulaError", StringComparison.Ordinal))
+            {
+                TypeSignature legacyTs;
+                if (_typesByName.TryGetValue("SpaceError", out legacyTs) && legacyTs.TypeId != catchType.ObjectTypeId)
+                {
+                    ids.Add(legacyTs.TypeId);
+                }
+            }
+            else if (string.Equals(catchType.Name, "SpaceError", StringComparison.Ordinal))
+            {
+                TypeSignature newTs;
+                if (_typesByName.TryGetValue("NebulaError", out newTs) && newTs.TypeId != catchType.ObjectTypeId)
+                {
+                    ids.Add(newTs.TypeId);
                 }
             }
             return ids;
