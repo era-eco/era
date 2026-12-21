@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Era.Lsp</AssemblyName>
+    <StartupObject>Era.Ude.Lsp.LspMain</StartupObject>
+    <DefineConstants>$(DefineConstants);ERA_LSP_EXE</DefineConstants>
+    <LangVersion>5</LangVersion>
+    <WarningLevel>4</WarningLevel>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\core\ErabDisassembler.cs" Link="core\ErabDisassembler.cs" />
+    <Compile Include="..\core\EraWorkspaceService.cs" Link="core\EraWorkspaceService.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\bytecode\Era.Bytecode.csproj" />
+    <ProjectReference Include="..\..\loader\Era.Loader.csproj" />
+    <ProjectReference Include="..\..\gc\Era.Gc.csproj" />
+    <ProjectReference Include="..\..\vm\Era.Vm.csproj" />
+    <ProjectReference Include="..\..\compiler\m1\Era.Compiler.csproj" />
+  </ItemGroup>
+</Project>

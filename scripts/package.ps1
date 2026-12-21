@@ -108,6 +108,7 @@ try {
 
     $CompilerProj = Join-Path $RepoRoot 'compiler\m1\Era.Compiler.csproj'
     $VmProj = Join-Path $RepoRoot 'vm\Era.Vm.csproj'
+    $LspProj = Join-Path $RepoRoot 'ude\lsp\Era.Lsp.csproj'
 
     $publishCommon = @('--configuration', $Configuration, '--output', $BinDir, '--nologo', '--disable-build-servers', '-m:1')
     if (-not [string]::IsNullOrWhiteSpace($Runtime)) {
@@ -129,6 +130,12 @@ try {
     & dotnet publish $VmProj @publishCommon
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish failed for $VmProj (exit code $LASTEXITCODE)"
+    }
+
+    Write-Host "Publishing Era.Lsp -> $BinDir"
+    & dotnet publish $LspProj @publishCommon
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet publish failed for $LspProj (exit code $LASTEXITCODE)"
     }
 
     # Copy minimal C# 5 core sources for standalone PowerShell Add-Type fallback (Windows WDAC hosts)
@@ -208,6 +215,14 @@ try {
         $udeSubSrc = Join-Path $udeSrcDir $udeSub
         if (Test-Path -LiteralPath $udeSubSrc) {
             Copy-Item -LiteralPath $udeSubSrc -Destination $UdeOut -Recurse -Force
+            $udeSubDst = Join-Path $UdeOut $udeSub
+            foreach ($junkDir in @('bin', 'obj', 'node_modules', 'test', 'tests')) {
+                $junkPath = Join-Path $udeSubDst $junkDir
+                if (Test-Path -LiteralPath $junkPath) {
+                    Remove-Item -LiteralPath $junkPath -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
+            Get-ChildItem -LiteralPath $udeSubDst -Filter '*.vsix' -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
         }
     }
 
@@ -292,6 +307,7 @@ try {
     if ($SelfContained.IsPresent) {
         $eraFastInvoke = '"%~dp0bin\Era.Vm.exe" %* 2>"%ERA_ERR%"'
         $eracFastInvoke = '"%~dp0bin\Era.Compiler.exe" %* 2>"%ERA_ERR%"'
+        $eraLspFastInvoke = '"%~dp0bin\Era.Lsp.exe" %* 2>"%ERA_ERR%"'
 
         $eraSh = @(
             '#!/usr/bin/env bash',
@@ -328,9 +344,28 @@ try {
             'export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"',
             'exec "$SCRIPT_DIR/bin/Era.Compiler" "$@"'
         ) -join "`n"
+
+        $eraLspSh = @(
+            '#!/usr/bin/env bash',
+            'set -euo pipefail',
+            'SOURCE="${BASH_SOURCE[0]}"',
+            'while [ -L "$SOURCE" ]; do',
+            '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            '    TARGET="$(readlink "$SOURCE")"',
+            '    case "$TARGET" in',
+            '        /*) SOURCE="$TARGET" ;;',
+            '        *) SOURCE="$DIR/$TARGET" ;;',
+            '    esac',
+            'done',
+            'SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            'export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"',
+            'export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"',
+            'exec "$SCRIPT_DIR/bin/Era.Lsp" "$@"'
+        ) -join "`n"
     } else {
         $eraFastInvoke = 'dotnet "%~dp0bin\Era.Vm.dll" %* 2>"%ERA_ERR%"'
         $eracFastInvoke = 'dotnet "%~dp0bin\Era.Compiler.dll" %* 2>"%ERA_ERR%"'
+        $eraLspFastInvoke = 'dotnet "%~dp0bin\Era.Lsp.dll" %* 2>"%ERA_ERR%"'
 
         $eraSh = @(
             '#!/usr/bin/env bash',
@@ -366,6 +401,24 @@ try {
             'export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"',
             'export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"',
             'exec dotnet "$SCRIPT_DIR/bin/Era.Compiler.dll" "$@"'
+        ) -join "`n"
+
+        $eraLspSh = @(
+            '#!/usr/bin/env bash',
+            'set -euo pipefail',
+            'SOURCE="${BASH_SOURCE[0]}"',
+            'while [ -L "$SOURCE" ]; do',
+            '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            '    TARGET="$(readlink "$SOURCE")"',
+            '    case "$TARGET" in',
+            '        /*) SOURCE="$TARGET" ;;',
+            '        *) SOURCE="$DIR/$TARGET" ;;',
+            '    esac',
+            'done',
+            'SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+            'export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"',
+            'export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"',
+            'exec dotnet "$SCRIPT_DIR/bin/Era.Lsp.dll" "$@"'
         ) -join "`n"
     }
 
@@ -426,6 +479,34 @@ try {
         'exit /b %errorlevel%'
     ) -join "`r`n"
 
+    $eraLspCmd = @(
+        '@echo off',
+        'setlocal',
+        'if "%ERA_EDK_DIR%"=="" set "ERA_EDK_DIR=%~dp0edk"',
+        'if "%ERA_STDLIB_DIR%"=="" set "ERA_STDLIB_DIR=%~dp0stdlib"',
+        'set "ERA_TMP=%TEMP%"',
+        'if "%ERA_TMP%"=="" set "ERA_TMP=%TMP%"',
+        'if "%ERA_TMP%"=="" set "ERA_TMP=%~dp0"',
+        'set "ERA_ERR=%ERA_TMP%\era_lsp_err_%RANDOM%_%RANDOM%_%RANDOM%.tmp"',
+        $eraLspFastInvoke,
+        'set "ERA_RC=%errorlevel%"',
+        'if "%ERA_RC%"=="9009" goto :fallback',
+        'if "%ERA_RC%"=="5" goto :fallback',
+        'if "%ERA_RC%"=="4551" goto :fallback',
+        'if "%ERA_RC%"=="-532462766" goto :fallback',
+        'if exist "%ERA_ERR%" (',
+        '    findstr /i /c:"0x800711C7" /c:"Application Control" /c:"FileLoadException" "%ERA_ERR%" >nul 2>&1',
+        '    if not errorlevel 1 goto :fallback',
+        '    for %%I in ("%ERA_ERR%") do if %%~zI gtr 0 type "%ERA_ERR%" 1>&2',
+        '    del /f /q "%ERA_ERR%" >nul 2>&1',
+        ')',
+        'exit /b %ERA_RC%',
+        ':fallback',
+        'if exist "%ERA_ERR%" del /f /q "%ERA_ERR%" >nul 2>&1',
+        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\internal\era-lsp.ps1" %*',
+        'exit /b %errorlevel%'
+    ) -join "`r`n"
+
     $udePs1 = @'
 param(
     [string]$WorkspaceRoot = ""
@@ -483,10 +564,17 @@ $code = [Era.Ude.Desktop.UdeDesktopMain]::Run([string[]]@($WorkspaceRoot))
 exit $code
 '@
 
-    $eraLspPs1 = @'
+    $eraLspInternalPs1 = @'
 $ErrorActionPreference = 'Stop'
 
-$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$cliArgs = [string[]]@($args)
+$DistRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+if ([string]::IsNullOrEmpty($env:ERA_EDK_DIR)) {
+    $env:ERA_EDK_DIR = Join-Path $DistRoot 'edk'
+}
+if ([string]::IsNullOrEmpty($env:ERA_STDLIB_DIR)) {
+    $env:ERA_STDLIB_DIR = Join-Path $DistRoot 'stdlib'
+}
 $SrcRoot = Join-Path $DistRoot 'src'
 $UdeRoot = Join-Path $DistRoot 'ude'
 
@@ -517,8 +605,14 @@ if (-not ('Era.Ude.Lsp.LspMain' -as [type])) {
     Add-Type -Path $SourceFiles -ErrorAction Stop
 }
 
-$code = [Era.Ude.Lsp.LspMain]::RunStdio()
+$code = [Era.Ude.Lsp.LspMain]::RunArgs($cliArgs)
 exit $code
+'@
+
+    $eraLspPs1 = @'
+$ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'internal\era-lsp.ps1') @args
+exit $LASTEXITCODE
 '@
 
     $udeCmd = @'
@@ -552,6 +646,14 @@ exit /b %errorlevel%
         'setlocal',
         'for %%I in ("%~dp0..") do set "ERA_BUNDLE_ROOT=%%~fI"',
         'call "%ERA_BUNDLE_ROOT%\ude.cmd" %*',
+        'exit /b %errorlevel%'
+    ) -join "`r`n"
+
+    $binEraLspCmd = @(
+        '@echo off',
+        'setlocal',
+        'for %%I in ("%~dp0..") do set "ERA_BUNDLE_ROOT=%%~fI"',
+        'call "%ERA_BUNDLE_ROOT%\era-lsp.cmd" %*',
         'exit /b %errorlevel%'
     ) -join "`r`n"
 
@@ -589,18 +691,40 @@ exit /b %errorlevel%
         'exec "$DIST_DIR/erac" "$@"'
     ) -join "`n"
 
+    $binEraLspSh = @(
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        'SOURCE="${BASH_SOURCE[0]}"',
+        'while [ -L "$SOURCE" ]; do',
+        '    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+        '    TARGET="$(readlink "$SOURCE")"',
+        '    case "$TARGET" in',
+        '        /*) SOURCE="$TARGET" ;;',
+        '        *) SOURCE="$DIR/$TARGET" ;;',
+        '    esac',
+        'done',
+        'BIN_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"',
+        'DIST_DIR="$(cd -P "$BIN_DIR/.." && pwd)"',
+        'exec "$DIST_DIR/era-lsp" "$@"'
+    ) -join "`n"
+
     [System.IO.File]::WriteAllText((Join-Path $BinInternalDir 'ude.ps1'), $udePs1 + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinInternalDir 'era-lsp.ps1'), $eraLspInternalPs1 + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinDir 'era-lsp.ps1'), $eraLspPs1 + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinDir 'era.cmd'), $binEraCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinDir 'erac.cmd'), $binEracCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinDir 'ude.cmd'), $binUdeCmd + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'era-lsp.cmd'), $binEraLspCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinDir 'era'), $binEraSh + "`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinDir 'erac'), $binEracSh + "`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $BinDir 'era-lsp'), $binEraLspSh + "`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'ude.cmd'), $udeCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'era.cmd'), $eraCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'erac.cmd'), $eracCmd + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $TargetDir 'era-lsp.cmd'), $eraLspCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'era'), $eraSh + "`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $TargetDir 'erac'), $eracSh + "`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $TargetDir 'era-lsp'), $eraLspSh + "`n", $utf8NoBom)
 
     if ($Zip.IsPresent) {
         $zipPath = "$TargetDir.zip"

@@ -1,10 +1,31 @@
 {
   "name": "era-language-ude",
   "displayName": "ERA Language & Local UDE",
-  "description": "Syntax highlighting, live diagnostics, outline symbols, and erac/era runner for ERA",
+  "description": "Syntax highlighting, live diagnostics, outline symbols, go-to-definition, completions, and erac/era runner for ERA",
   "version": "0.3.0",
   "publisher": "aisdop",
+  "license": "Apache-2.0",
   "icon": "./icons/era-logo-128.png",
+  "homepage": "https://era.aisdop.tech",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/era-eco/era.git",
+    "directory": "ude/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/era-eco/era/issues"
+  },
+  "galleryBanner": {
+    "color": "#0E141E",
+    "theme": "dark"
+  },
+  "keywords": [
+    "era",
+    "edk",
+    "ude",
+    "lsp",
+    "language"
+  ],
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -50,6 +71,17 @@
         "path": "./syntaxes/era.tmLanguage.json"
       }
     ],
+    "configuration": {
+      "title": "ERA",
+      "properties": {
+        "era.edkPath": {
+          "type": "string",
+          "default": "",
+          "scope": "window",
+          "markdownDescription": "Path to your installed ERA Development Kit (EDK) directory (for example `C:\\Era\\edk` on Windows or `/opt/era` on Linux/macOS). When empty, the extension checks the `ERA_EDK_DIR` environment variable and then `PATH`."
+        }
+      }
+    },
     "commands": [
       {
         "command": "era.compile",

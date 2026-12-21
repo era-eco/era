@@ -498,6 +498,29 @@ namespace Era.Ude.Lsp
 
     public static class LspMain
     {
+        public static int RunArgs(string[] args)
+        {
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (string.Equals(args[i], "--version", StringComparison.Ordinal) ||
+                        string.Equals(args[i], "-v", StringComparison.Ordinal))
+                    {
+                        Console.WriteLine("era-lsp 0.3.0");
+                        return 0;
+                    }
+                    if (string.Equals(args[i], "--help", StringComparison.Ordinal) ||
+                        string.Equals(args[i], "-h", StringComparison.Ordinal))
+                    {
+                        Console.WriteLine("Usage: era-lsp [--stdio] [--version] [--help]");
+                        return 0;
+                    }
+                }
+            }
+            return RunStdio();
+        }
+
         public static int RunStdio()
         {
             using (Stream input = Console.OpenStandardInput())
@@ -507,5 +530,12 @@ namespace Era.Ude.Lsp
                 return server.Run();
             }
         }
+
+#if ERA_LSP_EXE
+        public static int Main(string[] args)
+        {
+            return RunArgs(args);
+        }
+#endif
     }
 }
