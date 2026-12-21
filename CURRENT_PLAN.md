@@ -83,9 +83,9 @@ Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX
 
 ## Types, error handling & Space subsystem (unreleased) — 2026-12-14 to 2026-12-15
 
-- **Accepted decision:** [docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md). Order: Space Phase 1 first, then Wave 1 of the pure-ERA `stdlib/` ([StdLib.md](StdLib.md)).
-- **Landed (commit `0639ef6`):** `try`/`catch`/`finally`/`throw`/`throws`, the `stdlib/errors/` hierarchy, `byte`/`short`/`char`, `Number`/`BigInt`/`BigDecimal` (`stdlib/types/`), `.erab v1.4`/`v1.5`, Space Phase 1 (CLI, manifests, lockfiles, Space syscalls `79..84`, `space.echo`), plus the `StdLib.md` and `LIBARIES_PLANNED.md` plans.
+- **Accepted decision:** [docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md). Order: Space Phase 1 first, then Wave 1 of the pure-ERA `stdlib/` ([docs/plans/STDLIB_BLUEPRINT.md](docs/plans/STDLIB_BLUEPRINT.md)).
+- **Landed (commit `0639ef6`):** `try`/`catch`/`finally`/`throw`/`throws`, the `stdlib/errors/` hierarchy, `byte`/`short`/`char`, `Number`/`BigInt`/`BigDecimal` (`stdlib/types/`), `.erab v1.4`/`v1.5`, Space Phase 1 (CLI, manifests, lockfiles, Space syscalls `79..84`, `space.echo`), plus the `StdLib.md` and `LIBARIES_PLANNED.md` plans (since moved to `docs/plans/STDLIB_BLUEPRINT.md` and `docs/plans/NEBULA_CATALOGUE.md`).
 - **Landed (commit `af1a5cc`):** Space Phase 2 pure-ERA facades `num.numpy`, `data.pandas`, `viz.matplotlib` (in-process reference adapter; no dependency on the Python libraries) and a transitive `use` fix in `ModuleLoader`.
 - **Verification (2026-12-15):** `dotnet build Era.sln --configuration Release` had 0 warnings and 0 errors; `tests\m1\run_tests.ps1` passed 139 of 139.
-- **Not yet done:** Wave 1 `stdlib/` expansion, line numbers in runtime errors, UDE test re-run, Linux CI run, and a release.
+- **Not yet done:** Wave 1 `stdlib/` expansion, Linux CI run, and a release. (Line numbers in runtime errors landed with `.erab v1.6`; see `CHANGELOG.md`.)
 - **Note:** The Space decision record names `vm/SpaceCli.cs` and `vm/SpaceManager.cs`; the implementation lives in `loader/SpaceCli.cs` and `loader/SpaceManager.cs`.

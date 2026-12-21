@@ -15,10 +15,14 @@ Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`,
 - **`.erab v1.4` and `v1.5`:** reader, writer, and validator support for the new type/error constructs (`v1.4`) and Space syscalls (`v1.5`); `v1.0`–`v1.3` modules remain loadable.
 - **Space subsystem, Phase 1** (per [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](docs/decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md)): `era load <name> to Space`, `era unload <name> from Space`, and `era space list|search|info|update|sync|doctor|clean|init`; `era.space.json` manifests and `era.space.lock` lockfiles with SHA-256 verification; `ModuleLoader` resolution of Space exports; Space syscalls `79..84`; `GcHeap` external-handle finalization; and the `space.echo` reference Space. Implementation lives in `loader/SpaceCli.cs`, `loader/SpaceManager.cs`, `loader/SpaceManifest.cs`, and `loader/SpaceBridge.cs`.
 - **Space Phase 2 Spaces** (`spaces/num.numpy`, `spaces/data.pandas`, `spaces/viz.matplotlib`): pure-ERA facades using the in-process `inproc_reference` adapter. They are ERA reimplementations of a small subset of array, table, and plotting functionality; they do not wrap or depend on NumPy, pandas, or matplotlib.
-- **Planning documents:** `StdLib.md` (standard library and Space blueprint) and `LIBARIES_PLANNED.md` (planned library catalogue). These are plans, not implemented features.
+- **Planning documents:** `StdLib.md` (standard library and Space blueprint) and `LIBARIES_PLANNED.md` (planned library catalogue), since moved to `docs/plans/STDLIB_BLUEPRINT.md` and `docs/plans/NEBULA_CATALOGUE.md`. These are plans, not implemented features.
 - **Examples:** `examples/types_and_errors.era`, `examples/big_numbers.era`, `examples/space_echo_demo.era`, and `examples/space_datascience_demo.era`.
 - **Tests:** `tests/m1/TypesAndErrorsTests.cs`, `tests/m1/SpaceTests.cs`, and `tests/m1/SpacePhase2Tests.cs`.
 - **Beginner loop forms** (per [LOOP_SYNTAX_DECISION_2026-12-16.md](docs/decisions/LOOP_SYNTAX_DECISION_2026-12-16.md)): counting loops `loop [int] i from a to|until b [step s]` and `loop from [int] i = a to|until b [step s]`; `loop each [Type] x in list`; `loop while cond`; `while cond`; and `for` with or without parentheses. All forms are lowered in the parser to the existing loop, so bytecode and the VM are unchanged. Tests: `tests/m1/LoopSyntaxTests.cs`.
+- **Runtime diagnostics (`.erab v1.6`):** per-function bytecode line tables and readable VM runtime errors showing `file:line`, the source line, the values involved, the call stack, and a beginner hint (index out of range, division/modulo by zero, null reference, stack overflow, step limit). `.erab v1.0`–`v1.5` modules still load and keep their earlier messages. Tests: `tests/m1/RuntimeErrorTests.cs`.
+- **Guardian v1 (`erac`):** a warning severity and deterministic compile-time checks (unreachable code, `loop true` with no exit, unused locals as warnings; literal divide/modulo by zero and negative literal list `get` as errors), plain-language diagnostics with hints, `erac --strict` (warnings fail the build), and `erac --check` (check without writing bytecode). Per [GUARDIAN_AND_ADAPTIVE_RUNTIME_DECISION_2026-12-20.md](docs/decisions/GUARDIAN_AND_ADAPTIVE_RUNTIME_DECISION_2026-12-20.md). Tests: `tests/m1/GuardianTests.cs`.
+- **VS Code extension:** packaged as a Marketplace-ready `era-language-ude-0.3.0.vsix` (not published) that starts the EDK-bundled `era-lsp` launcher, found through the `era.edkPath` setting, then `ERA_EDK_DIR`, then `PATH`; adds `README.md`, `CHANGELOG.md`, `LICENSE`, and `.vscodeignore`. `scripts/package.ps1` and `scripts/package.sh` now build and ship `era-lsp`. Tests: `ude/vscode/test/edkDiscovery.test.js` and `ude/vscode/test/edkLspSmoke.js`.
+- **Documentation:** `CONTRIBUTING.md`, `SECURITY.md` (contact details still to be filled in by the product owner), and `docs/LANGUAGE_REFERENCE.md` with runnable snippets.
 
 ### Changed
 - **Breaking:** `for` and `while` are now reserved keywords and can no longer be variable or function names.
@@ -31,11 +35,12 @@ Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`,
 ### Verification
 - `tests\m1\run_tests.ps1` on Windows (PowerShell `Add-Type` route), 2026-12-15: **139 passed, 0 failed, 139 total**.
 - After the loop-syntax work, 2026-12-20: `tests\m1\run_tests.ps1` **144 passed, 0 failed, 144 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**.
+- After merging the swarm wave 1 branches (`swarm/docs`, `swarm/vscode`, `swarm/errors`, `swarm/guardian`), 2026-12-21: `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; `tests\m1\run_tests.ps1` **161 passed, 0 failed, 161 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**. The `.vsix` was packaged and smoke-tested on the `swarm/vscode` branch, not re-packaged after the merge.
 - `dotnet build Era.sln --configuration Release`, 2026-12-15: `0 Warning(s), 0 Error(s)`.
-- Not verified for this work: UDE tests, Linux CI, and release packaging.
+- Not verified for this work: Linux CI and release packaging.
 
 ### Known limitations
-- Runtime errors do not report source line numbers (for example `era: runtime error: List index out of bounds.`); source maps remain deferred.
+- Compiled `.erab v1.6` files store the full path of each source file (used for runtime error locations), so they reveal the folder they were built in.
 - Inheritance (`extends`/`implements`), `interface`, `enum`, `match`, `async`/`await`, and `with` remain reserved future keywords.
 
 ## [0.3.0] - 2026-12-14

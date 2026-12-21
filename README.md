@@ -14,7 +14,7 @@ ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.e
 > - **[Standard Library & Built-In Reference (`docs/STDLIB_REFERENCE.md`)](docs/STDLIB_REFERENCE.md)** — Complete built-in `.era` standard library API reference + data/AI roadmap
 > - **[Architecture Inch-by-Inch (`docs/ARCHITECTURE_INCH_BY_INCH.md`)](docs/ARCHITECTURE_INCH_BY_INCH.md)** — Deep trace from `.era` source text through `.erab v1.3` to `stdout`
 
-> **Unreleased work on this branch:** `preview-0.2` also contains changes committed after `v0.3.0` that are not in any release. These are structured error handling (`try`/`catch`/`finally`/`throw`/`throws`), `byte`/`short`/`char` primitives, `BigInt`/`BigDecimal`, `.erab v1.4`/`v1.5`, and the Space subsystem (`era load <name> to Space`, `era space ...`). The CLIs still report `0.3.0`. See [CHANGELOG.md](CHANGELOG.md#unreleased) for details and verification status.
+> **Unreleased work on this branch:** `preview-0.2` also contains changes committed after `v0.3.0` that are not in any release. These are structured error handling (`try`/`catch`/`finally`/`throw`/`throws`), `byte`/`short`/`char` primitives, `BigInt`/`BigDecimal`, `.erab v1.4`/`v1.5`/`v1.6` (v1.6 adds readable runtime errors with source lines), Guardian compile-time checks (`erac --check`, `erac --strict`), and the Space subsystem (`era load <name> to Space`, `era space ...`). The CLIs still report `0.3.0`. See [CHANGELOG.md](CHANGELOG.md#unreleased) for details and verification status.
 
 ---
 

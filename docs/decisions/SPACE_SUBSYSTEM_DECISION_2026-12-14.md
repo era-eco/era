@@ -3,11 +3,11 @@
 **Status:** Accepted (Product Owner, 2026-12-14)  
 **Date:** 2026-12-14  
 **Approver:** Product Owner  
-**Extends:** [LANGUAGE_V0_2_DECISION_2026-12-13.md](LANGUAGE_V0_2_DECISION_2026-12-13.md) and [StdLib.md](../../StdLib.md)
+**Extends:** [LANGUAGE_V0_2_DECISION_2026-12-13.md](LANGUAGE_V0_2_DECISION_2026-12-13.md) and [STDLIB_BLUEPRINT.md](../plans/STDLIB_BLUEPRINT.md)
 
 ## Context
 
-To deliver ERA's full data, scientific, visualization, ML, DL, LLM/RAG, vision, audio, graph, geo, Bayesian, RL, and MLOps ecosystem ([LIBARIES_PLANNED.md](../../LIBARIES_PLANNED.md)) without bloating `erac.exe`, `era.exe`, or core `stdlib/`, ERA introduces the modular **Space** subsystem (`era load <name> to Space` / `era space ...`). Heavy compute stacks load on demand outside the core toolchain through thin typed ERA facades and self-contained native/worker/service adapters.
+To deliver ERA's full data, scientific, visualization, ML, DL, LLM/RAG, vision, audio, graph, geo, Bayesian, RL, and MLOps ecosystem ([NEBULA_CATALOGUE.md](../plans/NEBULA_CATALOGUE.md)) without bloating `erac.exe`, `era.exe`, or core `stdlib/`, ERA introduces the modular **Space** subsystem (`era load <name> to Space` / `era space ...`). Heavy compute stacks load on demand outside the core toolchain through thin typed ERA facades and self-contained native/worker/service adapters.
 
 ## Accepted Decisions
 
@@ -27,7 +27,7 @@ To deliver ERA's full data, scientific, visualization, ML, DL, LLM/RAG, vision, 
      - Six generic Space syscalls (`79..84`: `SpaceOpen`, `SpaceCall`, `SpaceCallBin`, `SpaceClose`, `SpaceInfo`, `SpaceAvailable`) gated under `.erab v1.5`, `GcHeap` weak external handle finalization, and `SpaceError` in `stdlib/errors/errors.era`.
 4. **Execution Order (`Space Phase 1 -> Wave 1 Stdlib`):**
    - **Step 1 — Space Phase 1 First:** Build the core Space CLI, manifest/lockfile engine, `ModuleLoader` hook, 6 VM syscalls (`v1.5`), `GcHeap` handle cleanup, `SpaceError`, and one self-contained reference self-test Space (`space.echo`).
-   - **Step 2 — Wave 1 Pure-ERA `stdlib/` Second:** Implement pure-ERA `stdlib/` expansions and `edk/modules/era.base/` sync documented in [StdLib.md](../../StdLib.md).
+   - **Step 2 — Wave 1 Pure-ERA `stdlib/` Second:** Implement pure-ERA `stdlib/` expansions and `edk/modules/era.base/` sync documented in [STDLIB_BLUEPRINT.md](../plans/STDLIB_BLUEPRINT.md).
 
 ## Production Reliability Requirements (For Client & Production Deployments)
 
