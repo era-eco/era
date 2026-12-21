@@ -1,0 +1,59 @@
+cmake_minimum_required(VERSION 3.16)
+project(era_c_runtime LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+option(ERA_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+set(ERA_C_WARNINGS -Wall -Wextra -Werror)
+set(ERA_SANITIZE_FLAGS "")
+if(ERA_SANITIZE)
+    set(ERA_SANITIZE_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer -g)
+endif()
+
+add_library(era_erab STATIC
+    src/erab_reader.c
+    src/erab_validator.c
+)
+target_include_directories(era_erab
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_options(era_erab PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+target_link_options(era_erab PUBLIC ${ERA_SANITIZE_FLAGS})
+
+add_executable(era-c
+    src/era_c.c
+)
+target_link_libraries(era-c PRIVATE era_erab)
+target_include_directories(era-c PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_options(era-c PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+target_link_options(era-c PRIVATE ${ERA_SANITIZE_FLAGS})
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(test_erab_reader tests/test_erab_reader.c)
+    target_link_libraries(test_erab_reader PRIVATE era_erab)
+    target_include_directories(test_erab_reader PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_erab_reader PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+    target_link_options(test_erab_reader PRIVATE ${ERA_SANITIZE_FLAGS})
+    add_test(NAME erab_reader COMMAND test_erab_reader)
+
+    add_executable(test_erab_validator tests/test_erab_validator.c)
+    target_link_libraries(test_erab_validator PRIVATE era_erab)
+    target_include_directories(test_erab_validator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_erab_validator PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+    target_link_options(test_erab_validator PRIVATE ${ERA_SANITIZE_FLAGS})
+    add_test(NAME erab_validator COMMAND test_erab_validator)
+
+    add_executable(test_cli tests/test_cli.c)
+    target_link_libraries(test_cli PRIVATE era_erab)
+    target_include_directories(test_cli PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_cli PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+    target_link_options(test_cli PRIVATE ${ERA_SANITIZE_FLAGS})
+    add_test(NAME era_c_cli COMMAND test_cli $<TARGET_FILE:era-c>)
+endif()
