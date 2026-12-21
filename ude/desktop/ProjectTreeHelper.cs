@@ -13,8 +13,8 @@ namespace Era.Ude.Desktop
 {
     public static class ProjectTreeHelper
     {
-        private static readonly SolidColorBrush DarkReadOnlyFileBrush = ThemeManager.BrushFromHex("#7D8B9E");
-        private static readonly SolidColorBrush LightReadOnlyFileBrush = ThemeManager.BrushFromHex("#6C798C");
+        private static readonly SolidColorBrush DarkReadOnlyFileBrush = ThemeManager.BrushFromHex("#948E85");
+        private static readonly SolidColorBrush LightReadOnlyFileBrush = ThemeManager.BrushFromHex("#6F6A62");
 
         public static void PopulateTree(TreeView tree, string workspaceRoot)
         {
@@ -39,14 +39,7 @@ namespace Era.Ude.Desktop
             TreeViewItem rootItem = BuildNode(rootEntry, eraIcon, palette);
             rootItem.IsExpanded = true;
             tree.Items.Add(rootItem);
-
-            WorkspaceEntry edkRoot = EraWorkspaceService.ScanExternalEdk(workspaceRoot);
-            if (edkRoot != null && edkRoot.Children.Count > 0)
-            {
-                TreeViewItem edkItem = BuildNode(edkRoot, eraIcon, palette);
-                edkItem.IsExpanded = false;
-                tree.Items.Add(edkItem);
-            }
+            // Read-only libraries (EDK, stdlib, nebulae) are not listed here; the EDK panel shows them.
 
             if (palette != null)
             {
@@ -414,11 +407,37 @@ namespace Era.Ude.Desktop
             bool isEraSource = !entry.IsDirectory &&
                                string.Equals(Path.GetExtension(entry.Name), ".era", StringComparison.OrdinalIgnoreCase);
             string displayName = entry.IsDirectory
-                ? (entry.RelativePath.StartsWith("<edk", StringComparison.Ordinal) ? entry.Name : ("[dir] " + entry.Name))
+                ? entry.Name
                 : (entry.IsReadOnly ? (entry.Name + " [RO]") : entry.Name);
+            if (entry.IsDirectory && entry.RelativePath.StartsWith("<edk", StringComparison.Ordinal))
+            {
+                // Virtual EDK grouping nodes ("External Libraries", SDK version) stay plain text.
+                return displayName;
+            }
             if (!isEraSource || eraIcon == null)
             {
-                return displayName;
+                // Folders and non-.era files get a small outline glyph so every row lines up.
+                var plainRow = new StackPanel { Orientation = Orientation.Horizontal };
+                var glyph = new TextBlock
+                {
+                    Text = entry.IsDirectory ? "\uE8B7" : "\uE7C3",
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontSize = 13,
+                    Width = 16,
+                    Margin = new Thickness(0, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                    Opacity = 0.7
+                };
+                plainRow.Children.Add(glyph);
+                var plainLabel = new TextBlock
+                {
+                    Text = displayName,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                TextOptions.SetTextFormattingMode(plainLabel, TextFormattingMode.Display);
+                plainRow.Children.Add(plainLabel);
+                return plainRow;
             }
 
             var row = new StackPanel

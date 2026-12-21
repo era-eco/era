@@ -327,6 +327,10 @@ namespace Era.Ude.Core
                 {
                     continue;
                 }
+                if (string.Equals(currentDir, fullRoot, StringComparison.OrdinalIgnoreCase) && IsLibraryRootDirectory(name))
+                {
+                    continue;
+                }
 
                 string rel = MakeRelativePath(fullRoot, dirPath);
                 var dirNode = new WorkspaceEntry(name, rel, dirPath, true);
@@ -354,6 +358,17 @@ namespace Era.Ude.Core
                 string rel = MakeRelativePath(fullRoot, filePath);
                 parent.Children.Add(new WorkspaceEntry(name, rel, filePath, false));
             }
+        }
+
+        // The ERA toolchain ships its libraries next to the sources: edk/ (EDK modules),
+        // stdlib/ (standard library) and nebulae/ (packages). Developers read them but do not
+        // edit them, so the workspace view leaves these top-level folders out. The UDE shows
+        // the EDK modules read-only in their own side panel instead.
+        public static bool IsLibraryRootDirectory(string name)
+        {
+            return string.Equals(name, "edk", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "stdlib", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "nebulae", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool ShouldSkipDirectory(string name)

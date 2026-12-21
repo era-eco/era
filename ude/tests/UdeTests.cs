@@ -32,7 +32,7 @@ namespace Era.Ude.Tests
                 new KeyValuePair<string, TestAction>("Desktop_Themes_Tabs_EdkDock_And_Logos_OnSta", Desktop_Themes_Tabs_EdkDock_And_Logos_OnSta),
                 new KeyValuePair<string, TestAction>("Enterprise_SyntaxOverlay_And_MenuActions_OnSta", Enterprise_SyntaxOverlay_And_MenuActions_OnSta),
                 new KeyValuePair<string, TestAction>("CleanShell_Rail_CollapsibleDock_Find_And_QuickPalette_OnSta", CleanShell_Rail_CollapsibleDock_Find_And_QuickPalette_OnSta),
-                new KeyValuePair<string, TestAction>("HoverMenu_And_SmartBraceIndent_WorkCleanly_OnSta", HoverMenu_And_SmartBraceIndent_WorkCleanly_OnSta)
+                new KeyValuePair<string, TestAction>("MenuBar_And_SmartBraceIndent_WorkCleanly_OnSta", MenuBar_And_SmartBraceIndent_WorkCleanly_OnSta)
             };
 
             int passed = 0;
@@ -165,9 +165,20 @@ namespace Era.Ude.Tests
                 File.WriteAllText(Path.Combine(dir, "a.era"), "print 1.");
                 File.WriteAllText(Path.Combine(dir, "ignore.txt"), "text");
                 File.WriteAllText(Path.Combine(sub, "b.erab"), "stub");
+                string[] libraryDirs = { "edk", "stdlib", "nebulae" };
+                for (int i = 0; i < libraryDirs.Length; i++)
+                {
+                    string libDir = Path.Combine(dir, libraryDirs[i]);
+                    Directory.CreateDirectory(libDir);
+                    File.WriteAllText(Path.Combine(libDir, "lib.era"), "print 1.");
+                }
+                string nestedStdlib = Path.Combine(sub, "stdlib");
+                Directory.CreateDirectory(nestedStdlib);
+                File.WriteAllText(Path.Combine(nestedStdlib, "mine.era"), "print 1.");
 
                 WorkspaceEntry root = EraWorkspaceService.ScanWorkspace(dir);
-                AssertEqual(2, root.Children.Count, "Root children count (sub dir + a.era)");
+                AssertEqual(2, root.Children.Count, "Root children count (sub dir + a.era; edk, stdlib, nebulae hidden)");
+                AssertEqual(2, root.Children[0].Children.Count, "Only top-level library folders are hidden (sub/stdlib + b.erab kept)");
 
                 string safe = EraWorkspaceService.ResolveSafeChildPath(dir, "sub/b.erab");
                 AssertTrue(safe.EndsWith("b.erab", StringComparison.OrdinalIgnoreCase), "Safe child resolved");
@@ -216,7 +227,7 @@ namespace Era.Ude.Tests
                         File.WriteAllText(Path.Combine(dir, "hello.era"), EditorHelper.DefaultSampleCode);
                         var tree = new TreeView();
                         ProjectTreeHelper.PopulateTree(tree, dir);
-                        AssertTrue(tree.Items.Count >= 1 && tree.Items.Count <= 2, "Workspace root (+ optional External Libraries root) added");
+                        AssertEqual(1, tree.Items.Count, "Files tree shows only the workspace root");
 
                         string assetSource32 = FindRepoAsset("era-logo-32.png");
                         string assetSource128 = FindRepoAsset("era-logo-128.png");
@@ -232,14 +243,9 @@ namespace Era.Ude.Tests
 
                         var treeWithIcon = new TreeView();
                         ProjectTreeHelper.PopulateTree(treeWithIcon, dir);
-                        AssertTrue(treeWithIcon.Items.Count >= 1 && treeWithIcon.Items.Count <= 2, "Workspace root (+ optional External Libraries root) added");
+                        AssertEqual(1, treeWithIcon.Items.Count, "Files tree shows only the workspace root");
                         var rootNode = treeWithIcon.Items[0] as TreeViewItem;
                         AssertTrue(rootNode != null && rootNode.Items.Count == 1, "hello.era child node present");
-                        if (treeWithIcon.Items.Count == 2)
-                        {
-                            var edkNode = treeWithIcon.Items[1] as TreeViewItem;
-                            AssertTrue(edkNode != null && string.Equals(edkNode.Header as string, "External Libraries", StringComparison.Ordinal), "External Libraries sibling root added");
-                        }
                         var fileNode = rootNode.Items[0] as TreeViewItem;
                         var headerPanel = fileNode.Header as StackPanel;
                         AssertTrue(headerPanel != null && headerPanel.Children.Count == 2, ".era node renders icon + text StackPanel");
@@ -462,20 +468,12 @@ namespace Era.Ude.Tests
                         string appFile = Path.Combine(dir, "showcase.era");
                         File.WriteAllText(appFile, EditorHelper.DefaultSampleCode, new UTF8Encoding(false));
 
-                        // Verify tree uses 16px logo for both workspace .era and External Libraries [RO] .era files
+                        // Files shows only the workspace; the read-only EDK lives in the EDK panel
                         var tree = new TreeView();
                         ProjectTreeHelper.PopulateTree(tree, dir, ThemeManager.GetUiPalette(UiColorMode.Dark));
-                        AssertEqual(2, tree.Items.Count, "Tree has workspace + External Libraries roots");
-                        var edkTreeRoot = tree.Items[1] as TreeViewItem;
-                        AssertTrue(edkTreeRoot != null && edkTreeRoot.Items.Count == 1, "EDK version node present");
-                        var sdkNode = edkTreeRoot.Items[0] as TreeViewItem;
-                        AssertTrue(sdkNode != null && sdkNode.Items.Count >= 5, "EDK module nodes present in tree");
-                        var firstModNode = sdkNode.Items[0] as TreeViewItem;
-                        var firstEdkFileNode = firstModNode.Items[0] as TreeViewItem;
-                        var edkFileHeader = firstEdkFileNode.Header as StackPanel;
-                        AssertTrue(edkFileHeader != null && edkFileHeader.Children.Count == 2, "EDK .era node renders icon + text");
-                        var edkFileLabel = edkFileHeader.Children[1] as TextBlock;
-                        AssertTrue(edkFileLabel != null && edkFileLabel.Text.EndsWith(" [RO]", StringComparison.Ordinal), "EDK .era label retains [RO]");
+                        AssertEqual(1, tree.Items.Count, "Files tree has no External Libraries root");
+                        WorkspaceEntry edkForPanel = EraWorkspaceService.ScanExternalEdk(dir);
+                        AssertTrue(edkForPanel != null && edkForPanel.Children.Count == 1 && edkForPanel.Children[0].Children.Count >= 5, "EDK modules still discovered for the EDK panel");
 
                         // 2. Initialize window and verify default Dark + ERA Neon tokens
                         var win = new EraIdeWindow(dir);
@@ -484,43 +482,43 @@ namespace Era.Ude.Tests
                             AssertTrue(win.Icon != null, "Window icon loaded");
                             AssertEqual(UiColorMode.Dark, win.CurrentColorMode, "Default UI mode is Dark");
                             AssertEqual(SyntaxThemeKind.EraNeon, win.CurrentSyntaxTheme, "Default syntax theme is ERA Neon");
-                            AssertEqual("#0E141E", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Dark editor hex");
-                            AssertEqual("#63E5DA", ThemeManager.BrushToHex(win.RunButtonBackgroundBrush), "Dark Run accent hex");
-                            AssertEqual("#F26522", ThemeManager.BrushToHex(win.KeywordLegendBrush), "ERA Neon keyword hex");
-                            AssertTrue(win.StatusBarRightText.Contains("Theme: ERA Neon (Dark)"), "Status bar shows ERA Neon (Dark)");
+                            AssertEqual("#1F1E1C", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Dark editor hex");
+                            AssertEqual("#CB4F1C", ThemeManager.BrushToHex(win.RunButtonBackgroundBrush), "Dark Run accent hex");
+                            AssertEqual("#E8875A", ThemeManager.BrushToHex(win.KeywordLegendBrush), "ERA Neon keyword hex");
+                            AssertTrue(win.StatusBarRightText.Contains("ERA Ember (Dark)"), "Status bar shows ERA Ember (Dark)");
 
                             // 3. Light <-> Dark toggle & auto syntax theme switch
                             win.SetColorMode(UiColorMode.Light);
                             AssertEqual(UiColorMode.Light, win.CurrentColorMode, "Switched to Light mode");
                             AssertEqual(SyntaxThemeKind.CleanDaylight, win.CurrentSyntaxTheme, "Light mode auto-selects Clean Daylight");
-                            AssertEqual("#FAFBFD", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Light editor hex");
-                            AssertEqual("#0D9488", ThemeManager.BrushToHex(win.RunButtonBackgroundBrush), "Light Run accent hex");
-                            AssertEqual("#4338CA", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Clean Daylight keyword hex");
-                            AssertTrue(win.StatusBarRightText.Contains("Theme: Clean Daylight (Light)"), "Status bar shows Clean Daylight (Light)");
+                            AssertEqual("#FFFFFF", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Light editor hex");
+                            AssertEqual("#B4410F", ThemeManager.BrushToHex(win.RunButtonBackgroundBrush), "Light Run accent hex");
+                            AssertEqual("#B4410F", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Clean Daylight keyword hex");
+                            AssertTrue(win.StatusBarRightText.Contains("ERA Paper (Light)"), "Status bar shows ERA Paper (Light)");
 
                             win.SetColorMode(UiColorMode.Dark);
                             AssertEqual(UiColorMode.Dark, win.CurrentColorMode, "Switched back to Dark mode");
                             AssertEqual(SyntaxThemeKind.EraNeon, win.CurrentSyntaxTheme, "Dark mode auto-restores ERA Neon from Clean Daylight");
-                            AssertEqual("#0E141E", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Restored Dark editor hex");
+                            AssertEqual("#1F1E1C", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Restored Dark editor hex");
 
                             // 4. All 4 Syntax Themes
                             win.SetSyntaxTheme(SyntaxThemeKind.MonokaiShrimp);
                             AssertEqual("#FF6E67", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Monokai Shrimp keyword hex");
-                            AssertTrue(win.StatusBarRightText.Contains("Theme: Monokai Shrimp (Dark)"), "Status bar shows Monokai Shrimp");
+                            AssertTrue(win.StatusBarRightText.Contains("Monokai Shrimp (Dark)"), "Status bar shows Monokai Shrimp");
 
                             win.SetSyntaxTheme(SyntaxThemeKind.NordFrost);
                             AssertEqual("#81A1C1", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Nord Frost keyword hex");
-                            AssertTrue(win.StatusBarRightText.Contains("Theme: Nord Frost (Dark)"), "Status bar shows Nord Frost");
+                            AssertTrue(win.StatusBarRightText.Contains("Nord Frost (Dark)"), "Status bar shows Nord Frost");
 
                             // Dark mode preserves NordFrost (only auto-switches away from CleanDaylight)
                             win.SetColorMode(UiColorMode.Dark);
                             AssertEqual(SyntaxThemeKind.NordFrost, win.CurrentSyntaxTheme, "Dark mode preserves Nord Frost");
 
                             win.SetSyntaxTheme(SyntaxThemeKind.CleanDaylight);
-                            AssertEqual("#4338CA", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Clean Daylight keyword hex");
+                            AssertEqual("#B4410F", ThemeManager.BrushToHex(win.KeywordLegendBrush), "Clean Daylight keyword hex");
 
                             win.SetSyntaxTheme(SyntaxThemeKind.EraNeon);
-                            AssertEqual("#F26522", ThemeManager.BrushToHex(win.KeywordLegendBrush), "ERA Neon keyword hex");
+                            AssertEqual("#E8875A", ThemeManager.BrushToHex(win.KeywordLegendBrush), "ERA Neon keyword hex");
 
                             // 5. Font Size A- / A+ (clamped 11..18) and Wrap toggle
                             AssertEqual(14.0, win.EditorFontSize, "Default editor font size 14");
@@ -547,12 +545,12 @@ namespace Era.Ude.Tests
                             AssertEqual(2, win.OpenFileTabCount, "Second tab opened for workspace file");
                             AssertEqual("showcase.era", win.ActiveFileTabTitle, "Active tab title is showcase.era");
 
-                            var edkFirstEntry = firstEdkFileNode.Tag as WorkspaceEntry;
+                            var edkFirstEntry = edkForPanel.Children[0].Children[0].Children[0];
                             AssertTrue(edkFirstEntry != null && File.Exists(edkFirstEntry.FullPath), "EDK file path valid");
                             win.OpenFileInEditor(edkFirstEntry.FullPath, true);
                             AssertEqual(3, win.OpenFileTabCount, "Third tab opened for read-only EDK file");
-                            AssertEqual("READER MODE", win.StatusBadgeText, "Read-only EDK file sets READER MODE badge");
-                            AssertTrue(win.BreadcrumbText.Contains("[RO]"), "Breadcrumb indicates [RO] EDK file");
+                            AssertEqual("Read-only", win.StatusBadgeText, "Read-only EDK file sets Read-only badge");
+                            AssertTrue(win.BreadcrumbText.StartsWith("EDK > ", StringComparison.Ordinal) && win.BreadcrumbText.Contains("(read-only)"), "Breadcrumb shows EDK path and read-only");
 
                             // 7. 4th Dock Tab: EDK Modules
                             AssertEqual(4, win.DockTabCount, "Inspector dock has 4 tabs");
@@ -673,13 +671,13 @@ namespace Era.Ude.Tests
                             AssertTrue(win.IsEditorSyntaxHighlighted, "Editor syntax overlay is active");
                             AssertTrue(win.ActiveHighlightRunCount > 5, "Active editor has > 5 highlighted runs");
 
-                            // Editor background stays #0E141E in Dark and #FAFBFD in Light despite transparent overlay TextBox
-                            AssertEqual("#0E141E", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Dark backdrop editor hex");
+                            // Editor background stays #1F1E1C in Dark and #FFFFFF in Light despite transparent overlay TextBox
+                            AssertEqual("#1F1E1C", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Dark backdrop editor hex");
                             win.SetColorMode(UiColorMode.Light);
-                            AssertEqual("#FAFBFD", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Light backdrop editor hex");
+                            AssertEqual("#FFFFFF", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Light backdrop editor hex");
                             AssertTrue(win.ActiveHighlightRunCount > 5, "Syntax runs remain populated in Light mode");
                             win.SetColorMode(UiColorMode.Dark);
-                            AssertEqual("#0E141E", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Restored Dark backdrop editor hex");
+                            AssertEqual("#1F1E1C", ThemeManager.BrushToHex(win.EditorBackgroundBrush), "Restored Dark backdrop editor hex");
 
                             // CreateNewUntitledFile opens separate numbered untitled tabs without overwriting
                             AssertEqual(1, win.OpenFileTabCount, "Initial sample tab");
@@ -844,7 +842,7 @@ namespace Era.Ude.Tests
             }
         }
 
-        private static void HoverMenu_And_SmartBraceIndent_WorkCleanly_OnSta()
+        private static void MenuBar_And_SmartBraceIndent_WorkCleanly_OnSta()
         {
             // 1. Unit-test EditorHelper smart '{' pair, Enter block indent, 4-space Tab / Shift+Tab, and Backspace
             EditorEditResult openBrace = EditorHelper.ComputeBraceInputEdit("function main ", 14, 0, '{');
@@ -870,7 +868,7 @@ namespace Era.Ude.Tests
             AssertTrue(pairDel.Handled, "Backspace inside empty {} removes both braces");
             AssertEqual("function main ", pairDel.Text, "Both braces removed");
 
-            // 2. STA window test for hover-expanded horizontal menu strip & smart editor commands
+            // 2. STA window test for the always-visible menu bar, shortcuts overlay & smart editor commands
             Exception threadEx = null;
             var thread = new Thread(delegate()
             {
@@ -883,12 +881,13 @@ namespace Era.Ude.Tests
                         var win = new EraIdeWindow(dir);
                         try
                         {
-                            AssertTrue(!win.IsHeaderMenuExpanded, "Header menu strip starts collapsed");
-                            win.ExpandHeaderMenu(true);
-                            AssertTrue(win.IsHeaderMenuExpanded, "ExpandHeaderMenu(true) reveals inline top menu strip");
-                            AssertEqual(5, win.MenuCount, "Header menu strip exposes 5 menus");
-                            win.ExpandHeaderMenu(false);
-                            AssertTrue(!win.IsHeaderMenuExpanded, "ExpandHeaderMenu(false) collapses back to clean header");
+                            AssertTrue(win.IsMenuBarVisible, "Menu bar is always visible (no hover reveal)");
+                            AssertEqual(5, win.MenuCount, "Menu bar exposes File, Edit, View, Run, Help");
+                            AssertTrue(!win.IsShortcutsOverlayOpen, "Shortcuts overlay starts closed");
+                            win.OpenShortcutsOverlay();
+                            AssertTrue(win.IsShortcutsOverlayOpen, "OpenShortcutsOverlay shows keyboard shortcuts");
+                            win.CloseShortcutsOverlay();
+                            AssertTrue(!win.IsShortcutsOverlayOpen, "CloseShortcutsOverlay hides keyboard shortcuts");
 
                             win.CreateNewUntitledFile();
                             win.HandleTabInEditor(false);

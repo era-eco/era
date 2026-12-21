@@ -92,7 +92,7 @@ namespace Era.Ude.Desktop
             int safeCol = column > 0 ? column : 1;
             return string.Format(
                 CultureInfo.InvariantCulture,
-                "Ln {0}, Col {1} \u2022 UTF-8 \u2022 .erab v1.3 \u2022 Theme: {2} ({3})",
+                "Ln {0}, Col {1}   \u00B7   Spaces: 4   \u00B7   UTF-8   \u00B7   {2} ({3})",
                 safeLine,
                 safeCol,
                 ThemeManager.GetDisplayName(syntaxTheme),
@@ -120,8 +120,7 @@ namespace Era.Ude.Desktop
             }
             else if (isReadOnlyEdk)
             {
-                segments.Add("External Libraries");
-                segments.Add("< ERA EDK 0.3 >");
+                segments.Add("EDK");
                 string parentDir = Path.GetDirectoryName(filePath);
                 if (!string.IsNullOrEmpty(parentDir))
                 {
@@ -131,7 +130,7 @@ namespace Era.Ude.Desktop
                         segments.Add(modName);
                     }
                 }
-                segments.Add(Path.GetFileName(filePath) + " [RO]");
+                segments.Add(Path.GetFileName(filePath) + " (read-only)");
             }
             else
             {

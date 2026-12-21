@@ -2,14 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Era.Ude.Core;
@@ -25,6 +25,16 @@ namespace Era.Ude.Desktop
         Templates = 3
     }
 
+    /// <summary>
+    /// ERA UDE desktop shell.
+    ///
+    /// Layout (top to bottom):
+    ///   1. Header (44px): logo + menu bar | search box (Ctrl+P) | Check, Build, Run, theme toggle
+    ///   2. Workspace: icon rail | sidebar (Files, Outline, EDK, Templates) | tabs + breadcrumb + editor
+    ///                 + collapsible bottom panel (Output, Problems, Bytecode, EDK modules)
+    ///   3. Status bar (24px): problems indicator + last action | cursor position + theme
+    /// Overlays: quick search (Ctrl+P) and keyboard shortcuts (F1).
+    /// </summary>
     public sealed class EraIdeWindow : Window
     {
         private enum StatusBadgeKind
@@ -75,12 +85,37 @@ namespace Era.Ude.Desktop
             public string DisplayLabel;
         }
 
+        private const string EdkVersion = "0.3.0";
+        private const string CodeFont = "Consolas";
+        private const string IconFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
+
+        private const string GlyphFiles = "\uE8B7";
+        private const string GlyphOutline = "\uE8FD";
+        private const string GlyphLibrary = "\uE8F1";
+        private const string GlyphTemplates = "\uE8A5";
+        private const string GlyphPanel = "\uE756";
+        private const string GlyphKeyboard = "\uE765";
+        private const string GlyphSearch = "\uE721";
+        private const string GlyphPlay = "\uE768";
+        private const string GlyphBuild = "\uE90F";
+        private const string GlyphCheck = "\uE73E";
+        private const string GlyphSun = "\uE706";
+        private const string GlyphMoon = "\uE708";
+        private const string GlyphRefresh = "\uE72C";
+        private const string GlyphOpenFolder = "\uE838";
+        private const string GlyphCollapse = "\uE76B";
+        private const string GlyphClose = "\uE8BB";
+        private const string GlyphUp = "\uE70E";
+        private const string GlyphDown = "\uE70D";
+        private const string GlyphLock = "\uE72E";
+        private const string GlyphError = "\uEA39";
+        private const string GlyphClear = "\uE74D";
+
         private string _workspaceRoot;
         private string _currentFilePath;
         private bool _isDirty;
         private bool _isReadOnlyFile;
         private bool _suppressTextEvents;
-        private bool _suppressThemeEvents;
         private bool _suppressFindEvents;
         private bool _suppressQuickEvents;
 
@@ -91,15 +126,18 @@ namespace Era.Ude.Desktop
         private int _lastCursorLine;
         private int _lastCursorCol;
         private int _untitledCounter;
+        private int _lastDiagnosticCount;
         private string _activeSymbolName;
         private string _breadcrumbPlainText;
 
         private bool _isSidebarOpen;
         private SidebarPanelKind _activeSidebarPanel;
+        private double _sidebarWidth;
         private bool _isDockOpen;
+        private double _dockHeight;
         private bool _isFindBarOpen;
         private bool _isQuickSwitcherOpen;
-        private bool _isHeaderMenuExpanded;
+        private bool _isShortcutsOpen;
 
         private StatusBadgeKind _badgeKind;
         private string _badgeLabel;
@@ -109,53 +147,59 @@ namespace Era.Ude.Desktop
         private readonly List<EdkModuleRowInfo> _discoveredEdkModules;
         private readonly List<string> _recentFiles;
 
-        private readonly List<Button> _toolbarButtons;
+        private readonly List<Button> _ghostButtons;
+        private readonly List<Button> _iconButtons;
         private readonly List<TextBlock> _edkHeaderTexts;
+        private readonly List<MenuItem> _syntaxThemeMenuItems;
 
-        // Zone 1: Compact 42px Unified Top Header + Hover-Revealed Menu Strip
+        private Style _ghostStyle;
+        private Style _listItemStyle;
+        private readonly Style _overlayEditorStyle;
+        private readonly Style _dockTabItemStyle;
+
+        // 1. Header
         private readonly Border _topBar;
-        private readonly Button _menuBtn;
-        private StackPanel _headerNormalBrand;
-        private StackPanel _headerActionRow;
-        private readonly Menu _headerMenuStrip;
-        private readonly DispatcherTimer _menuHoverCloseTimer;
+        private readonly TextBlock _brandTitle;
+        private readonly Button _projectWidgetBtn = new Button();
+        private readonly Border _projectBadge = new Border();
+        private readonly TextBlock _projectBadgeText = new TextBlock();
+        private readonly TextBlock _projectNameText = new TextBlock();
+        private readonly TextBlock _projectChevron = new TextBlock();
+        private readonly Menu _menuBar;
         private readonly MenuItem _fileMenuItem;
         private readonly MenuItem _newFromTemplateMenuItem;
         private readonly MenuItem _recentFilesMenuItem;
         private readonly MenuItem _editMenuItem;
-        private readonly MenuItem _samplesMenuItem;
-        private readonly MenuItem _buildRunMenuItem;
         private readonly MenuItem _viewMenuItem;
-        private readonly MenuItem _syntaxThemeMenuItem;
-        private readonly TextBlock _brandTitle;
-        private readonly Button _workspacePillBtn;
-        private readonly TextBlock _workspacePillText;
-        private readonly Border _toolbarSeparator;
+        private readonly MenuItem _runMenuItem;
+        private readonly MenuItem _helpMenuItem;
+        private readonly MenuItem _darkModeMenuItem;
+        private readonly MenuItem _lightModeMenuItem;
+        private readonly MenuItem _wordWrapMenuItem;
+        private readonly Button _searchBoxBtn;
+        private readonly TextBlock _searchBoxGlyph;
+        private readonly TextBlock _searchBoxText;
+        private readonly TextBlock _searchBoxKeys;
+        private readonly Button _checkBtn;
+        private readonly Button _buildBtn;
         private readonly Button _runButton;
-        private readonly Button _quickSwitchBtn;
-        private readonly Border _themeBoxBorder;
-        private readonly TextBlock _themeLabel;
-        private readonly ComboBox _syntaxThemeCombo;
-        private readonly Border _modeSwitchBorder;
-        private readonly Button _darkModeBtn;
-        private readonly Button _lightModeBtn;
+        private readonly Border _headerSeparator;
+        private readonly Button _modeToggleBtn;
 
-        // Zone 2: 40px Left Activity Rail + Collapsible 260px Sidebar Drawer
+        // 2. Rail + sidebar
         private readonly Grid _mainGrid;
         private ColumnDefinition _sidebarCol;
-        private ColumnDefinition _vSplitCol;
         private readonly Border _railBorder;
         private readonly Button _railExplorerBtn;
         private readonly Button _railOutlineBtn;
         private readonly Button _railEdkBtn;
         private readonly Button _railTemplatesBtn;
         private readonly Button _railDockBtn;
-        private readonly Button _railFindBtn;
+        private readonly Button _railShortcutsBtn;
 
         private readonly Border _sidebarBorder;
-        private readonly Grid _sidebarGrid;
-        private readonly Border _sidebarHeaderBorder;
         private readonly TextBlock _sidebarHeaderText;
+        private readonly Button _sidebarOpenFolderBtn;
         private readonly Button _sidebarRefreshBtn;
         private readonly Button _sidebarCollapseBtn;
         private readonly Grid _sidebarContentHost;
@@ -165,17 +209,13 @@ namespace Era.Ude.Desktop
         private readonly ListBox _templatesSidebarList;
         private readonly GridSplitter _vSplit;
 
-        // Zone 3: Breathable Editor Canvas + Pill Tabs + Top-Right Status Pill + Inline Find
+        // 3. Tabs + breadcrumb + editor + find
         private readonly Grid _rightGrid;
-        private RowDefinition _dockSplitterRow;
         private RowDefinition _dockRow;
         private readonly Border _tabStripBar;
         private readonly StackPanel _openTabsPanel;
-        private readonly Button _fontDecBtn;
-        private readonly Button _fontIncBtn;
-        private readonly Button _wrapToggleBtn;
-        private readonly Border _badgeBorder;
-        private readonly TextBlock _badgeText;
+        private readonly Border _breadcrumbBar;
+        private readonly StackPanel _breadcrumbPanel;
 
         private readonly Grid _editorHostGrid;
         private readonly Grid _editorContainer;
@@ -192,13 +232,16 @@ namespace Era.Ude.Desktop
         private ScrollViewer _editorScroll;
 
         private readonly Border _findBarBorder;
+        private readonly Border _findInputBorder;
+        private readonly TextBlock _findGlyph;
         private readonly TextBox _findInput;
+        private readonly TextBlock _findPlaceholder;
         private readonly TextBlock _findMatchLabel;
         private readonly Button _findPrevBtn;
         private readonly Button _findNextBtn;
         private readonly Button _findCloseBtn;
 
-        // Zone 4: Collapsible Bottom Inspector Dock + 26px Footer Strip
+        // 4. Bottom panel
         private readonly GridSplitter _hSplit;
         private readonly Border _dockBorder;
         private readonly Grid _dockGrid;
@@ -216,31 +259,30 @@ namespace Era.Ude.Desktop
         private readonly Border _edkHeaderBorder;
         private readonly ListBox _edkModulesList;
 
+        // 5. Status bar
         private readonly Border _statusBar;
-        private readonly StackPanel _breadcrumbPanel;
-        private readonly TextBlock _statusDividerText;
+        private readonly Button _badgeBtn;
+        private readonly Ellipse _badgeDot;
+        private readonly TextBlock _badgeText;
         private readonly TextBlock _statusText;
-        private readonly Button _footerConsoleBtn;
-        private readonly Button _footerDiagBtn;
-        private readonly Button _footerBytecodeBtn;
-        private readonly Button _footerEdkBtn;
-        private readonly Border _footerRightSep;
         private readonly TextBlock _cursorText;
 
-        // Ctrl+P Quick Switcher Overlay
+        // Overlays
         private readonly Grid _quickOverlay;
         private readonly Border _quickCardBorder;
-        private readonly TextBlock _quickTitleText;
+        private readonly Border _quickInputBorder;
+        private readonly TextBlock _quickGlyph;
         private readonly TextBox _quickSearchInput;
+        private readonly TextBlock _quickPlaceholder;
         private readonly ListBox _quickResultsList;
         private readonly TextBlock _quickHintText;
 
-        private readonly DispatcherTimer _analyzeTimer;
+        private readonly Grid _shortcutsOverlay;
+        private readonly Border _shortcutsCard;
+        private readonly StackPanel _shortcutsList;
+        private readonly TextBlock _shortcutsTitle;
 
-        private readonly Style _flatButtonStyle;
-        private readonly Style _pillButtonStyle;
-        private readonly Style _dockTabItemStyle;
-        private readonly Style _overlayEditorStyle;
+        private readonly DispatcherTimer _analyzeTimer;
 
         public UiColorMode CurrentColorMode { get { return _colorMode; } }
         public SyntaxThemeKind CurrentSyntaxTheme { get { return _syntaxTheme; } }
@@ -260,8 +302,8 @@ namespace Era.Ude.Desktop
         public int RecentFileCount { get { return _recentFiles.Count; } }
         public string WorkspaceRootPath { get { return _workspaceRoot; } }
         public int ActiveHighlightRunCount { get { return _highlightBlock.Inlines.Count; } }
-        public int MenuCount { get { return _headerMenuStrip.Items.Count; } }
-        public bool IsHeaderMenuExpanded { get { return _isHeaderMenuExpanded; } }
+        public int MenuCount { get { return _menuBar.Items.Count; } }
+        public bool IsMenuBarVisible { get { return _menuBar.Visibility == Visibility.Visible; } }
         public bool IsEditorSyntaxHighlighted { get { return _highlightBlock.Inlines.Count > 0; } }
         public string ConsoleText { get { return _consoleBox.Text; } }
         public string EditorText { get { return _editor.Text; } }
@@ -271,6 +313,7 @@ namespace Era.Ude.Desktop
         public bool IsDockOpen { get { return _isDockOpen; } }
         public bool IsFindBarOpen { get { return _isFindBarOpen; } }
         public bool IsQuickSwitcherOpen { get { return _isQuickSwitcherOpen; } }
+        public bool IsShortcutsOverlayOpen { get { return _isShortcutsOpen; } }
         public int CaretIndex { get { return _editor.CaretIndex; } }
         public string SelectedEditorText { get { return _editor.SelectedText; } }
 
@@ -290,31 +333,36 @@ namespace Era.Ude.Desktop
 
             _isSidebarOpen = true;
             _activeSidebarPanel = SidebarPanelKind.Explorer;
+            _sidebarWidth = 250;
             _isDockOpen = false;
-            _isFindBarOpen = false;
-            _isQuickSwitcherOpen = false;
-            _isHeaderMenuExpanded = false;
+            _dockHeight = 210;
 
             _badgeKind = StatusBadgeKind.Ready;
-            _badgeLabel = "READY";
+            _badgeLabel = "Ready";
 
             _openTabs = new List<OpenEditorTab>();
             _discoveredEdkModules = new List<EdkModuleRowInfo>();
             _recentFiles = new List<string>();
-            _toolbarButtons = new List<Button>();
+            _ghostButtons = new List<Button>();
+            _iconButtons = new List<Button>();
             _edkHeaderTexts = new List<TextBlock>();
+            _syntaxThemeMenuItems = new List<MenuItem>();
 
-            _flatButtonStyle = CreateFlatButtonStyle(6.0);
-            _pillButtonStyle = CreateFlatButtonStyle(10.0);
-            _dockTabItemStyle = CreateFlatTabItemStyle();
+            UiPalette initialUi = ThemeManager.GetUiPalette(_colorMode);
+            _ghostStyle = ThemeManager.CreateGhostButtonStyle(initialUi);
+            _listItemStyle = ThemeManager.CreateListItemStyle(initialUi);
             _overlayEditorStyle = CreateOverlayEditorStyle();
+            _dockTabItemStyle = CreateFlatTabItemStyle();
 
-            Title = "ERA UDE — Unified Development Environment (v0.3.0)";
-            Width = 1360;
-            Height = 860;
-            MinWidth = 960;
-            MinHeight = 620;
+            Title = "ERA UDE";
+            Width = 1320;
+            Height = 840;
+            MinWidth = 900;
+            MinHeight = 580;
             FontFamily = new FontFamily("Segoe UI");
+            FontSize = 12.5;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            UseLayoutRounding = true;
 
             ImageSource windowIcon = ProjectTreeHelper.TryLoadWindowIcon(_workspaceRoot);
             if (windowIcon != null)
@@ -323,31 +371,27 @@ namespace Era.Ude.Desktop
             }
 
             _topBar = new Border();
-            _menuBtn = new Button();
-            _headerMenuStrip = new Menu();
-            _menuHoverCloseTimer = new DispatcherTimer();
-            _menuHoverCloseTimer.Interval = TimeSpan.FromMilliseconds(320);
-            _menuHoverCloseTimer.Tick += OnMenuHoverCloseTick;
+            _brandTitle = new TextBlock();
+            _menuBar = new Menu();
             _fileMenuItem = new MenuItem();
             _newFromTemplateMenuItem = new MenuItem();
             _recentFilesMenuItem = new MenuItem();
             _editMenuItem = new MenuItem();
-            _samplesMenuItem = new MenuItem();
-            _buildRunMenuItem = new MenuItem();
             _viewMenuItem = new MenuItem();
-            _syntaxThemeMenuItem = new MenuItem();
-            _brandTitle = new TextBlock();
-            _workspacePillBtn = new Button();
-            _workspacePillText = new TextBlock();
-            _toolbarSeparator = new Border();
+            _runMenuItem = new MenuItem();
+            _helpMenuItem = new MenuItem();
+            _darkModeMenuItem = new MenuItem();
+            _lightModeMenuItem = new MenuItem();
+            _wordWrapMenuItem = new MenuItem();
+            _searchBoxBtn = new Button();
+            _searchBoxGlyph = new TextBlock();
+            _searchBoxText = new TextBlock();
+            _searchBoxKeys = new TextBlock();
+            _checkBtn = new Button();
+            _buildBtn = new Button();
             _runButton = new Button();
-            _quickSwitchBtn = new Button();
-            _themeBoxBorder = new Border();
-            _themeLabel = new TextBlock();
-            _syntaxThemeCombo = new ComboBox();
-            _modeSwitchBorder = new Border();
-            _darkModeBtn = new Button();
-            _lightModeBtn = new Button();
+            _headerSeparator = new Border();
+            _modeToggleBtn = new Button();
 
             _mainGrid = new Grid();
             _railBorder = new Border();
@@ -356,12 +400,11 @@ namespace Era.Ude.Desktop
             _railEdkBtn = new Button();
             _railTemplatesBtn = new Button();
             _railDockBtn = new Button();
-            _railFindBtn = new Button();
+            _railShortcutsBtn = new Button();
 
             _sidebarBorder = new Border();
-            _sidebarGrid = new Grid();
-            _sidebarHeaderBorder = new Border();
             _sidebarHeaderText = new TextBlock();
+            _sidebarOpenFolderBtn = new Button();
             _sidebarRefreshBtn = new Button();
             _sidebarCollapseBtn = new Button();
             _sidebarContentHost = new Grid();
@@ -374,11 +417,8 @@ namespace Era.Ude.Desktop
             _rightGrid = new Grid();
             _tabStripBar = new Border();
             _openTabsPanel = new StackPanel();
-            _fontDecBtn = new Button();
-            _fontIncBtn = new Button();
-            _wrapToggleBtn = new Button();
-            _badgeBorder = new Border();
-            _badgeText = new TextBlock();
+            _breadcrumbBar = new Border();
+            _breadcrumbPanel = new StackPanel();
 
             _editorHostGrid = new Grid();
             _editorContainer = new Grid();
@@ -394,7 +434,10 @@ namespace Era.Ude.Desktop
             _lineNumberScroll = new ScrollViewer();
 
             _findBarBorder = new Border();
+            _findInputBorder = new Border();
+            _findGlyph = new TextBlock();
             _findInput = new TextBox();
+            _findPlaceholder = new TextBlock();
             _findMatchLabel = new TextBlock();
             _findPrevBtn = new Button();
             _findNextBtn = new Button();
@@ -418,22 +461,25 @@ namespace Era.Ude.Desktop
             _edkModulesList = new ListBox();
 
             _statusBar = new Border();
-            _breadcrumbPanel = new StackPanel();
-            _statusDividerText = new TextBlock();
+            _badgeBtn = new Button();
+            _badgeDot = new Ellipse();
+            _badgeText = new TextBlock();
             _statusText = new TextBlock();
-            _footerConsoleBtn = new Button();
-            _footerDiagBtn = new Button();
-            _footerBytecodeBtn = new Button();
-            _footerEdkBtn = new Button();
-            _footerRightSep = new Border();
             _cursorText = new TextBlock();
 
             _quickOverlay = new Grid();
             _quickCardBorder = new Border();
-            _quickTitleText = new TextBlock();
+            _quickInputBorder = new Border();
+            _quickGlyph = new TextBlock();
             _quickSearchInput = new TextBox();
+            _quickPlaceholder = new TextBlock();
             _quickResultsList = new ListBox();
             _quickHintText = new TextBlock();
+
+            _shortcutsOverlay = new Grid();
+            _shortcutsCard = new Border();
+            _shortcutsList = new StackPanel();
+            _shortcutsTitle = new TextBlock();
 
             _analyzeTimer = new DispatcherTimer();
             _analyzeTimer.Interval = TimeSpan.FromMilliseconds(250);
@@ -446,7 +492,12 @@ namespace Era.Ude.Desktop
             ApplyDockState();
             RefreshWorkspaceTree();
             LoadSampleSnippet();
+            SetStatusMessage("Ready");
         }
+
+        // =====================================================================
+        // Public API (used by tests and by the menus / shortcuts)
+        // =====================================================================
 
         public IList<string> GetDiscoveredEdkModuleNames()
         {
@@ -462,14 +513,12 @@ namespace Era.Ude.Desktop
         {
             _colorMode = mode;
             _syntaxTheme = ThemeManager.ResolveAutoSyntaxTheme(mode, _syntaxTheme);
-            SyncThemeComboSelection();
             ApplyTheme();
         }
 
         public void SetSyntaxTheme(SyntaxThemeKind theme)
         {
             _syntaxTheme = theme;
-            SyncThemeComboSelection();
             ApplyTheme();
         }
 
@@ -512,8 +561,7 @@ namespace Era.Ude.Desktop
             {
                 _highlightBlock.Width = _editorScroll.ViewportWidth;
             }
-            _wrapToggleBtn.Content = enabled ? "Wrap: On" : "Wrap: Off";
-            ApplyWrapButtonTheme(ThemeManager.GetUiPalette(_colorMode));
+            _wordWrapMenuItem.IsChecked = enabled;
             RefreshSyntaxHighlighting();
             UpdateActiveLineBand();
         }
@@ -522,7 +570,6 @@ namespace Era.Ude.Desktop
         {
             _isSidebarOpen = open;
             ApplySidebarState();
-            ApplyRailButtonThemes(ThemeManager.GetUiPalette(_colorMode));
         }
 
         public void ToggleSidebar()
@@ -539,14 +586,12 @@ namespace Era.Ude.Desktop
             _activeSidebarPanel = panel;
             _isSidebarOpen = true;
             ApplySidebarState();
-            ApplyRailButtonThemes(ThemeManager.GetUiPalette(_colorMode));
         }
 
         public void SetDockOpen(bool open)
         {
             _isDockOpen = open;
             ApplyDockState();
-            UpdateFooterDockPills();
         }
 
         public void ToggleDock()
@@ -566,6 +611,7 @@ namespace Era.Ude.Desktop
                 _findInput.Text = _editor.SelectedText;
                 _suppressFindEvents = false;
             }
+            UpdatePlaceholder(_findInput, _findPlaceholder);
             _findInput.Focus();
             _findInput.SelectAll();
             UpdateFindMatchCountLabel(_findInput.Text);
@@ -595,19 +641,44 @@ namespace Era.Ude.Desktop
 
         public void OpenQuickSwitcher()
         {
+            CloseShortcutsOverlay();
             _isQuickSwitcherOpen = true;
             _quickOverlay.Visibility = Visibility.Visible;
             _suppressQuickEvents = true;
             _quickSearchInput.Text = string.Empty;
             _suppressQuickEvents = false;
+            UpdatePlaceholder(_quickSearchInput, _quickPlaceholder);
             PopulateQuickSwitcherList(string.Empty);
             _quickSearchInput.Focus();
         }
 
         public void CloseQuickSwitcher()
         {
+            if (!_isQuickSwitcherOpen)
+            {
+                return;
+            }
             _isQuickSwitcherOpen = false;
             _quickOverlay.Visibility = Visibility.Collapsed;
+            _editor.Focus();
+        }
+
+        public void OpenShortcutsOverlay()
+        {
+            CloseQuickSwitcher();
+            _isShortcutsOpen = true;
+            _shortcutsOverlay.Visibility = Visibility.Visible;
+            _shortcutsCard.Focus();
+        }
+
+        public void CloseShortcutsOverlay()
+        {
+            if (!_isShortcutsOpen)
+            {
+                return;
+            }
+            _isShortcutsOpen = false;
+            _shortcutsOverlay.Visibility = Visibility.Collapsed;
             _editor.Focus();
         }
 
@@ -634,7 +705,6 @@ namespace Era.Ude.Desktop
                 _bottomTabs.SelectedIndex = index;
                 SetDockOpen(true);
                 UpdateDockTabStyles();
-                UpdateFooterDockPills();
             }
         }
 
@@ -650,10 +720,10 @@ namespace Era.Ude.Desktop
                 return;
             }
             _workspaceRoot = fullDir;
-            UpdateWorkspacePillLabel();
             RefreshWorkspaceTree();
+            UpdateProjectWidget();
             RebuildBreadcrumbUi();
-            _statusText.Text = "Workspace: " + _workspaceRoot + " \u2022 EDK 0.3.0";
+            SetStatusMessage("Opened folder " + GetWorkspaceDisplayName());
         }
 
         public bool SaveFileToPath(string targetPath)
@@ -694,12 +764,12 @@ namespace Era.Ude.Desktop
                 UpdateFileHeader();
                 RefreshWorkspaceTree();
                 RunAnalyze();
-                _statusText.Text = "Saved " + System.IO.Path.GetFileName(fullPath);
+                SetStatusMessage("Saved " + System.IO.Path.GetFileName(fullPath));
                 return true;
             }
             catch (Exception ex)
             {
-                _statusText.Text = "Save error: " + ex.Message;
+                SetStatusMessage("Could not save: " + ex.Message);
                 return false;
             }
         }
@@ -714,7 +784,7 @@ namespace Era.Ude.Desktop
                 ? blank.Code
                 : "// New ERA source file\r\nfunction main {\r\n    print 0;\r\n}\r\n";
             OpenOrActivateTab(key, null, title, code, false, true);
-            _statusText.Text = "Created " + title;
+            SetStatusMessage("New file");
         }
 
         public bool LoadTemplateById(string templateId)
@@ -731,14 +801,14 @@ namespace Era.Ude.Desktop
             string title = string.IsNullOrEmpty(tmpl.SuggestedFileName) ? (tmpl.Id + ".era") : tmpl.SuggestedFileName;
             string key = "template://" + tmpl.Id;
             OpenOrActivateTab(key, null, title, tmpl.Code, false, true);
-            _statusText.Text = "Loaded template: " + tmpl.DisplayName + " (" + title + ")";
+            SetStatusMessage("Opened template " + tmpl.DisplayName);
             return true;
         }
 
         public void ClearConsole()
         {
             _consoleBox.Clear();
-            _statusText.Text = "Console cleared";
+            SetStatusMessage("Output cleared");
         }
 
         public void RunProgram()
@@ -746,705 +816,658 @@ namespace Era.Ude.Desktop
             RunCurrentProgram();
         }
 
+        public void NewFile()
+        {
+            CreateNewUntitledFile();
+        }
+
+        // =====================================================================
+        // Theme
+        // =====================================================================
+
         public void ApplyTheme()
         {
             UiPalette ui = ThemeManager.GetUiPalette(_colorMode);
             SyntaxPalette syn = ThemeManager.GetSyntaxPalette(_syntaxTheme);
 
+            _ghostStyle = ThemeManager.CreateGhostButtonStyle(ui);
+            _listItemStyle = ThemeManager.CreateListItemStyle(ui);
+
+            Resources[typeof(ScrollBar)] = ThemeManager.CreateScrollBarStyle(ui);
+            Resources[typeof(ToolTip)] = ThemeManager.CreateToolTipStyle(ui);
+            Resources[SystemColors.ControlBrushKey] = ui.Editor;
+
             Background = ui.Chrome;
             Foreground = ui.Text;
+            NativeTitleBar.SetDarkMode(this, _colorMode == UiColorMode.Dark);
 
-            // Zone 1: Unified 42px Top Header
-            _topBar.Background = ui.Chrome;
-            _topBar.BorderBrush = ui.Border;
-            _menuBtn.Background = ui.PillSurface;
-            _menuBtn.Foreground = ui.Text;
-            _menuBtn.BorderBrush = ui.Border;
-            _brandTitle.Foreground = ui.Text;
-
-            _workspacePillBtn.Background = ui.PillSurface;
-            _workspacePillBtn.BorderBrush = ui.Border;
-            _workspacePillText.Foreground = ui.Muted;
-
-            _toolbarSeparator.Background = ui.Border;
-
-            for (int i = 0; i < _toolbarButtons.Count; i++)
+            for (int i = 0; i < _ghostButtons.Count; i++)
             {
-                Button btn = _toolbarButtons[i];
-                btn.Background = ui.PillSurface;
+                Button btn = _ghostButtons[i];
+                btn.Style = _ghostStyle;
+                btn.Background = Brushes.Transparent;
                 btn.Foreground = ui.Text;
-                btn.BorderBrush = ui.Border;
+                btn.BorderBrush = Brushes.Transparent;
+            }
+            for (int i = 0; i < _iconButtons.Count; i++)
+            {
+                Button btn = _iconButtons[i];
+                btn.Style = _ghostStyle;
+                btn.Background = Brushes.Transparent;
+                btn.Foreground = ui.Muted;
+                btn.BorderBrush = Brushes.Transparent;
             }
 
+            // 1. Header
+            _topBar.Background = ui.Chrome;
+            _topBar.BorderBrush = ui.Border;
+            _brandTitle.Foreground = ui.Text;
+            _projectWidgetBtn.Style = _ghostStyle;
+            _projectWidgetBtn.Background = Brushes.Transparent;
+            _projectWidgetBtn.Foreground = ui.Text;
+            _projectBadge.Background = ui.Accent;
+            _projectBadgeText.Foreground = ui.AccentFg;
+            _projectNameText.Foreground = ui.Text;
+            _projectChevron.Foreground = ui.Muted;
+
+            _menuBar.Style = ThemeManager.CreateTopMenuStyle(ui);
+            _menuBar.Background = Brushes.Transparent;
+            _menuBar.BorderThickness = new Thickness(0);
+            _menuBar.Padding = new Thickness(0);
+            ApplyMenuTreeStyles(_menuBar.Items, ui);
+
+            _searchBoxBtn.Style = _ghostStyle;
+            _searchBoxBtn.Background = ui.PillSurface;
+            _searchBoxBtn.BorderBrush = ui.Border;
+            _searchBoxGlyph.Foreground = ui.Muted;
+            _searchBoxText.Foreground = ui.Muted;
+            _searchBoxKeys.Foreground = ui.Muted;
+
+            _runButton.Style = _ghostStyle;
             _runButton.Background = ui.Accent;
             _runButton.Foreground = ui.AccentFg;
             _runButton.BorderBrush = ui.Accent;
 
-            _quickSwitchBtn.Background = ui.PillSurface;
-            _quickSwitchBtn.Foreground = ui.Muted;
-            _quickSwitchBtn.BorderBrush = ui.Border;
+            _headerSeparator.Background = ui.Border;
+            ConfigureModeToggleContent();
 
-            _themeBoxBorder.Background = ui.Panel;
-            _themeBoxBorder.BorderBrush = ui.Border;
-            _themeLabel.Foreground = ui.Muted;
-
-            _syntaxThemeCombo.Style = ThemeManager.CreateComboBoxStyle(ui);
-            Style comboItemStyle = ThemeManager.CreateComboBoxItemStyle(ui);
-            _syntaxThemeCombo.ItemContainerStyle = comboItemStyle;
-            _syntaxThemeCombo.Background = ui.Panel;
-            _syntaxThemeCombo.Foreground = ui.Text;
-            _syntaxThemeCombo.BorderBrush = ui.Border;
-            ApplyControlSelectionColors(_syntaxThemeCombo, ui);
-            for (int i = 0; i < _syntaxThemeCombo.Items.Count; i++)
-            {
-                var cbi = _syntaxThemeCombo.Items[i] as ComboBoxItem;
-                if (cbi != null)
-                {
-                    cbi.ClearValue(Control.BackgroundProperty);
-                    cbi.ClearValue(Control.ForegroundProperty);
-                    cbi.Style = comboItemStyle;
-                }
-            }
-
-            _modeSwitchBorder.Background = ui.Panel;
-            _modeSwitchBorder.BorderBrush = ui.Border;
-            if (_colorMode == UiColorMode.Dark)
-            {
-                _darkModeBtn.Background = ui.AccentSoft;
-                _darkModeBtn.Foreground = ui.Accent;
-                _darkModeBtn.BorderBrush = Brushes.Transparent;
-                _lightModeBtn.Background = Brushes.Transparent;
-                _lightModeBtn.Foreground = ui.Muted;
-                _lightModeBtn.BorderBrush = Brushes.Transparent;
-            }
-            else
-            {
-                _lightModeBtn.Background = ui.AccentSoft;
-                _lightModeBtn.Foreground = ui.Accent;
-                _lightModeBtn.BorderBrush = Brushes.Transparent;
-                _darkModeBtn.Background = Brushes.Transparent;
-                _darkModeBtn.Foreground = ui.Muted;
-                _darkModeBtn.BorderBrush = Brushes.Transparent;
-            }
-
-            _headerMenuStrip.Style = ThemeManager.CreateTopMenuStyle(ui);
-            _headerMenuStrip.Background = Brushes.Transparent;
-            _headerMenuStrip.BorderThickness = new Thickness(0);
-            _headerMenuStrip.Padding = new Thickness(0);
-            ApplyMenuTreeStyles(_headerMenuStrip.Items, ui);
-
-            // Zone 2: 40px Activity Rail + Single 260px Sidebar Drawer
-            _railBorder.Background = ui.RailSurface;
+            // 2. Rail + sidebar
+            _railBorder.Background = ui.Chrome;
             _railBorder.BorderBrush = ui.Border;
             ApplyRailButtonThemes(ui);
 
-            _sidebarBorder.Background = ui.Panel;
+            _sidebarBorder.Background = ui.Chrome;
             _sidebarBorder.BorderBrush = ui.Border;
-            _sidebarHeaderBorder.Background = ui.Chrome;
-            _sidebarHeaderBorder.BorderBrush = ui.Border;
-            _sidebarHeaderText.Foreground = ui.Muted;
-            _sidebarRefreshBtn.Background = ui.PillSurface;
-            _sidebarRefreshBtn.Foreground = ui.Muted;
-            _sidebarRefreshBtn.BorderBrush = ui.Border;
-            _sidebarCollapseBtn.Background = ui.PillSurface;
-            _sidebarCollapseBtn.Foreground = ui.Muted;
-            _sidebarCollapseBtn.BorderBrush = ui.Border;
+            _sidebarHeaderText.Foreground = ui.Text;
 
-            ApplyControlSelectionColors(_fileTree, ui);
             ProjectTreeHelper.ApplyTreeTheme(_fileTree, ui);
+            _fileTree.Background = Brushes.Transparent;
 
-            _outlineList.Background = ui.Panel;
-            _outlineList.Foreground = syn.Function;
-            ApplyControlSelectionColors(_outlineList, ui);
-            for (int i = 0; i < _outlineList.Items.Count; i++)
-            {
-                var item = _outlineList.Items[i] as ListBoxItem;
-                if (item != null)
-                {
-                    item.Foreground = syn.Function;
-                }
-            }
-
-            _edkSidebarList.Background = ui.Panel;
-            _edkSidebarList.Foreground = ui.Text;
-            ApplyControlSelectionColors(_edkSidebarList, ui);
+            ThemeList(_outlineList, ui);
+            ThemeList(_edkSidebarList, ui);
+            ThemeList(_templatesSidebarList, ui);
             RebuildEdkSidebarUi();
-
-            _templatesSidebarList.Background = ui.Panel;
-            _templatesSidebarList.Foreground = ui.Text;
-            ApplyControlSelectionColors(_templatesSidebarList, ui);
             RebuildTemplatesSidebarUi();
+            RebuildOutlineItemsTheme(syn, ui);
 
-            _vSplit.Background = ui.Border;
-            _hSplit.Background = ui.Border;
+            _vSplit.Background = Brushes.Transparent;
+            _hSplit.Background = Brushes.Transparent;
 
-            // Zone 3: Tab Strip + Status Badge + Editor + Inline Find Bar
-            _tabStripBar.Background = ui.Panel;
+            // 3. Tabs + breadcrumb + editor
+            _tabStripBar.Background = ui.Chrome;
             _tabStripBar.BorderBrush = ui.Border;
-            _fontDecBtn.Background = ui.PillSurface;
-            _fontDecBtn.Foreground = ui.Muted;
-            _fontDecBtn.BorderBrush = ui.Border;
-            _fontIncBtn.Background = ui.PillSurface;
-            _fontIncBtn.Foreground = ui.Muted;
-            _fontIncBtn.BorderBrush = ui.Border;
-            ApplyWrapButtonTheme(ui);
-            ApplyBadgeTheme(ui);
             RebuildOpenTabsUi();
+
+            _breadcrumbBar.Background = ui.Editor;
 
             _editorContainer.Background = ui.Editor;
             _editorBackdropBorder.Background = ui.Editor;
-            _gutterBorder.Background = ui.Panel;
-            _gutterBorder.BorderBrush = ui.Border;
-            _lineNumberScroll.Background = ui.Panel;
+            _gutterBorder.Background = ui.Editor;
+            _lineNumberScroll.Background = ui.Editor;
             _lineNumbers.Foreground = ui.Muted;
 
             _activeLineBand.Background = ui.ActiveLine;
-            _activeLineBand.BorderBrush = ui.Accent;
+            _activeLineBand.BorderBrush = Brushes.Transparent;
 
             _editor.Background = Brushes.Transparent;
             _editor.Foreground = Brushes.Transparent;
             _editor.CaretBrush = ui.Accent;
-            _editor.SelectionBrush = ui.Accent;
-            _editor.SelectionOpacity = 0.28;
+            _editor.SelectionBrush = ui.Selection;
+            _editor.SelectionOpacity = 0.6;
 
             _findBarBorder.Background = ui.Panel;
             _findBarBorder.BorderBrush = ui.Border;
-            _findInput.Background = ui.Editor;
-            _findInput.Foreground = ui.Text;
-            _findInput.BorderBrush = ui.Border;
-            _findInput.CaretBrush = ui.Accent;
+            ThemeInputBox(_findInputBorder, _findInput, _findPlaceholder, _findGlyph, ui);
             _findMatchLabel.Foreground = ui.Muted;
-            _findPrevBtn.Background = ui.PillSurface;
-            _findPrevBtn.Foreground = ui.Text;
-            _findPrevBtn.BorderBrush = ui.Border;
-            _findNextBtn.Background = ui.PillSurface;
-            _findNextBtn.Foreground = ui.Text;
-            _findNextBtn.BorderBrush = ui.Border;
-            _findCloseBtn.Background = ui.PillSurface;
-            _findCloseBtn.Foreground = ui.Muted;
-            _findCloseBtn.BorderBrush = ui.Border;
 
             RefreshSyntaxHighlighting();
             UpdateActiveLineBand();
 
-            // Zone 4: Collapsible Bottom Dock + 26px Footer Strip
-            _dockBorder.Background = ui.Panel;
+            // 4. Bottom panel
+            _dockBorder.Background = ui.Chrome;
             _dockBorder.BorderBrush = ui.Border;
             _bottomTabs.Style = CreateDockTabControlStyle(ui);
-            _bottomTabs.Background = ui.Panel;
+            _bottomTabs.Background = ui.Chrome;
             _bottomTabs.BorderBrush = ui.Border;
-            _clearConsoleBtn.Background = ui.PillSurface;
-            _clearConsoleBtn.Foreground = ui.Muted;
-            _clearConsoleBtn.BorderBrush = ui.Border;
-            _collapseDockBtn.Background = ui.PillSurface;
-            _collapseDockBtn.Foreground = ui.Muted;
-            _collapseDockBtn.BorderBrush = ui.Border;
             UpdateDockTabStyles();
 
             _consoleBox.Background = ui.Editor;
             _consoleBox.Foreground = ui.Text;
             _consoleBox.CaretBrush = ui.Accent;
+            _consoleBox.SelectionBrush = ui.Selection;
 
+            ThemeList(_diagnosticsList, ui);
             _diagnosticsList.Background = ui.Editor;
-            _diagnosticsList.Foreground = ui.Error;
-            ApplyControlSelectionColors(_diagnosticsList, ui);
-            for (int i = 0; i < _diagnosticsList.Items.Count; i++)
-            {
-                var item = _diagnosticsList.Items[i] as ListBoxItem;
-                if (item != null)
-                {
-                    item.Foreground = ui.Error;
-                }
-            }
 
             _bytecodeBox.Background = ui.Editor;
             _bytecodeBox.Foreground = syn.Operator;
             _bytecodeBox.CaretBrush = ui.Accent;
+            _bytecodeBox.SelectionBrush = ui.Selection;
 
             _edkModulesContainer.Background = ui.Editor;
-            _edkHeaderBorder.Background = ui.Panel;
+            _edkHeaderBorder.Background = ui.Editor;
             _edkHeaderBorder.BorderBrush = ui.Border;
             for (int i = 0; i < _edkHeaderTexts.Count; i++)
             {
                 _edkHeaderTexts[i].Foreground = ui.Muted;
             }
+            ThemeList(_edkModulesList, ui);
             _edkModulesList.Background = ui.Editor;
-            _edkModulesList.Foreground = ui.Text;
-            ApplyControlSelectionColors(_edkModulesList, ui);
             RebuildEdkModulesUi();
 
+            // 5. Status bar
             _statusBar.Background = ui.Chrome;
             _statusBar.BorderBrush = ui.Border;
-            _statusDividerText.Foreground = ui.Border;
             _statusText.Foreground = ui.Muted;
-            _footerRightSep.Background = ui.Border;
             _cursorText.Foreground = ui.Muted;
+            ApplyBadgeTheme(ui);
             RebuildBreadcrumbUi();
-            UpdateFooterDockPills();
             UpdateStatusBarRight();
 
-            // Quick Switcher Overlay
+            // Overlays
+            _quickOverlay.Background = new SolidColorBrush(_colorMode == UiColorMode.Dark
+                ? Color.FromArgb(140, 4, 6, 10)
+                : Color.FromArgb(90, 15, 23, 42));
             _quickCardBorder.Background = ui.Panel;
-            _quickCardBorder.BorderBrush = ui.Accent;
-            _quickTitleText.Foreground = ui.Muted;
-            _quickSearchInput.Background = ui.Editor;
-            _quickSearchInput.Foreground = ui.Text;
-            _quickSearchInput.BorderBrush = ui.Border;
-            _quickSearchInput.CaretBrush = ui.Accent;
-            _quickResultsList.Background = ui.Editor;
-            _quickResultsList.Foreground = ui.Text;
-            ApplyControlSelectionColors(_quickResultsList, ui);
+            _quickCardBorder.BorderBrush = ui.Border;
+            ThemeInputBox(_quickInputBorder, _quickSearchInput, _quickPlaceholder, _quickGlyph, ui);
+            ThemeList(_quickResultsList, ui);
             _quickHintText.Foreground = ui.Muted;
             if (_isQuickSwitcherOpen)
             {
                 PopulateQuickSwitcherList(_quickSearchInput.Text);
             }
+
+            _shortcutsOverlay.Background = _quickOverlay.Background;
+            _shortcutsCard.Background = ui.Panel;
+            _shortcutsCard.BorderBrush = ui.Border;
+            _shortcutsTitle.Foreground = ui.Text;
+            BuildShortcutsList(ui);
+
+            SyncViewMenuChecks();
         }
+
+        private void ThemeList(ListBox list, UiPalette ui)
+        {
+            list.Background = Brushes.Transparent;
+            list.Foreground = ui.Text;
+            list.BorderThickness = new Thickness(0);
+            list.ItemContainerStyle = _listItemStyle;
+            list.Resources[typeof(ListBoxItem)] = _listItemStyle;
+            for (int i = 0; i < list.Items.Count; i++)
+            {
+                var item = list.Items[i] as ListBoxItem;
+                if (item != null)
+                {
+                    item.Style = _listItemStyle;
+                }
+            }
+        }
+
+        private static void ThemeInputBox(Border host, TextBox input, TextBlock placeholder, TextBlock glyph, UiPalette ui)
+        {
+            host.Background = ui.Editor;
+            host.BorderBrush = ui.Border;
+            input.Background = Brushes.Transparent;
+            input.Foreground = ui.Text;
+            input.CaretBrush = ui.Accent;
+            input.SelectionBrush = ui.Accent;
+            placeholder.Foreground = ui.Muted;
+            glyph.Foreground = ui.Muted;
+        }
+
+        private void ConfigureModeToggleContent()
+        {
+            bool dark = _colorMode == UiColorMode.Dark;
+            _modeToggleBtn.Content = CreateGlyph(dark ? GlyphSun : GlyphMoon, 14);
+            _modeToggleBtn.ToolTip = dark ? "Switch to light theme" : "Switch to dark theme";
+        }
+
+        private void SyncViewMenuChecks()
+        {
+            _darkModeMenuItem.IsChecked = _colorMode == UiColorMode.Dark;
+            _lightModeMenuItem.IsChecked = _colorMode == UiColorMode.Light;
+            _wordWrapMenuItem.IsChecked = _wordWrapEnabled;
+            for (int i = 0; i < _syntaxThemeMenuItems.Count; i++)
+            {
+                MenuItem mi = _syntaxThemeMenuItems[i];
+                mi.IsChecked = mi.Tag is SyntaxThemeKind && (SyntaxThemeKind)mi.Tag == _syntaxTheme;
+            }
+        }
+
+        // =====================================================================
+        // Layout
+        // =====================================================================
 
         private void BuildLayout()
         {
             var rootGrid = new Grid();
-            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) }); // Zone 1: 42px Unified Top Header
-            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Zone 2+3+4 Workspace
-            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) }); // Zone 4 Footer: 26px Status + Breadcrumb + Dock Pills
+            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(44) });
+            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
 
-            // ------------------------------------------------------------
-            // ZONE 1: Single Compact 42px Unified Top Header
-            // ------------------------------------------------------------
-            BuildHamburgerMenu();
-            _topBar.Height = 42;
-            _topBar.BorderThickness = new Thickness(0, 0, 0, 1);
-            _topBar.Padding = new Thickness(10, 0, 10, 0);
-
-            var topGrid = new Grid();
-            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            // Left: Menu Button (hover to smoothly reveal top menu) + Logo + ERA UDE + Workspace Pill
-            _headerNormalBrand = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            _menuBtn.Content = "\u2630";
-            _menuBtn.Style = _flatButtonStyle;
-            _menuBtn.Width = 28;
-            _menuBtn.Height = 26;
-            _menuBtn.FontSize = 13;
-            _menuBtn.Margin = new Thickness(0, 0, 8, 0);
-            _menuBtn.BorderThickness = new Thickness(1);
-            _menuBtn.Cursor = Cursors.Hand;
-            _menuBtn.ToolTip = "Hover or click to reveal Menus (File, Edit, Samples & EDK, Build & Run, View)";
-            _menuBtn.MouseEnter += delegate { ExpandHeaderMenu(true); };
-            _menuBtn.MouseLeave += delegate { ScheduleHeaderMenuCollapse(); };
-            _menuBtn.Click += delegate { ExpandHeaderMenu(!_isHeaderMenuExpanded); };
-
-            var leftCluster = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            leftCluster.Children.Add(_menuBtn);
-
-            ImageSource brandLogo = ProjectTreeHelper.TryLoadIconWithFallback(_workspaceRoot, "era-logo-32.png", "era-logo-16.png");
-            if (brandLogo != null)
-            {
-                _headerNormalBrand.Children.Add(new Image
-                {
-                    Source = brandLogo,
-                    Width = 20,
-                    Height = 20,
-                    Margin = new Thickness(0, 0, 7, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-            }
-
-            _brandTitle.Text = "ERA UDE";
-            _brandTitle.FontWeight = FontWeights.Bold;
-            _brandTitle.FontSize = 13.5;
-            _brandTitle.VerticalAlignment = VerticalAlignment.Center;
-            _brandTitle.Margin = new Thickness(0, 0, 8, 0);
-            _headerNormalBrand.Children.Add(_brandTitle);
-
-            _workspacePillBtn.Style = _pillButtonStyle;
-            _workspacePillBtn.BorderThickness = new Thickness(1);
-            _workspacePillBtn.Padding = new Thickness(9, 3, 9, 3);
-            _workspacePillBtn.Margin = new Thickness(0, 0, 10, 0);
-            _workspacePillBtn.Cursor = Cursors.Hand;
-            _workspacePillBtn.ToolTip = "Click to switch Workspace Folder (Ctrl+Shift+O)";
-            _workspacePillBtn.Click += delegate { OpenWorkspaceFolderPrompt(); };
-            _workspacePillText.FontFamily = new FontFamily("Consolas");
-            _workspacePillText.FontSize = 11;
-            _workspacePillText.FontWeight = FontWeights.SemiBold;
-            _workspacePillBtn.Content = _workspacePillText;
-            UpdateWorkspacePillLabel();
-            _headerNormalBrand.Children.Add(_workspacePillBtn);
-            leftCluster.Children.Add(_headerNormalBrand);
-
-            Grid.SetColumn(leftCluster, 0);
-            topGrid.Children.Add(leftCluster);
-
-            // Center-Right Action Pills + Hover-Revealed Inline Menu Strip
-            var centerHostGrid = new Grid
-            {
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            _headerActionRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Left
-            };
-
-            Button newDropBtn = AddToolbarButton(_headerActionRow, "New \u25BE", null);
-            newDropBtn.Click += delegate { OpenToolbarDropdown(newDropBtn, BuildNewDropdownMenu()); };
-
-            Button sampleDropBtn = AddToolbarButton(_headerActionRow, "Sample \u25BE", null);
-            sampleDropBtn.Click += delegate { OpenToolbarDropdown(sampleDropBtn, BuildSampleDropdownMenu()); };
-
-            Button openDropBtn = AddToolbarButton(_headerActionRow, "Open \u25BE", null);
-            openDropBtn.Click += delegate { OpenToolbarDropdown(openDropBtn, BuildOpenDropdownMenu()); };
-
-            Button saveDropBtn = AddToolbarButton(_headerActionRow, "Save \u25BE", null);
-            saveDropBtn.Click += delegate { OpenToolbarDropdown(saveDropBtn, BuildSaveDropdownMenu()); };
-
-            _toolbarSeparator.Width = 1;
-            _toolbarSeparator.Height = 16;
-            _toolbarSeparator.Margin = new Thickness(3, 0, 7, 0);
-            _toolbarSeparator.VerticalAlignment = VerticalAlignment.Center;
-            _headerActionRow.Children.Add(_toolbarSeparator);
-
-            Button checkBtn = AddToolbarButton(_headerActionRow, "Check", delegate { RunAnalyze(); });
-            checkBtn.ToolTip = "Check Syntax & Semantics (F7)";
-
-            Button buildBtn = AddToolbarButton(_headerActionRow, "Build", delegate { BuildCurrentErab(); });
-            buildBtn.ToolTip = "Build .erab Bytecode (Ctrl+B)";
-
-            _runButton.Content = "\u25B6 Run (F5)";
-            _runButton.Style = _flatButtonStyle;
-            _runButton.FontWeight = FontWeights.SemiBold;
-            _runButton.FontSize = 11.5;
-            _runButton.Margin = new Thickness(0, 0, 4, 0);
-            _runButton.Padding = new Thickness(10, 4, 10, 4);
-            _runButton.BorderThickness = new Thickness(1);
-            _runButton.Cursor = Cursors.Hand;
-            _runButton.ToolTip = "Compile & Execute on EVM (F5)";
-            _runButton.Click += delegate { RunCurrentProgram(); };
-            _headerActionRow.Children.Add(_runButton);
-
-            _headerMenuStrip.Visibility = Visibility.Collapsed;
-            _headerMenuStrip.Opacity = 0.0;
-            _headerMenuStrip.VerticalAlignment = VerticalAlignment.Center;
-            _headerMenuStrip.HorizontalAlignment = HorizontalAlignment.Left;
-            _headerMenuStrip.MouseEnter += delegate { _menuHoverCloseTimer.Stop(); };
-            _headerMenuStrip.MouseLeave += delegate { ScheduleHeaderMenuCollapse(); };
-
-            centerHostGrid.Children.Add(_headerActionRow);
-            centerHostGrid.Children.Add(_headerMenuStrip);
-
-            Grid.SetColumn(centerHostGrid, 1);
-            topGrid.Children.Add(centerHostGrid);
-
-            // Far-Right Utilities: Search (Ctrl+P) + Theme Combo + Dark/Light Mode Toggle
-            var rightControls = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            _quickSwitchBtn.Content = "Search (Ctrl+P)";
-            _quickSwitchBtn.Style = _flatButtonStyle;
-            _quickSwitchBtn.FontFamily = new FontFamily("Consolas");
-            _quickSwitchBtn.FontSize = 11;
-            _quickSwitchBtn.Padding = new Thickness(8, 3, 8, 3);
-            _quickSwitchBtn.Margin = new Thickness(0, 0, 7, 0);
-            _quickSwitchBtn.BorderThickness = new Thickness(1);
-            _quickSwitchBtn.Cursor = Cursors.Hand;
-            _quickSwitchBtn.ToolTip = "Quick Switcher: Files, EDK, Templates & Commands (Ctrl+P)";
-            _quickSwitchBtn.Click += delegate { OpenQuickSwitcher(); };
-            rightControls.Children.Add(_quickSwitchBtn);
-
-            _themeBoxBorder.CornerRadius = new CornerRadius(6);
-            _themeBoxBorder.BorderThickness = new Thickness(1);
-            _themeBoxBorder.Padding = new Thickness(6, 1, 3, 1);
-            _themeBoxBorder.Margin = new Thickness(0, 0, 7, 0);
-            var themeRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _themeLabel.Text = "Theme:";
-            _themeLabel.FontSize = 11;
-            _themeLabel.VerticalAlignment = VerticalAlignment.Center;
-            _themeLabel.Margin = new Thickness(0, 0, 4, 0);
-            themeRow.Children.Add(_themeLabel);
-
-            _syntaxThemeCombo.Width = 116;
-            _syntaxThemeCombo.FontSize = 11;
-            _syntaxThemeCombo.BorderThickness = new Thickness(0);
-            _syntaxThemeCombo.VerticalAlignment = VerticalAlignment.Center;
-            SyntaxThemeKind[] allThemes = ThemeManager.GetAllSyntaxThemes();
-            for (int i = 0; i < allThemes.Length; i++)
-            {
-                var cbi = new ComboBoxItem
-                {
-                    Content = ThemeManager.GetDisplayName(allThemes[i]),
-                    Tag = allThemes[i]
-                };
-                _syntaxThemeCombo.Items.Add(cbi);
-            }
-            _syntaxThemeCombo.SelectedIndex = 0;
-            themeRow.Children.Add(_syntaxThemeCombo);
-            _themeBoxBorder.Child = themeRow;
-            rightControls.Children.Add(_themeBoxBorder);
-
-            _modeSwitchBorder.CornerRadius = new CornerRadius(11);
-            _modeSwitchBorder.BorderThickness = new Thickness(1);
-            _modeSwitchBorder.Padding = new Thickness(2);
-            var modeRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _darkModeBtn.Content = "Dark";
-            _darkModeBtn.Style = _pillButtonStyle;
-            _darkModeBtn.FontSize = 11;
-            _darkModeBtn.FontWeight = FontWeights.SemiBold;
-            _darkModeBtn.Padding = new Thickness(8, 2, 8, 2);
-            _darkModeBtn.BorderThickness = new Thickness(0);
-            _darkModeBtn.Cursor = Cursors.Hand;
-            _darkModeBtn.Click += delegate { SetColorMode(UiColorMode.Dark); };
-
-            _lightModeBtn.Content = "Light";
-            _lightModeBtn.Style = _pillButtonStyle;
-            _lightModeBtn.FontSize = 11;
-            _lightModeBtn.FontWeight = FontWeights.SemiBold;
-            _lightModeBtn.Padding = new Thickness(8, 2, 8, 2);
-            _lightModeBtn.BorderThickness = new Thickness(0);
-            _lightModeBtn.Cursor = Cursors.Hand;
-            _lightModeBtn.Click += delegate { SetColorMode(UiColorMode.Light); };
-
-            modeRow.Children.Add(_darkModeBtn);
-            modeRow.Children.Add(_lightModeBtn);
-            _modeSwitchBorder.Child = modeRow;
-            rightControls.Children.Add(_modeSwitchBorder);
-
-            Grid.SetColumn(rightControls, 2);
-            topGrid.Children.Add(rightControls);
-
-            _topBar.Child = topGrid;
+            BuildHeader();
             Grid.SetRow(_topBar, 0);
             rootGrid.Children.Add(_topBar);
 
-            // ------------------------------------------------------------
-            // ZONE 2: 40px Activity Rail + Single 260px Collapsible Sidebar
-            // ------------------------------------------------------------
-            _sidebarCol = new ColumnDefinition { Width = new GridLength(260), MinWidth = 0 };
-            _vSplitCol = new ColumnDefinition { Width = new GridLength(4) };
+            BuildWorkspace();
+            Grid.SetRow(_mainGrid, 1);
+            rootGrid.Children.Add(_mainGrid);
 
-            _mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) }); // Col 0: 40px Activity Rail
-            _mainGrid.ColumnDefinitions.Add(_sidebarCol);                                        // Col 1: 260px Sidebar Drawer
-            _mainGrid.ColumnDefinitions.Add(_vSplitCol);                                         // Col 2: Splitter
-            _mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // Col 3: Workspace
+            BuildStatusBar();
+            Grid.SetRow(_statusBar, 2);
+            rootGrid.Children.Add(_statusBar);
 
-            // Activity Rail
-            _railBorder.Width = 40;
-            _railBorder.BorderThickness = new Thickness(0, 0, 1, 0);
-            var railDock = new DockPanel();
-            railDock.LastChildFill = false;
+            BuildQuickSwitcherOverlay();
+            Grid.SetRowSpan(_quickOverlay, 3);
+            Panel.SetZIndex(_quickOverlay, 50);
+            rootGrid.Children.Add(_quickOverlay);
 
-            var railTopPanel = new StackPanel
+            BuildShortcutsOverlay();
+            Grid.SetRowSpan(_shortcutsOverlay, 3);
+            Panel.SetZIndex(_shortcutsOverlay, 60);
+            rootGrid.Children.Add(_shortcutsOverlay);
+
+            Content = rootGrid;
+        }
+
+        private void BuildHeader()
+        {
+            BuildMenus();
+
+            _topBar.BorderThickness = new Thickness(0, 0, 0, 1);
+            _topBar.Padding = new Thickness(12, 0, 10, 0);
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // Left: logo + name + menu bar
+            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            ImageSource logo = ProjectTreeHelper.TryLoadIconWithFallback(_workspaceRoot, "era-logo-32.png", "era-logo-16.png");
+            if (logo != null)
             {
-                Orientation = Orientation.Vertical,
-                Margin = new Thickness(0, 6, 0, 0)
-            };
-            ConfigureRailButton(_railExplorerBtn, "FL", "Explorer (Project & EDK)", delegate { HandleRailPanelClick(SidebarPanelKind.Explorer); });
-            ConfigureRailButton(_railOutlineBtn, "fn", "Outline (Function Symbols)", delegate { HandleRailPanelClick(SidebarPanelKind.Outline); });
-            ConfigureRailButton(_railEdkBtn, "DK", "EDK v0.3.0 SDK Browser", delegate { HandleRailPanelClick(SidebarPanelKind.Edk); });
-            ConfigureRailButton(_railTemplatesBtn, "TP", "Starter Templates", delegate { HandleRailPanelClick(SidebarPanelKind.Templates); });
+                left.Children.Add(new Image
+                {
+                    Source = logo,
+                    Width = 20,
+                    Height = 20,
+                    Margin = new Thickness(0, 0, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            _brandTitle.Text = "ERA";
+            _brandTitle.FontWeight = FontWeights.Bold;
+            _brandTitle.FontSize = 14;
+            _brandTitle.VerticalAlignment = VerticalAlignment.Center;
+            _brandTitle.Margin = new Thickness(0, 0, 14, 0);
+            left.Children.Add(_brandTitle);
 
-            railTopPanel.Children.Add(_railExplorerBtn);
-            railTopPanel.Children.Add(_railOutlineBtn);
-            railTopPanel.Children.Add(_railEdkBtn);
-            railTopPanel.Children.Add(_railTemplatesBtn);
-            DockPanel.SetDock(railTopPanel, Dock.Top);
-            railDock.Children.Add(railTopPanel);
+            _menuBar.VerticalAlignment = VerticalAlignment.Center;
+            left.Children.Add(_menuBar);
 
-            var railBottomPanel = new StackPanel
-            {
-                Orientation = Orientation.Vertical,
-                Margin = new Thickness(0, 0, 0, 6)
-            };
-            ConfigureRailButton(_railFindBtn, "FD", "Find in File (Ctrl+F)", delegate { OpenFindBar(); });
-            ConfigureRailButton(_railDockBtn, "TM", "Toggle Bottom Inspector Dock (Ctrl+`)", delegate { ToggleDock(); });
-            railBottomPanel.Children.Add(_railFindBtn);
-            railBottomPanel.Children.Add(_railDockBtn);
-            DockPanel.SetDock(railBottomPanel, Dock.Bottom);
-            railDock.Children.Add(railBottomPanel);
+            // Project widget (as in IntelliJ's main toolbar): which folder is open, click to switch
+            _projectBadge.Width = 20;
+            _projectBadge.Height = 20;
+            _projectBadge.CornerRadius = new CornerRadius(5);
+            _projectBadge.Margin = new Thickness(0, 0, 8, 0);
+            _projectBadge.VerticalAlignment = VerticalAlignment.Center;
+            _projectBadgeText.FontSize = 9.5;
+            _projectBadgeText.FontWeight = FontWeights.Bold;
+            _projectBadgeText.HorizontalAlignment = HorizontalAlignment.Center;
+            _projectBadgeText.VerticalAlignment = VerticalAlignment.Center;
+            _projectBadge.Child = _projectBadgeText;
 
-            _railBorder.Child = railDock;
-            Grid.SetColumn(_railBorder, 0);
-            _mainGrid.Children.Add(_railBorder);
+            _projectNameText.FontSize = 12.5;
+            _projectNameText.FontWeight = FontWeights.SemiBold;
+            _projectNameText.VerticalAlignment = VerticalAlignment.Center;
+            _projectNameText.MaxWidth = 220;
+            _projectNameText.TextTrimming = TextTrimming.CharacterEllipsis;
 
-            // Collapsible 260px Sidebar Drawer
-            _sidebarBorder.BorderThickness = new Thickness(0);
-            _sidebarGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            _sidebarGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            _projectChevron.Text = GlyphDown;
+            _projectChevron.FontFamily = new FontFamily(IconFont);
+            _projectChevron.FontSize = 9;
+            _projectChevron.Margin = new Thickness(8, 1, 0, 0);
+            _projectChevron.VerticalAlignment = VerticalAlignment.Center;
 
-            _sidebarHeaderBorder.BorderThickness = new Thickness(0, 0, 0, 1);
-            _sidebarHeaderBorder.Padding = new Thickness(10, 6, 6, 6);
-            var sidebarHeaderDock = new DockPanel();
+            var projectRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            projectRow.Children.Add(_projectBadge);
+            projectRow.Children.Add(_projectNameText);
+            projectRow.Children.Add(_projectChevron);
+            _projectWidgetBtn.Content = projectRow;
+            _projectWidgetBtn.Height = 30;
+            _projectWidgetBtn.Padding = new Thickness(6, 0, 10, 0);
+            _projectWidgetBtn.Margin = new Thickness(10, 0, 0, 0);
+            _projectWidgetBtn.BorderThickness = new Thickness(0);
+            _projectWidgetBtn.Cursor = Cursors.Hand;
+            _projectWidgetBtn.Focusable = false;
+            _projectWidgetBtn.VerticalAlignment = VerticalAlignment.Center;
+            _projectWidgetBtn.Click += delegate { OpenWorkspaceFolderPrompt(); };
+            left.Children.Add(_projectWidgetBtn);
+            UpdateProjectWidget();
+            Grid.SetColumn(left, 0);
+            grid.Children.Add(left);
 
-            var sidebarActions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            ConfigureMiniControlButton(_sidebarRefreshBtn, "Refresh", delegate { RefreshWorkspaceTree(); });
-            _sidebarRefreshBtn.Margin = new Thickness(0, 0, 4, 0);
-            _sidebarRefreshBtn.Padding = new Thickness(6, 1, 6, 1);
-            _sidebarRefreshBtn.FontSize = 10.5;
-            _sidebarRefreshBtn.ToolTip = "Refresh Explorer & EDK";
+            // Center: one search box for files, templates and commands
+            _searchBoxBtn.Width = 400;
+            _searchBoxBtn.Height = 28;
+            _searchBoxBtn.BorderThickness = new Thickness(1);
+            _searchBoxBtn.Padding = new Thickness(10, 0, 10, 0);
+            _searchBoxBtn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            _searchBoxBtn.Cursor = Cursors.IBeam;
+            _searchBoxBtn.Focusable = false;
+            _searchBoxBtn.ToolTip = "Search files, templates and commands (Ctrl+P)";
+            _searchBoxBtn.Click += delegate { OpenQuickSwitcher(); };
 
-            ConfigureMiniControlButton(_sidebarCollapseBtn, "\u2039", delegate { SetSidebarOpen(false); });
-            _sidebarCollapseBtn.Margin = new Thickness(0);
-            _sidebarCollapseBtn.Padding = new Thickness(6, 1, 6, 1);
-            _sidebarCollapseBtn.FontSize = 11.5;
-            _sidebarCollapseBtn.ToolTip = "Collapse Sidebar (Ctrl+\\)";
+            var searchRow = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center };
+            _searchBoxGlyph.Text = GlyphSearch;
+            _searchBoxGlyph.FontFamily = new FontFamily(IconFont);
+            _searchBoxGlyph.FontSize = 12;
+            _searchBoxGlyph.VerticalAlignment = VerticalAlignment.Center;
+            _searchBoxGlyph.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(_searchBoxGlyph, Dock.Left);
+            searchRow.Children.Add(_searchBoxGlyph);
 
-            sidebarActions.Children.Add(_sidebarRefreshBtn);
-            sidebarActions.Children.Add(_sidebarCollapseBtn);
-            DockPanel.SetDock(sidebarActions, Dock.Right);
-            sidebarHeaderDock.Children.Add(sidebarActions);
+            _searchBoxKeys.Text = "Ctrl+P";
+            _searchBoxKeys.FontSize = 11;
+            _searchBoxKeys.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(_searchBoxKeys, Dock.Right);
+            searchRow.Children.Add(_searchBoxKeys);
 
-            _sidebarHeaderText.Text = "PROJECT & EDK EXPLORER";
-            _sidebarHeaderText.FontSize = 11;
-            _sidebarHeaderText.FontWeight = FontWeights.SemiBold;
-            _sidebarHeaderText.VerticalAlignment = VerticalAlignment.Center;
-            sidebarHeaderDock.Children.Add(_sidebarHeaderText);
+            _searchBoxText.Text = "Search files, templates and commands";
+            _searchBoxText.FontSize = 12;
+            _searchBoxText.VerticalAlignment = VerticalAlignment.Center;
+            _searchBoxText.TextTrimming = TextTrimming.CharacterEllipsis;
+            searchRow.Children.Add(_searchBoxText);
 
-            _sidebarHeaderBorder.Child = sidebarHeaderDock;
-            Grid.SetRow(_sidebarHeaderBorder, 0);
-            _sidebarGrid.Children.Add(_sidebarHeaderBorder);
+            _searchBoxBtn.Content = searchRow;
+            Grid.SetColumn(_searchBoxBtn, 1);
+            grid.Children.Add(_searchBoxBtn);
 
-            _fileTree.BorderThickness = new Thickness(0);
-            _fileTree.Padding = new Thickness(4);
-            _sidebarContentHost.Children.Add(_fileTree);
-
-            _outlineList.BorderThickness = new Thickness(0);
-            _outlineList.FontFamily = new FontFamily("Consolas");
-            _outlineList.FontSize = 12;
-            _outlineList.Padding = new Thickness(4);
-            _sidebarContentHost.Children.Add(_outlineList);
-
-            _edkSidebarList.BorderThickness = new Thickness(0);
-            _edkSidebarList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            _edkSidebarList.Padding = new Thickness(6);
-            _sidebarContentHost.Children.Add(_edkSidebarList);
-
-            _templatesSidebarList.BorderThickness = new Thickness(0);
-            _templatesSidebarList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            _templatesSidebarList.Padding = new Thickness(6);
-            _sidebarContentHost.Children.Add(_templatesSidebarList);
-
-            Grid.SetRow(_sidebarContentHost, 1);
-            _sidebarGrid.Children.Add(_sidebarContentHost);
-
-            _sidebarBorder.Child = _sidebarGrid;
-            Grid.SetColumn(_sidebarBorder, 1);
-            _mainGrid.Children.Add(_sidebarBorder);
-
-            _vSplit.Width = 4;
-            _vSplit.HorizontalAlignment = HorizontalAlignment.Stretch;
-            Grid.SetColumn(_vSplit, 2);
-            _mainGrid.Children.Add(_vSplit);
-
-            // ------------------------------------------------------------
-            // ZONE 3 & 4: Right Workspace (Tab Strip + Editor + Collapsible Dock)
-            // ------------------------------------------------------------
-            _dockSplitterRow = new RowDefinition { Height = new GridLength(0) };
-            _dockRow = new RowDefinition { Height = GridLength.Auto, MinHeight = 0 };
-
-            _rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) }); // 36px Open File Tab Strip
-            _rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Editor Canvas
-            _rightGrid.RowDefinitions.Add(_dockSplitterRow); // Horizontal Splitter
-            _rightGrid.RowDefinitions.Add(_dockRow);         // Collapsible Bottom Inspector Dock
-
-            // 36px Open File Tab Strip + Controls + Top-Right Status / Reader Mode Pill
-            _tabStripBar.Height = 36;
-            _tabStripBar.BorderThickness = new Thickness(0, 0, 0, 1);
-            _tabStripBar.Padding = new Thickness(8, 0, 10, 0);
-            var tabStripDock = new DockPanel();
-
-            var editorControlsPanel = new StackPanel
+            // Right: Check, Build, Run + theme toggle
+            var right = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 0, 0)
+                HorizontalAlignment = HorizontalAlignment.Right
             };
 
-            ConfigureMiniControlButton(_fontDecBtn, "A-", delegate { DecreaseFontSize(); });
-            ConfigureMiniControlButton(_fontIncBtn, "A+", delegate { IncreaseFontSize(); });
-            ConfigureMiniControlButton(_wrapToggleBtn, "Wrap: Off", delegate { ToggleWordWrap(); });
-            editorControlsPanel.Children.Add(_fontDecBtn);
-            editorControlsPanel.Children.Add(_fontIncBtn);
-            editorControlsPanel.Children.Add(_wrapToggleBtn);
+            ConfigureGhostButton(_checkBtn, GlyphCheck, "Check", "Check for problems (F7)", delegate { RunAnalyzeFromUser(); });
+            ConfigureGhostButton(_buildBtn, GlyphBuild, "Build", "Compile to .erab bytecode (Ctrl+B)", delegate { BuildCurrentErab(); });
+            right.Children.Add(_checkBtn);
+            right.Children.Add(_buildBtn);
 
-            _badgeBorder.CornerRadius = new CornerRadius(10);
-            _badgeBorder.Padding = new Thickness(9, 2, 9, 2);
-            _badgeBorder.Margin = new Thickness(8, 0, 0, 0);
-            _badgeBorder.VerticalAlignment = VerticalAlignment.Center;
-            _badgeText.Text = "READY";
-            _badgeText.FontFamily = new FontFamily("Consolas");
-            _badgeText.FontSize = 11;
-            _badgeText.FontWeight = FontWeights.SemiBold;
-            _badgeText.VerticalAlignment = VerticalAlignment.Center;
-            _badgeBorder.Child = _badgeText;
-            editorControlsPanel.Children.Add(_badgeBorder);
+            _runButton.Content = CreateGlyphLabel(GlyphPlay, "Run", 11);
+            _runButton.FontWeight = FontWeights.SemiBold;
+            _runButton.Height = 28;
+            _runButton.Padding = new Thickness(12, 0, 14, 0);
+            _runButton.Margin = new Thickness(4, 0, 0, 0);
+            _runButton.BorderThickness = new Thickness(1);
+            _runButton.Cursor = Cursors.Hand;
+            _runButton.ToolTip = "Compile and run on the ERA VM (F5)";
+            _runButton.Click += delegate { RunCurrentProgram(); };
+            right.Children.Add(_runButton);
 
-            DockPanel.SetDock(editorControlsPanel, Dock.Right);
-            tabStripDock.Children.Add(editorControlsPanel);
+            _headerSeparator.Width = 1;
+            _headerSeparator.Height = 18;
+            _headerSeparator.Margin = new Thickness(10, 0, 6, 0);
+            _headerSeparator.VerticalAlignment = VerticalAlignment.Center;
+            right.Children.Add(_headerSeparator);
 
+            ConfigureIconButton(_modeToggleBtn, GlyphSun, "Switch theme", delegate
+            {
+                SetColorMode(_colorMode == UiColorMode.Dark ? UiColorMode.Light : UiColorMode.Dark);
+            });
+            right.Children.Add(_modeToggleBtn);
+
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(right);
+
+            _topBar.Child = grid;
+        }
+
+        private void BuildWorkspace()
+        {
+            _sidebarCol = new ColumnDefinition { Width = new GridLength(_sidebarWidth), MinWidth = 0 };
+            _mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) }); // rail
+            _mainGrid.ColumnDefinitions.Add(_sidebarCol);                                        // sidebar
+            _mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // editor area
+
+            BuildRail();
+            Grid.SetColumn(_railBorder, 0);
+            _mainGrid.Children.Add(_railBorder);
+
+            BuildSidebar();
+            Grid.SetColumn(_sidebarBorder, 1);
+            _mainGrid.Children.Add(_sidebarBorder);
+
+            // Thin, invisible resize handle on the sidebar's right edge
+            _vSplit.Width = 5;
+            _vSplit.HorizontalAlignment = HorizontalAlignment.Right;
+            _vSplit.VerticalAlignment = VerticalAlignment.Stretch;
+            _vSplit.ResizeBehavior = GridResizeBehavior.CurrentAndNext;
+            _vSplit.ResizeDirection = GridResizeDirection.Columns;
+            _vSplit.Margin = new Thickness(0, 0, -2, 0);
+            _vSplit.Cursor = Cursors.SizeWE;
+            _vSplit.DragCompleted += delegate
+            {
+                if (_sidebarCol.ActualWidth > 0)
+                {
+                    _sidebarWidth = _sidebarCol.ActualWidth;
+                }
+            };
+            Grid.SetColumn(_vSplit, 1);
+            Panel.SetZIndex(_vSplit, 5);
+            _mainGrid.Children.Add(_vSplit);
+
+            BuildEditorArea();
+            Grid.SetColumn(_rightGrid, 2);
+            _mainGrid.Children.Add(_rightGrid);
+        }
+
+        private void BuildRail()
+        {
+            _railBorder.BorderThickness = new Thickness(0, 0, 1, 0);
+            var dock = new DockPanel { LastChildFill = false };
+
+            var top = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 6, 0, 0) };
+            ConfigureRailButton(_railExplorerBtn, GlyphFiles, "Files", "Files (Ctrl+\\ to hide)", delegate { HandleRailPanelClick(SidebarPanelKind.Explorer); });
+            ConfigureRailButton(_railOutlineBtn, GlyphOutline, "Outline", "Functions in this file", delegate { HandleRailPanelClick(SidebarPanelKind.Outline); });
+            ConfigureRailButton(_railEdkBtn, GlyphLibrary, "EDK", "EDK " + EdkVersion + " library (read-only)", delegate { HandleRailPanelClick(SidebarPanelKind.Edk); });
+            ConfigureRailButton(_railTemplatesBtn, GlyphTemplates, "Starters", "Start from a template", delegate { HandleRailPanelClick(SidebarPanelKind.Templates); });
+            top.Children.Add(_railExplorerBtn);
+            top.Children.Add(_railOutlineBtn);
+            top.Children.Add(_railEdkBtn);
+            top.Children.Add(_railTemplatesBtn);
+            DockPanel.SetDock(top, Dock.Top);
+            dock.Children.Add(top);
+
+            var bottom = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 6) };
+            ConfigureRailButton(_railDockBtn, GlyphPanel, "Output", "Show or hide the output panel (Ctrl+`)", delegate { ToggleDock(); });
+            ConfigureRailButton(_railShortcutsBtn, GlyphKeyboard, "Keys", "Keyboard shortcuts (F1)", delegate { OpenShortcutsOverlay(); });
+            bottom.Children.Add(_railDockBtn);
+            bottom.Children.Add(_railShortcutsBtn);
+            DockPanel.SetDock(bottom, Dock.Bottom);
+            dock.Children.Add(bottom);
+
+            _railBorder.Child = dock;
+        }
+
+        private void BuildSidebar()
+        {
+            _sidebarBorder.BorderThickness = new Thickness(0, 0, 1, 0);
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            var header = new DockPanel { Margin = new Thickness(14, 0, 6, 0), LastChildFill = true };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            ConfigureIconButton(_sidebarOpenFolderBtn, GlyphOpenFolder, "Open folder (Ctrl+Shift+O)", delegate { OpenWorkspaceFolderPrompt(); });
+            ConfigureIconButton(_sidebarRefreshBtn, GlyphRefresh, "Refresh", delegate { RefreshWorkspaceTree(); SetStatusMessage("Refreshed"); });
+            ConfigureIconButton(_sidebarCollapseBtn, GlyphCollapse, "Hide sidebar (Ctrl+\\)", delegate { SetSidebarOpen(false); });
+            actions.Children.Add(_sidebarOpenFolderBtn);
+            actions.Children.Add(_sidebarRefreshBtn);
+            actions.Children.Add(_sidebarCollapseBtn);
+            DockPanel.SetDock(actions, Dock.Right);
+            header.Children.Add(actions);
+
+            _sidebarHeaderText.FontSize = 12.5;
+            _sidebarHeaderText.FontWeight = FontWeights.SemiBold;
+            _sidebarHeaderText.VerticalAlignment = VerticalAlignment.Center;
+            _sidebarHeaderText.TextTrimming = TextTrimming.CharacterEllipsis;
+            header.Children.Add(_sidebarHeaderText);
+            Grid.SetRow(header, 0);
+            grid.Children.Add(header);
+
+            _fileTree.BorderThickness = new Thickness(0);
+            _fileTree.Padding = new Thickness(6, 0, 4, 6);
+            ScrollViewer.SetHorizontalScrollBarVisibility(_fileTree, ScrollBarVisibility.Disabled);
+            _sidebarContentHost.Children.Add(_fileTree);
+
+            ConfigureSidebarList(_outlineList);
+            _outlineList.FontFamily = new FontFamily(CodeFont);
+            _outlineList.FontSize = 12;
+            _sidebarContentHost.Children.Add(_outlineList);
+
+            ConfigureSidebarList(_edkSidebarList);
+            _sidebarContentHost.Children.Add(_edkSidebarList);
+
+            ConfigureSidebarList(_templatesSidebarList);
+            _sidebarContentHost.Children.Add(_templatesSidebarList);
+
+            Grid.SetRow(_sidebarContentHost, 1);
+            grid.Children.Add(_sidebarContentHost);
+            _sidebarBorder.Child = grid;
+        }
+
+        private static void ConfigureSidebarList(ListBox list)
+        {
+            list.BorderThickness = new Thickness(0);
+            list.Padding = new Thickness(2, 0, 2, 6);
+            list.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        }
+
+        private void BuildEditorArea()
+        {
+            _dockRow = new RowDefinition { Height = GridLength.Auto, MinHeight = 0 };
+
+            _rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) });                  // tabs
+            _rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // editor
+            _rightGrid.RowDefinitions.Add(_dockRow);                                                          // bottom panel
+
+            // Tab strip
+            _tabStripBar.BorderThickness = new Thickness(0, 0, 0, 1);
             var tabsScroll = new ScrollViewer
             {
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
+            tabsScroll.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e)
+            {
+                tabsScroll.ScrollToHorizontalOffset(tabsScroll.HorizontalOffset - e.Delta);
+                e.Handled = true;
+            };
             _openTabsPanel.Orientation = Orientation.Horizontal;
-            _openTabsPanel.VerticalAlignment = VerticalAlignment.Center;
             tabsScroll.Content = _openTabsPanel;
-            tabStripDock.Children.Add(tabsScroll);
-
-            _tabStripBar.Child = tabStripDock;
+            _tabStripBar.Child = tabsScroll;
             Grid.SetRow(_tabStripBar, 0);
             _rightGrid.Children.Add(_tabStripBar);
 
-            // Editor + Gutter + Syntax Overlay + Active Line Band + Floating Inline Find Strip
-            _editorContainer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+            // Breadcrumb + editor
+            var editorColumn = new Grid();
+            editorColumn.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+            editorColumn.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            _breadcrumbBar.Padding = new Thickness(16, 0, 16, 0);
+            _breadcrumbPanel.Orientation = Orientation.Horizontal;
+            _breadcrumbPanel.VerticalAlignment = VerticalAlignment.Center;
+            _breadcrumbBar.Child = _breadcrumbPanel;
+            Grid.SetRow(_breadcrumbBar, 0);
+            editorColumn.Children.Add(_breadcrumbBar);
+
+            BuildEditorSurface();
+            Grid.SetRow(_editorContainer, 1);
+            editorColumn.Children.Add(_editorContainer);
+
+            _editorHostGrid.Children.Add(editorColumn);
+            BuildFindBar();
+            _editorHostGrid.Children.Add(_findBarBorder);
+
+            Grid.SetRow(_editorHostGrid, 1);
+            _rightGrid.Children.Add(_editorHostGrid);
+
+            // Invisible resize handle on the bottom panel's top edge
+            _hSplit.Height = 5;
+            _hSplit.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _hSplit.VerticalAlignment = VerticalAlignment.Top;
+            _hSplit.ResizeDirection = GridResizeDirection.Rows;
+            _hSplit.ResizeBehavior = GridResizeBehavior.PreviousAndCurrent;
+            _hSplit.Margin = new Thickness(0, -2, 0, 0);
+            _hSplit.Cursor = Cursors.SizeNS;
+            _hSplit.DragCompleted += delegate
+            {
+                if (_dockRow.ActualHeight > 0)
+                {
+                    _dockHeight = _dockRow.ActualHeight;
+                }
+            };
+            BuildBottomPanel();
+            Grid.SetRow(_dockBorder, 2);
+            _rightGrid.Children.Add(_dockBorder);
+
+            Grid.SetRow(_hSplit, 2);
+            Panel.SetZIndex(_hSplit, 5);
+            _rightGrid.Children.Add(_hSplit);
+        }
+
+        private void BuildEditorSurface()
+        {
+            _editorContainer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
             _editorContainer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            _lineNumbers.FontFamily = new FontFamily("Consolas");
+            _lineNumbers.FontFamily = new FontFamily(CodeFont);
             _lineNumbers.FontSize = _editorFontSize;
             _lineNumbers.TextAlignment = TextAlignment.Right;
-            _lineNumbers.Padding = new Thickness(6, 10, 10, 10);
+            _lineNumbers.Padding = new Thickness(6, 10, 14, 10);
+            _lineNumbers.Opacity = 0.75;
             _lineNumbers.Text = "1";
             TextOptions.SetTextFormattingMode(_lineNumbers, TextFormattingMode.Display);
 
             _lineNumberScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
             _lineNumberScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+            _lineNumberScroll.Focusable = false;
             _lineNumberScroll.Content = _lineNumbers;
 
-            _gutterBorder.BorderThickness = new Thickness(0, 0, 1, 0);
+            _gutterBorder.BorderThickness = new Thickness(0);
             _gutterBorder.Child = _lineNumberScroll;
             Grid.SetColumn(_gutterBorder, 0);
             _editorContainer.Children.Add(_gutterBorder);
 
             _activeLineCanvas.ClipToBounds = true;
             _activeLineCanvas.IsHitTestVisible = false;
-            _activeLineBand.BorderThickness = new Thickness(2, 0, 0, 0);
+            _activeLineBand.BorderThickness = new Thickness(0);
             _activeLineBand.IsHitTestVisible = false;
             _activeLineBand.Height = _editorFontSize + 4.0;
             Canvas.SetLeft(_activeLineBand, 0.0);
@@ -1452,7 +1475,7 @@ namespace Era.Ude.Desktop
             _activeLineCanvas.Children.Add(_activeLineBand);
             _editorStageGrid.Children.Add(_activeLineCanvas);
 
-            _highlightBlock.FontFamily = new FontFamily("Consolas");
+            _highlightBlock.FontFamily = new FontFamily(CodeFont);
             _highlightBlock.FontSize = _editorFontSize;
             _highlightBlock.Padding = new Thickness(10);
             _highlightBlock.Margin = new Thickness(2, 0, 2, 0);
@@ -1473,7 +1496,7 @@ namespace Era.Ude.Desktop
 
             _editor.Style = _overlayEditorStyle;
             _editor.BorderThickness = new Thickness(0);
-            _editor.FontFamily = new FontFamily("Consolas");
+            _editor.FontFamily = new FontFamily(CodeFont);
             _editor.FontSize = _editorFontSize;
             _editor.AcceptsReturn = true;
             _editor.AcceptsTab = true;
@@ -1491,58 +1514,42 @@ namespace Era.Ude.Desktop
             _editorBackdropBorder.Child = _editorStageGrid;
             Grid.SetColumn(_editorBackdropBorder, 1);
             _editorContainer.Children.Add(_editorBackdropBorder);
+        }
 
-            _editorHostGrid.Children.Add(_editorContainer);
-
-            // Collapsible Inline Find Bar (Ctrl+F) anchored top-right of editor
+        private void BuildFindBar()
+        {
             _findBarBorder.CornerRadius = new CornerRadius(8);
             _findBarBorder.BorderThickness = new Thickness(1);
-            _findBarBorder.Padding = new Thickness(8, 5, 8, 5);
-            _findBarBorder.Margin = new Thickness(0, 10, 22, 0);
+            _findBarBorder.Padding = new Thickness(6);
+            _findBarBorder.Margin = new Thickness(0, 34, 24, 0);
             _findBarBorder.HorizontalAlignment = HorizontalAlignment.Right;
             _findBarBorder.VerticalAlignment = VerticalAlignment.Top;
             _findBarBorder.Visibility = Visibility.Collapsed;
+            _findBarBorder.Effect = CreateSoftShadow();
             Panel.SetZIndex(_findBarBorder, 12);
 
-            var findRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _findInput.Width = 170;
-            _findInput.FontFamily = new FontFamily("Consolas");
-            _findInput.FontSize = 12;
-            _findInput.Padding = new Thickness(6, 3, 6, 3);
-            _findInput.BorderThickness = new Thickness(1);
-            _findInput.VerticalContentAlignment = VerticalAlignment.Center;
-            findRow.Children.Add(_findInput);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            BuildInputBox(_findInputBorder, _findGlyph, _findInput, _findPlaceholder, "Find in file", 210, 12.5);
+            row.Children.Add(_findInputBorder);
 
-            _findMatchLabel.FontFamily = new FontFamily("Consolas");
-            _findMatchLabel.FontSize = 11;
-            _findMatchLabel.Margin = new Thickness(7, 0, 4, 0);
+            _findMatchLabel.FontSize = 11.5;
+            _findMatchLabel.Margin = new Thickness(8, 0, 4, 0);
             _findMatchLabel.VerticalAlignment = VerticalAlignment.Center;
-            _findMatchLabel.MinWidth = 44;
-            findRow.Children.Add(_findMatchLabel);
+            _findMatchLabel.MinWidth = 56;
+            row.Children.Add(_findMatchLabel);
 
-            ConfigureMiniControlButton(_findPrevBtn, "Prev", delegate { FindPrevious(_findInput.Text); });
-            ConfigureMiniControlButton(_findNextBtn, "Next", delegate { FindNext(_findInput.Text); });
-            ConfigureMiniControlButton(_findCloseBtn, "\u00D7", delegate { CloseFindBar(); });
-            findRow.Children.Add(_findPrevBtn);
-            findRow.Children.Add(_findNextBtn);
-            findRow.Children.Add(_findCloseBtn);
+            ConfigureIconButton(_findPrevBtn, GlyphUp, "Previous match (Shift+Enter)", delegate { FindPrevious(_findInput.Text); });
+            ConfigureIconButton(_findNextBtn, GlyphDown, "Next match (Enter)", delegate { FindNext(_findInput.Text); });
+            ConfigureIconButton(_findCloseBtn, GlyphClose, "Close (Esc)", delegate { CloseFindBar(); });
+            row.Children.Add(_findPrevBtn);
+            row.Children.Add(_findNextBtn);
+            row.Children.Add(_findCloseBtn);
 
-            _findBarBorder.Child = findRow;
-            _editorHostGrid.Children.Add(_findBarBorder);
+            _findBarBorder.Child = row;
+        }
 
-            Grid.SetRow(_editorHostGrid, 1);
-            _rightGrid.Children.Add(_editorHostGrid);
-
-            _hSplit.Height = 4;
-            _hSplit.HorizontalAlignment = HorizontalAlignment.Stretch;
-            Grid.SetRow(_hSplit, 2);
-            _rightGrid.Children.Add(_hSplit);
-
-            // Collapsible Bottom Inspector Dock (4 Tabs: Output Console, Diagnostics, .erab Bytecode, EDK Modules)
+        private void BuildBottomPanel()
+        {
             _dockBorder.BorderThickness = new Thickness(0, 1, 0, 0);
             _bottomTabs.BorderThickness = new Thickness(0);
             _bottomTabs.Padding = new Thickness(0);
@@ -1551,16 +1558,15 @@ namespace Era.Ude.Desktop
             ConfigureReadOnlyTextBox(_bytecodeBox);
 
             _diagnosticsList.BorderThickness = new Thickness(0);
-            _diagnosticsList.FontFamily = new FontFamily("Consolas");
-            _diagnosticsList.FontSize = 12;
-            _diagnosticsList.Padding = new Thickness(6);
+            _diagnosticsList.Padding = new Thickness(4, 6, 4, 6);
+            _diagnosticsList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
 
             BuildEdkModulesPanel();
 
-            ConfigureDockTab(_consoleTab, "Output Console", _consoleBox);
-            ConfigureDockTab(_diagnosticsTab, "Diagnostics (0)", _diagnosticsList);
-            ConfigureDockTab(_bytecodeTab, ".erab Bytecode", _bytecodeBox);
-            ConfigureDockTab(_edkModulesTab, "EDK Modules", _edkModulesContainer);
+            ConfigureDockTab(_consoleTab, "Output", _consoleBox);
+            ConfigureDockTab(_diagnosticsTab, "Problems", _diagnosticsList);
+            ConfigureDockTab(_bytecodeTab, "Bytecode", _bytecodeBox);
+            ConfigureDockTab(_edkModulesTab, "EDK modules", _edkModulesContainer);
 
             _bottomTabs.Items.Add(_consoleTab);
             _bottomTabs.Items.Add(_diagnosticsTab);
@@ -1568,117 +1574,71 @@ namespace Era.Ude.Desktop
             _bottomTabs.Items.Add(_edkModulesTab);
             _bottomTabs.SelectedIndex = 0;
 
-            var dockHeaderButtons = new StackPanel
+            var buttons = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 4, 10, 0)
+                Margin = new Thickness(0, 4, 8, 0)
             };
-            Panel.SetZIndex(dockHeaderButtons, 2);
-
-            ConfigureMiniControlButton(_clearConsoleBtn, "Clear Console", delegate { ClearConsole(); });
-            _clearConsoleBtn.Margin = new Thickness(0, 0, 6, 0);
-            ConfigureMiniControlButton(_collapseDockBtn, "Hide \u00D7", delegate { SetDockOpen(false); });
-            _collapseDockBtn.Margin = new Thickness(0);
-            _collapseDockBtn.ToolTip = "Collapse Inspector Dock (Ctrl+`)";
-            dockHeaderButtons.Children.Add(_clearConsoleBtn);
-            dockHeaderButtons.Children.Add(_collapseDockBtn);
+            Panel.SetZIndex(buttons, 2);
+            ConfigureIconButton(_clearConsoleBtn, GlyphClear, "Clear output (Ctrl+L)", delegate { ClearConsole(); });
+            ConfigureIconButton(_collapseDockBtn, GlyphClose, "Hide panel (Ctrl+`)", delegate { SetDockOpen(false); });
+            buttons.Children.Add(_clearConsoleBtn);
+            buttons.Children.Add(_collapseDockBtn);
 
             _dockGrid.Children.Add(_bottomTabs);
-            _dockGrid.Children.Add(dockHeaderButtons);
-
+            _dockGrid.Children.Add(buttons);
             _dockBorder.Child = _dockGrid;
-            Grid.SetRow(_dockBorder, 3);
-            _rightGrid.Children.Add(_dockBorder);
+        }
 
-            Grid.SetColumn(_rightGrid, 3);
-            _mainGrid.Children.Add(_rightGrid);
-
-            Grid.SetRow(_mainGrid, 1);
-            rootGrid.Children.Add(_mainGrid);
-
-            // ------------------------------------------------------------
-            // ZONE 4 FOOTER: Crisp 26px Bottom Footer Strip
-            // ------------------------------------------------------------
-            _statusBar.Height = 26;
+        private void BuildStatusBar()
+        {
             _statusBar.BorderThickness = new Thickness(0, 1, 0, 0);
-            _statusBar.Padding = new Thickness(10, 0, 10, 0);
-            var statusDock = new DockPanel();
+            _statusBar.Padding = new Thickness(6, 0, 14, 0);
+            var dock = new DockPanel { LastChildFill = true };
 
-            var footerRight = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            ConfigureFooterDockPill(_footerConsoleBtn, "Console", delegate { ToggleOrSelectDockTab(0); });
-            ConfigureFooterDockPill(_footerDiagBtn, "Diagnostics (0)", delegate { ToggleOrSelectDockTab(1); });
-            ConfigureFooterDockPill(_footerBytecodeBtn, ".erab", delegate { ToggleOrSelectDockTab(2); });
-            ConfigureFooterDockPill(_footerEdkBtn, "EDK", delegate { ToggleOrSelectDockTab(3); });
-
-            footerRight.Children.Add(_footerConsoleBtn);
-            footerRight.Children.Add(_footerDiagBtn);
-            footerRight.Children.Add(_footerBytecodeBtn);
-            footerRight.Children.Add(_footerEdkBtn);
-
-            _footerRightSep.Width = 1;
-            _footerRightSep.Height = 13;
-            _footerRightSep.Margin = new Thickness(6, 0, 8, 0);
-            _footerRightSep.VerticalAlignment = VerticalAlignment.Center;
-            footerRight.Children.Add(_footerRightSep);
-
-            _cursorText.FontFamily = new FontFamily("Consolas");
-            _cursorText.FontSize = 11;
+            _cursorText.FontSize = 11.5;
             _cursorText.VerticalAlignment = VerticalAlignment.Center;
-            footerRight.Children.Add(_cursorText);
+            DockPanel.SetDock(_cursorText, Dock.Right);
+            dock.Children.Add(_cursorText);
 
-            DockPanel.SetDock(footerRight, Dock.Right);
-            statusDock.Children.Add(footerRight);
+            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _badgeDot.Width = 8;
+            _badgeDot.Height = 8;
+            _badgeDot.Margin = new Thickness(0, 0, 7, 0);
+            _badgeDot.VerticalAlignment = VerticalAlignment.Center;
+            _badgeText.FontSize = 11.5;
+            _badgeText.FontWeight = FontWeights.SemiBold;
+            _badgeText.VerticalAlignment = VerticalAlignment.Center;
+            _badgeText.Text = _badgeLabel;
+            var badgeRow = new StackPanel { Orientation = Orientation.Horizontal };
+            badgeRow.Children.Add(_badgeDot);
+            badgeRow.Children.Add(_badgeText);
+            _badgeBtn.Content = badgeRow;
+            _badgeBtn.Height = 20;
+            _badgeBtn.Padding = new Thickness(8, 0, 8, 0);
+            _badgeBtn.BorderThickness = new Thickness(0);
+            _badgeBtn.Cursor = Cursors.Hand;
+            _badgeBtn.Focusable = false;
+            _badgeBtn.ToolTip = "Show problems";
+            _badgeBtn.Click += delegate { ToggleOrSelectDockTab(1); };
+            _ghostButtons.Add(_badgeBtn);
+            left.Children.Add(_badgeBtn);
 
-            var footerLeft = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _breadcrumbPanel.Orientation = Orientation.Horizontal;
-            _breadcrumbPanel.VerticalAlignment = VerticalAlignment.Center;
-            footerLeft.Children.Add(_breadcrumbPanel);
-
-            _statusDividerText.Text = "  \u2022  ";
-            _statusDividerText.FontFamily = new FontFamily("Consolas");
-            _statusDividerText.FontSize = 11;
-            _statusDividerText.VerticalAlignment = VerticalAlignment.Center;
-            footerLeft.Children.Add(_statusDividerText);
-
-            _statusText.Text = "Ready \u2022 EDK 0.3.0";
-            _statusText.FontFamily = new FontFamily("Consolas");
-            _statusText.FontSize = 11;
+            _statusText.FontSize = 11.5;
+            _statusText.Margin = new Thickness(8, 0, 0, 0);
             _statusText.TextTrimming = TextTrimming.CharacterEllipsis;
             _statusText.VerticalAlignment = VerticalAlignment.Center;
-            footerLeft.Children.Add(_statusText);
+            left.Children.Add(_statusText);
 
-            statusDock.Children.Add(footerLeft);
-
-            _statusBar.Child = statusDock;
-            Grid.SetRow(_statusBar, 2);
-            rootGrid.Children.Add(_statusBar);
-
-            // ------------------------------------------------------------
-            // Ctrl+P Quick Switcher Overlay
-            // ------------------------------------------------------------
-            BuildQuickSwitcherOverlay();
-            Grid.SetRowSpan(_quickOverlay, 3);
-            Panel.SetZIndex(_quickOverlay, 50);
-            rootGrid.Children.Add(_quickOverlay);
-
-            Content = rootGrid;
+            dock.Children.Add(left);
+            _statusBar.Child = dock;
         }
 
         private void BuildQuickSwitcherOverlay()
         {
             _quickOverlay.Visibility = Visibility.Collapsed;
-            _quickOverlay.Background = new SolidColorBrush(Color.FromArgb(120, 6, 9, 15));
             _quickOverlay.MouseDown += delegate(object sender, MouseButtonEventArgs e)
             {
                 if (e.Source == _quickOverlay)
@@ -1687,52 +1647,126 @@ namespace Era.Ude.Desktop
                 }
             };
 
-            _quickCardBorder.Width = 540;
-            _quickCardBorder.MaxHeight = 390;
+            _quickCardBorder.Width = 600;
+            _quickCardBorder.MaxHeight = 440;
             _quickCardBorder.CornerRadius = new CornerRadius(10);
             _quickCardBorder.BorderThickness = new Thickness(1);
-            _quickCardBorder.Padding = new Thickness(12);
+            _quickCardBorder.Padding = new Thickness(8);
             _quickCardBorder.HorizontalAlignment = HorizontalAlignment.Center;
             _quickCardBorder.VerticalAlignment = VerticalAlignment.Top;
-            _quickCardBorder.Margin = new Thickness(0, 64, 0, 0);
+            _quickCardBorder.Margin = new Thickness(0, 56, 0, 0);
+            _quickCardBorder.Effect = CreateSoftShadow();
 
-            var cardGrid = new Grid();
-            cardGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            cardGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            cardGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            cardGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            _quickTitleText.Text = "QUICK SWITCHER (Ctrl+P)";
-            _quickTitleText.FontSize = 11;
-            _quickTitleText.FontWeight = FontWeights.SemiBold;
-            _quickTitleText.Margin = new Thickness(2, 0, 0, 6);
-            Grid.SetRow(_quickTitleText, 0);
-            cardGrid.Children.Add(_quickTitleText);
-
-            _quickSearchInput.FontFamily = new FontFamily("Consolas");
-            _quickSearchInput.FontSize = 13;
-            _quickSearchInput.Padding = new Thickness(8, 6, 8, 6);
-            _quickSearchInput.BorderThickness = new Thickness(1);
-            _quickSearchInput.Margin = new Thickness(0, 0, 0, 8);
-            Grid.SetRow(_quickSearchInput, 1);
-            cardGrid.Children.Add(_quickSearchInput);
+            BuildInputBox(_quickInputBorder, _quickGlyph, _quickSearchInput, _quickPlaceholder, "Type a file, template or command", double.NaN, 13.5);
+            _quickInputBorder.Height = 36;
+            _quickInputBorder.Margin = new Thickness(0, 0, 0, 6);
+            Grid.SetRow(_quickInputBorder, 0);
+            grid.Children.Add(_quickInputBorder);
 
             _quickResultsList.BorderThickness = new Thickness(0);
-            _quickResultsList.MaxHeight = 250;
-            _quickResultsList.FontFamily = new FontFamily("Consolas");
-            _quickResultsList.FontSize = 12;
+            _quickResultsList.MaxHeight = 330;
             _quickResultsList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            Grid.SetRow(_quickResultsList, 2);
-            cardGrid.Children.Add(_quickResultsList);
+            ScrollViewer.SetHorizontalScrollBarVisibility(_quickResultsList, ScrollBarVisibility.Disabled);
+            Grid.SetRow(_quickResultsList, 1);
+            grid.Children.Add(_quickResultsList);
 
-            _quickHintText.Text = "Enter to open / run  \u2022  Esc to close";
+            _quickHintText.Text = "\u2191\u2193 to move   \u00B7   Enter to open   \u00B7   Esc to close";
             _quickHintText.FontSize = 11;
-            _quickHintText.Margin = new Thickness(2, 8, 0, 0);
-            Grid.SetRow(_quickHintText, 3);
-            cardGrid.Children.Add(_quickHintText);
+            _quickHintText.Margin = new Thickness(8, 8, 0, 2);
+            Grid.SetRow(_quickHintText, 2);
+            grid.Children.Add(_quickHintText);
 
-            _quickCardBorder.Child = cardGrid;
+            _quickCardBorder.Child = grid;
             _quickOverlay.Children.Add(_quickCardBorder);
+        }
+
+        private void BuildShortcutsOverlay()
+        {
+            _shortcutsOverlay.Visibility = Visibility.Collapsed;
+            _shortcutsOverlay.MouseDown += delegate { CloseShortcutsOverlay(); };
+
+            _shortcutsCard.Width = 460;
+            _shortcutsCard.CornerRadius = new CornerRadius(10);
+            _shortcutsCard.BorderThickness = new Thickness(1);
+            _shortcutsCard.Padding = new Thickness(22, 18, 22, 18);
+            _shortcutsCard.HorizontalAlignment = HorizontalAlignment.Center;
+            _shortcutsCard.VerticalAlignment = VerticalAlignment.Center;
+            _shortcutsCard.Focusable = true;
+            _shortcutsCard.Effect = CreateSoftShadow();
+
+            var stack = new StackPanel();
+            _shortcutsTitle.Text = "Keyboard shortcuts";
+            _shortcutsTitle.FontSize = 15;
+            _shortcutsTitle.FontWeight = FontWeights.SemiBold;
+            _shortcutsTitle.Margin = new Thickness(0, 0, 0, 12);
+            stack.Children.Add(_shortcutsTitle);
+            stack.Children.Add(_shortcutsList);
+            _shortcutsCard.Child = stack;
+            _shortcutsOverlay.Children.Add(_shortcutsCard);
+        }
+
+        private void BuildShortcutsList(UiPalette ui)
+        {
+            string[,] rows = new string[,]
+            {
+                { "Run", "F5" },
+                { "Build .erab", "Ctrl+B" },
+                { "Check for problems", "F7" },
+                { "Search files, templates, commands", "Ctrl+P" },
+                { "New file", "Ctrl+N" },
+                { "Open file / folder", "Ctrl+O  /  Ctrl+Shift+O" },
+                { "Save / Save as", "Ctrl+S  /  Ctrl+Shift+S" },
+                { "Close tab", "Ctrl+W" },
+                { "Find in file", "Ctrl+F" },
+                { "Show / hide sidebar", "Ctrl+\\" },
+                { "Show / hide output panel", "Ctrl+`" },
+                { "Clear output", "Ctrl+L" },
+                { "Zoom in / out / reset", "Ctrl+=  /  Ctrl+-  /  Ctrl+0" },
+                { "Keyboard shortcuts", "F1" }
+            };
+
+            _shortcutsList.Children.Clear();
+            for (int i = 0; i < rows.GetLength(0); i++)
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3), LastChildFill = true };
+                var keys = new Border
+                {
+                    Background = ui.PillSurface,
+                    BorderBrush = ui.Border,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Child = new TextBlock
+                    {
+                        Text = rows[i, 1],
+                        FontFamily = new FontFamily(CodeFont),
+                        FontSize = 11.5,
+                        Foreground = ui.Text
+                    }
+                };
+                DockPanel.SetDock(keys, Dock.Right);
+                row.Children.Add(keys);
+                row.Children.Add(new TextBlock
+                {
+                    Text = rows[i, 0],
+                    Foreground = ui.Muted,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                _shortcutsList.Children.Add(row);
+            }
+
+            _shortcutsList.Children.Add(new TextBlock
+            {
+                Text = "Press Esc or click anywhere to close",
+                FontSize = 11,
+                Foreground = ui.Muted,
+                Margin = new Thickness(0, 12, 0, 0)
+            });
         }
 
         private void BuildEdkModulesPanel()
@@ -1741,30 +1775,33 @@ namespace Era.Ude.Desktop
             _edkModulesContainer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             _edkHeaderBorder.BorderThickness = new Thickness(0, 0, 0, 1);
-            _edkHeaderBorder.Padding = new Thickness(10, 5, 10, 5);
+            _edkHeaderBorder.Padding = new Thickness(16, 6, 16, 6);
 
-            var headerGrid = new Grid();
-            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
-            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-
+            Grid headerGrid = CreateEdkRowGrid();
             AddEdkHeaderColumn(headerGrid, 0, "Module");
             AddEdkHeaderColumn(headerGrid, 1, "Version");
             AddEdkHeaderColumn(headerGrid, 2, "Files");
-            AddEdkHeaderColumn(headerGrid, 3, "Status");
+            AddEdkHeaderColumn(headerGrid, 3, "Access");
 
             _edkHeaderBorder.Child = headerGrid;
             Grid.SetRow(_edkHeaderBorder, 0);
             _edkModulesContainer.Children.Add(_edkHeaderBorder);
 
             _edkModulesList.BorderThickness = new Thickness(0);
-            _edkModulesList.FontFamily = new FontFamily("Consolas");
-            _edkModulesList.FontSize = 12;
             _edkModulesList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             _edkModulesList.Padding = new Thickness(4);
             Grid.SetRow(_edkModulesList, 1);
             _edkModulesContainer.Children.Add(_edkModulesList);
+        }
+
+        private static Grid CreateEdkRowGrid()
+        {
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+            return g;
         }
 
         private void AddEdkHeaderColumn(Grid headerGrid, int col, string title)
@@ -1772,7 +1809,6 @@ namespace Era.Ude.Desktop
             var tb = new TextBlock
             {
                 Text = title,
-                FontFamily = new FontFamily("Consolas"),
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold
             };
@@ -1780,6 +1816,204 @@ namespace Era.Ude.Desktop
             headerGrid.Children.Add(tb);
             _edkHeaderTexts.Add(tb);
         }
+
+        // =====================================================================
+        // Menus
+        // =====================================================================
+
+        private void BuildMenus()
+        {
+            // File
+            _fileMenuItem.Header = "_File";
+            _fileMenuItem.Items.Add(CreateMenuAction("New File", "Ctrl+N", delegate { CreateNewUntitledFile(); }));
+            _newFromTemplateMenuItem.Header = "New from Template";
+            IList<StarterTemplate> templates = EnterpriseTemplates.GetAll();
+            for (int i = 0; i < templates.Count; i++)
+            {
+                StarterTemplate tmpl = templates[i];
+                string capturedId = tmpl.Id;
+                MenuItem tmplItem = CreateMenuAction(tmpl.DisplayName, tmpl.SuggestedFileName, delegate { LoadTemplateById(capturedId); });
+                if (!string.IsNullOrEmpty(tmpl.Description))
+                {
+                    tmplItem.ToolTip = tmpl.Description;
+                }
+                _newFromTemplateMenuItem.Items.Add(tmplItem);
+            }
+            _fileMenuItem.Items.Add(_newFromTemplateMenuItem);
+            _fileMenuItem.Items.Add(new Separator());
+            _fileMenuItem.Items.Add(CreateMenuAction("Open File...", "Ctrl+O", delegate { OpenFileDialogPrompt(); }));
+            _fileMenuItem.Items.Add(CreateMenuAction("Open Folder...", "Ctrl+Shift+O", delegate { OpenWorkspaceFolderPrompt(); }));
+            _recentFilesMenuItem.Header = "Open Recent";
+            RebuildRecentFilesMenu(_recentFilesMenuItem);
+            _fileMenuItem.Items.Add(_recentFilesMenuItem);
+            _fileMenuItem.Items.Add(new Separator());
+            _fileMenuItem.Items.Add(CreateMenuAction("Save", "Ctrl+S", delegate { SaveCurrentFile(); }));
+            _fileMenuItem.Items.Add(CreateMenuAction("Save As...", "Ctrl+Shift+S", delegate { SaveAsPrompt(); }));
+            _fileMenuItem.Items.Add(new Separator());
+            _fileMenuItem.Items.Add(CreateMenuAction("Close Tab", "Ctrl+W", delegate { CloseActiveTab(); }));
+
+            // Edit
+            _editMenuItem.Header = "_Edit";
+            _editMenuItem.Items.Add(CreateMenuAction("Undo", "Ctrl+Z", delegate { if (_editor.CanUndo) _editor.Undo(); }));
+            _editMenuItem.Items.Add(CreateMenuAction("Redo", "Ctrl+Y", delegate { if (_editor.CanRedo) _editor.Redo(); }));
+            _editMenuItem.Items.Add(new Separator());
+            _editMenuItem.Items.Add(CreateMenuAction("Cut", "Ctrl+X", delegate { _editor.Cut(); }));
+            _editMenuItem.Items.Add(CreateMenuAction("Copy", "Ctrl+C", delegate { _editor.Copy(); }));
+            _editMenuItem.Items.Add(CreateMenuAction("Paste", "Ctrl+V", delegate { _editor.Paste(); }));
+            _editMenuItem.Items.Add(CreateMenuAction("Select All", "Ctrl+A", delegate { _editor.SelectAll(); }));
+            _editMenuItem.Items.Add(new Separator());
+            _editMenuItem.Items.Add(CreateMenuAction("Find in File", "Ctrl+F", delegate { OpenFindBar(); }));
+
+            // View
+            _viewMenuItem.Header = "_View";
+            _viewMenuItem.Items.Add(CreateMenuAction("Search...", "Ctrl+P", delegate { OpenQuickSwitcher(); }));
+            _viewMenuItem.Items.Add(new Separator());
+            _viewMenuItem.Items.Add(CreateMenuAction("Files", string.Empty, delegate { SelectSidebarPanel(SidebarPanelKind.Explorer); }));
+            _viewMenuItem.Items.Add(CreateMenuAction("Outline", string.Empty, delegate { SelectSidebarPanel(SidebarPanelKind.Outline); }));
+            _viewMenuItem.Items.Add(CreateMenuAction("EDK Library", string.Empty, delegate { SelectSidebarPanel(SidebarPanelKind.Edk); }));
+            _viewMenuItem.Items.Add(CreateMenuAction("Starter Templates", string.Empty, delegate { SelectSidebarPanel(SidebarPanelKind.Templates); }));
+            _viewMenuItem.Items.Add(CreateMenuAction("Show / Hide Sidebar", "Ctrl+\\", delegate { ToggleSidebar(); }));
+            _viewMenuItem.Items.Add(CreateMenuAction("Show / Hide Output Panel", "Ctrl+`", delegate { ToggleDock(); }));
+            _viewMenuItem.Items.Add(new Separator());
+            _darkModeMenuItem.Header = "Dark Theme";
+            _darkModeMenuItem.Click += delegate { SetColorMode(UiColorMode.Dark); };
+            _lightModeMenuItem.Header = "Light Theme";
+            _lightModeMenuItem.Click += delegate { SetColorMode(UiColorMode.Light); };
+            _viewMenuItem.Items.Add(_darkModeMenuItem);
+            _viewMenuItem.Items.Add(_lightModeMenuItem);
+            var syntaxMenu = new MenuItem { Header = "Syntax Colors" };
+            SyntaxThemeKind[] allThemes = ThemeManager.GetAllSyntaxThemes();
+            for (int i = 0; i < allThemes.Length; i++)
+            {
+                SyntaxThemeKind capturedTheme = allThemes[i];
+                MenuItem themeItem = CreateMenuAction(ThemeManager.GetDisplayName(capturedTheme), string.Empty, delegate { SetSyntaxTheme(capturedTheme); });
+                themeItem.Tag = capturedTheme;
+                _syntaxThemeMenuItems.Add(themeItem);
+                syntaxMenu.Items.Add(themeItem);
+            }
+            _viewMenuItem.Items.Add(syntaxMenu);
+            _viewMenuItem.Items.Add(new Separator());
+            _viewMenuItem.Items.Add(CreateMenuAction("Zoom In", "Ctrl+=", delegate { IncreaseFontSize(); }));
+            _viewMenuItem.Items.Add(CreateMenuAction("Zoom Out", "Ctrl+-", delegate { DecreaseFontSize(); }));
+            _viewMenuItem.Items.Add(CreateMenuAction("Reset Zoom", "Ctrl+0", delegate { SetEditorFontSize(EditorHelper.DefaultFontSize); }));
+            _wordWrapMenuItem.Header = "Word Wrap";
+            _wordWrapMenuItem.Click += delegate { ToggleWordWrap(); };
+            _viewMenuItem.Items.Add(_wordWrapMenuItem);
+
+            // Run
+            _runMenuItem.Header = "_Run";
+            _runMenuItem.Items.Add(CreateMenuAction("Run", "F5", delegate { RunCurrentProgram(); }));
+            _runMenuItem.Items.Add(CreateMenuAction("Build .erab", "Ctrl+B", delegate { BuildCurrentErab(); }));
+            _runMenuItem.Items.Add(CreateMenuAction("Check for Problems", "F7", delegate { RunAnalyzeFromUser(); }));
+            _runMenuItem.Items.Add(new Separator());
+            _runMenuItem.Items.Add(CreateMenuAction("Show Bytecode", string.Empty, delegate { SelectDockTab(2); }));
+            _runMenuItem.Items.Add(CreateMenuAction("Show EDK Modules", string.Empty, delegate { SelectDockTab(3); }));
+            _runMenuItem.Items.Add(CreateMenuAction("Clear Output", "Ctrl+L", delegate { ClearConsole(); }));
+
+            // Help
+            _helpMenuItem.Header = "_Help";
+            _helpMenuItem.Items.Add(CreateMenuAction("Keyboard Shortcuts", "F1", delegate { OpenShortcutsOverlay(); }));
+            _helpMenuItem.Items.Add(new Separator());
+            _helpMenuItem.Items.Add(CreateMenuAction("Open Sample: Core Arithmetic", string.Empty, delegate { LoadTemplateById("core_arithmetic"); }));
+            _helpMenuItem.Items.Add(CreateMenuAction("Open Sample: EDK Showcase", string.Empty, delegate { LoadTemplateById("edk_showcase"); }));
+            _helpMenuItem.Items.Add(new Separator());
+            var about = new MenuItem { Header = "ERA UDE \u00B7 EDK " + EdkVersion, IsEnabled = false };
+            _helpMenuItem.Items.Add(about);
+
+            _menuBar.Items.Add(_fileMenuItem);
+            _menuBar.Items.Add(_editMenuItem);
+            _menuBar.Items.Add(_viewMenuItem);
+            _menuBar.Items.Add(_runMenuItem);
+            _menuBar.Items.Add(_helpMenuItem);
+        }
+
+        private MenuItem CreateMenuAction(string header, string gestureText, RoutedEventHandler onClick)
+        {
+            var item = new MenuItem { Header = header };
+            if (!string.IsNullOrEmpty(gestureText))
+            {
+                item.InputGestureText = gestureText;
+            }
+            if (onClick != null)
+            {
+                item.Click += onClick;
+            }
+            return item;
+        }
+
+        private static void ApplyMenuTreeStyles(ItemCollection items, UiPalette ui)
+        {
+            if (items == null)
+            {
+                return;
+            }
+            Style menuItemStyle = ThemeManager.CreateMenuItemStyle(ui);
+            ApplyMenuTreeStylesCore(items, menuItemStyle, ui);
+        }
+
+        private static void ApplyMenuTreeStylesCore(ItemCollection items, Style menuItemStyle, UiPalette ui)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                var mi = items[i] as MenuItem;
+                if (mi != null)
+                {
+                    mi.ClearValue(Control.BackgroundProperty);
+                    mi.ClearValue(Control.ForegroundProperty);
+                    mi.Style = menuItemStyle;
+                    mi.ItemContainerStyle = menuItemStyle;
+                    ApplyControlSelectionColors(mi, ui);
+                    if (mi.Items.Count > 0)
+                    {
+                        ApplyMenuTreeStylesCore(mi.Items, menuItemStyle, ui);
+                    }
+                }
+            }
+        }
+
+        private void RecordRecentFilePath(string fullPath)
+        {
+            EnterpriseTemplates.RecordRecentFile(_recentFiles, fullPath, 10);
+            RebuildRecentFilesMenu(_recentFilesMenuItem);
+            ApplyMenuTreeStyles(_recentFilesMenuItem.Items, ThemeManager.GetUiPalette(_colorMode));
+        }
+
+        private void RebuildRecentFilesMenu(MenuItem targetMenu)
+        {
+            if (targetMenu == null)
+            {
+                return;
+            }
+            targetMenu.Items.Clear();
+            if (_recentFiles.Count == 0)
+            {
+                targetMenu.Items.Add(new MenuItem { Header = "No recent files", IsEnabled = false });
+                return;
+            }
+
+            for (int i = 0; i < _recentFiles.Count; i++)
+            {
+                string capturedPath = _recentFiles[i];
+                string fileName = System.IO.Path.GetFileName(capturedPath);
+                MenuItem item = CreateMenuAction(fileName, string.Empty, delegate
+                {
+                    if (File.Exists(capturedPath))
+                    {
+                        LoadFile(capturedPath, false);
+                    }
+                    else
+                    {
+                        SetStatusMessage("File not found: " + capturedPath);
+                    }
+                });
+                item.ToolTip = capturedPath;
+                targetMenu.Items.Add(item);
+            }
+        }
+
+        // =====================================================================
+        // Events
+        // =====================================================================
 
         private void BindEvents()
         {
@@ -1808,11 +2042,14 @@ namespace Era.Ude.Desktop
                 UpdateActiveLineBand();
             };
 
-            _syntaxThemeCombo.SelectionChanged += OnSyntaxThemeSelectionChanged;
-            _bottomTabs.SelectionChanged += delegate
+            SourceInitialized += delegate { NativeTitleBar.SetDarkMode(this, _colorMode == UiColorMode.Dark); };
+
+            _bottomTabs.SelectionChanged += delegate(object sender, SelectionChangedEventArgs e)
             {
-                UpdateDockTabStyles();
-                UpdateFooterDockPills();
+                if (e.Source == _bottomTabs)
+                {
+                    UpdateDockTabStyles();
+                }
             };
             _fileTree.SelectedItemChanged += OnFileTreeSelected;
             _outlineList.SelectionChanged += OnOutlineSelected;
@@ -1823,6 +2060,7 @@ namespace Era.Ude.Desktop
 
             _findInput.TextChanged += delegate
             {
+                UpdatePlaceholder(_findInput, _findPlaceholder);
                 if (_suppressFindEvents)
                 {
                     return;
@@ -1831,6 +2069,7 @@ namespace Era.Ude.Desktop
                 if (!string.IsNullOrEmpty(_findInput.Text))
                 {
                     FindCore(_findInput.Text, true);
+                    _findInput.Focus();
                 }
             };
             _findInput.KeyDown += delegate(object sender, KeyEventArgs e)
@@ -1840,6 +2079,7 @@ namespace Era.Ude.Desktop
                     e.Handled = true;
                     bool backward = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
                     FindCore(_findInput.Text, !backward);
+                    _findInput.Focus();
                 }
                 else if (e.Key == Key.Escape)
                 {
@@ -1850,6 +2090,7 @@ namespace Era.Ude.Desktop
 
             _quickSearchInput.TextChanged += delegate
             {
+                UpdatePlaceholder(_quickSearchInput, _quickPlaceholder);
                 if (_suppressQuickEvents)
                 {
                     return;
@@ -1889,38 +2130,31 @@ namespace Era.Ude.Desktop
                     CloseQuickSwitcher();
                 }
             };
-            _quickResultsList.MouseDoubleClick += delegate { ExecuteSelectedQuickItem(); };
+            _quickResultsList.MouseUp += delegate(object sender, MouseButtonEventArgs e)
+            {
+                if (e.ChangedButton == MouseButton.Left)
+                {
+                    ExecuteSelectedQuickItem();
+                }
+            };
 
             KeyDown += OnWindowKeyDown;
-        }
-
-        private void OnSyntaxThemeSelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_suppressThemeEvents)
-            {
-                return;
-            }
-            var item = _syntaxThemeCombo.SelectedItem as ComboBoxItem;
-            if (item != null && item.Tag is SyntaxThemeKind)
-            {
-                _syntaxTheme = (SyntaxThemeKind)item.Tag;
-                ApplyTheme();
-            }
         }
 
         private void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
             ModifierKeys mods = Keyboard.Modifiers;
+            bool none = mods == ModifierKeys.None;
             bool ctrlOnly = mods == ModifierKeys.Control;
             bool ctrlShift = mods == (ModifierKeys.Control | ModifierKeys.Shift);
             bool altOnly = mods == ModifierKeys.Alt;
 
             if (e.Key == Key.Escape)
             {
-                if (_isHeaderMenuExpanded)
+                if (_isShortcutsOpen)
                 {
                     e.Handled = true;
-                    ExpandHeaderMenu(false);
+                    CloseShortcutsOverlay();
                     return;
                 }
                 if (_isQuickSwitcherOpen)
@@ -1937,15 +2171,27 @@ namespace Era.Ude.Desktop
                 }
             }
 
-            if (e.Key == Key.F5)
+            if (e.Key == Key.F5 && none)
             {
                 e.Handled = true;
                 RunCurrentProgram();
             }
-            else if (e.Key == Key.F7)
+            else if (e.Key == Key.F7 && none)
             {
                 e.Handled = true;
-                RunAnalyze();
+                RunAnalyzeFromUser();
+            }
+            else if (e.Key == Key.F1 && none)
+            {
+                e.Handled = true;
+                if (_isShortcutsOpen)
+                {
+                    CloseShortcutsOverlay();
+                }
+                else
+                {
+                    OpenShortcutsOverlay();
+                }
             }
             else if (e.Key == Key.O && ctrlShift)
             {
@@ -2004,6 +2250,21 @@ namespace Era.Ude.Desktop
                     OpenQuickSwitcher();
                 }
             }
+            else if ((e.Key == Key.OemPlus || e.Key == Key.Add) && ctrlOnly)
+            {
+                e.Handled = true;
+                IncreaseFontSize();
+            }
+            else if ((e.Key == Key.OemMinus || e.Key == Key.Subtract) && ctrlOnly)
+            {
+                e.Handled = true;
+                DecreaseFontSize();
+            }
+            else if ((e.Key == Key.D0 || e.Key == Key.NumPad0) && ctrlOnly)
+            {
+                e.Handled = true;
+                SetEditorFontSize(EditorHelper.DefaultFontSize);
+            }
             else if (e.Key == Key.OemPipe && ctrlOnly)
             {
                 e.Handled = true;
@@ -2022,13 +2283,17 @@ namespace Era.Ude.Desktop
             {
                 return;
             }
+            bool wasDirty = _isDirty;
             _isDirty = true;
             if (_activeTab != null)
             {
                 _activeTab.IsDirty = true;
                 _activeTab.Content = _editor.Text ?? string.Empty;
             }
-            UpdateFileHeader();
+            if (!wasDirty)
+            {
+                UpdateFileHeader();
+            }
             _lineNumbers.Text = EditorHelper.BuildLineNumbersText(_editor.Text);
             RefreshSyntaxHighlighting();
             UpdateActiveLineBand();
@@ -2107,16 +2372,7 @@ namespace Era.Ude.Desktop
             {
                 return;
             }
-            var info = item.Tag as EdkModuleRowInfo;
-            if (info == null || info.Entry == null || info.Entry.Children.Count == 0)
-            {
-                return;
-            }
-            WorkspaceEntry firstFile = info.Entry.Children[0];
-            if (!firstFile.IsDirectory && File.Exists(firstFile.FullPath))
-            {
-                LoadFile(firstFile.FullPath, true);
-            }
+            OpenEdkModule(item.Tag as EdkModuleRowInfo);
         }
 
         private void OnTemplateSidebarSelected(object sender, SelectionChangedEventArgs e)
@@ -2131,6 +2387,7 @@ namespace Era.Ude.Desktop
             {
                 LoadTemplateById(tmpl.Id);
             }
+            _templatesSidebarList.SelectedItem = null;
         }
 
         private void OnDiagnosticSelected(object sender, SelectionChangedEventArgs e)
@@ -2154,7 +2411,11 @@ namespace Era.Ude.Desktop
             {
                 return;
             }
-            var info = item.Tag as EdkModuleRowInfo;
+            OpenEdkModule(item.Tag as EdkModuleRowInfo);
+        }
+
+        private void OpenEdkModule(EdkModuleRowInfo info)
+        {
             if (info == null || info.Entry == null || info.Entry.Children.Count == 0)
             {
                 return;
@@ -2174,6 +2435,10 @@ namespace Era.Ude.Desktop
             _editor.ScrollToLine(Math.Max(0, line - 1));
         }
 
+        // =====================================================================
+        // Sidebar + bottom panel state
+        // =====================================================================
+
         private void HandleRailPanelClick(SidebarPanelKind panel)
         {
             if (_isSidebarOpen && _activeSidebarPanel == panel)
@@ -2184,24 +2449,26 @@ namespace Era.Ude.Desktop
             _activeSidebarPanel = panel;
             _isSidebarOpen = true;
             ApplySidebarState();
-            ApplyRailButtonThemes(ThemeManager.GetUiPalette(_colorMode));
         }
 
         private void ApplySidebarState()
         {
             if (_isSidebarOpen)
             {
-                _sidebarCol.Width = new GridLength(260);
-                _sidebarCol.MinWidth = 200;
-                _vSplitCol.Width = new GridLength(4);
+                _sidebarCol.MinWidth = 180;
+                _sidebarCol.MaxWidth = 520;
+                _sidebarCol.Width = new GridLength(_sidebarWidth);
                 _sidebarBorder.Visibility = Visibility.Visible;
                 _vSplit.Visibility = Visibility.Visible;
             }
             else
             {
+                if (_sidebarCol.ActualWidth > 0)
+                {
+                    _sidebarWidth = _sidebarCol.ActualWidth;
+                }
                 _sidebarCol.MinWidth = 0;
                 _sidebarCol.Width = new GridLength(0);
-                _vSplitCol.Width = new GridLength(0);
                 _sidebarBorder.Visibility = Visibility.Collapsed;
                 _vSplit.Visibility = Visibility.Collapsed;
             }
@@ -2211,40 +2478,45 @@ namespace Era.Ude.Desktop
             _edkSidebarList.Visibility = _activeSidebarPanel == SidebarPanelKind.Edk ? Visibility.Visible : Visibility.Collapsed;
             _templatesSidebarList.Visibility = _activeSidebarPanel == SidebarPanelKind.Templates ? Visibility.Visible : Visibility.Collapsed;
 
+            _sidebarOpenFolderBtn.Visibility = _activeSidebarPanel == SidebarPanelKind.Explorer ? Visibility.Visible : Visibility.Collapsed;
             bool showRefresh = _activeSidebarPanel == SidebarPanelKind.Explorer || _activeSidebarPanel == SidebarPanelKind.Edk;
             _sidebarRefreshBtn.Visibility = showRefresh ? Visibility.Visible : Visibility.Collapsed;
 
             switch (_activeSidebarPanel)
             {
                 case SidebarPanelKind.Outline:
-                    _sidebarHeaderText.Text = "FUNCTIONS OUTLINE";
+                    _sidebarHeaderText.Text = "Outline";
                     break;
                 case SidebarPanelKind.Edk:
-                    _sidebarHeaderText.Text = "EDK v0.3.0 SDK";
+                    _sidebarHeaderText.Text = "EDK " + EdkVersion + " (read-only)";
                     break;
                 case SidebarPanelKind.Templates:
-                    _sidebarHeaderText.Text = "STARTER TEMPLATES";
+                    _sidebarHeaderText.Text = "Start from a template";
                     break;
                 case SidebarPanelKind.Explorer:
                 default:
-                    _sidebarHeaderText.Text = "PROJECT & EDK EXPLORER";
+                    _sidebarHeaderText.Text = "Files";
                     break;
             }
+
+            ApplyRailButtonThemes(ThemeManager.GetUiPalette(_colorMode));
         }
 
         private void ApplyDockState()
         {
             if (_isDockOpen)
             {
-                _dockSplitterRow.Height = new GridLength(4);
-                _dockRow.MinHeight = 120;
-                _dockRow.Height = new GridLength(200);
+                _dockRow.MinHeight = 110;
+                _dockRow.Height = new GridLength(_dockHeight);
                 _hSplit.Visibility = Visibility.Visible;
                 _dockBorder.Visibility = Visibility.Visible;
             }
             else
             {
-                _dockSplitterRow.Height = new GridLength(0);
+                if (_dockRow.ActualHeight > 0)
+                {
+                    _dockHeight = _dockRow.ActualHeight;
+                }
                 _dockRow.MinHeight = 0;
                 _dockRow.Height = GridLength.Auto;
                 _hSplit.Visibility = Visibility.Collapsed;
@@ -2266,22 +2538,28 @@ namespace Era.Ude.Desktop
         private void ApplyRailButtonThemes(UiPalette ui)
         {
             Style railStyle = ThemeManager.CreateRailButtonStyle(ui);
-            StylePillRailButton(_railExplorerBtn, railStyle, ui, _isSidebarOpen && _activeSidebarPanel == SidebarPanelKind.Explorer);
-            StylePillRailButton(_railOutlineBtn, railStyle, ui, _isSidebarOpen && _activeSidebarPanel == SidebarPanelKind.Outline);
-            StylePillRailButton(_railEdkBtn, railStyle, ui, _isSidebarOpen && _activeSidebarPanel == SidebarPanelKind.Edk);
-            StylePillRailButton(_railTemplatesBtn, railStyle, ui, _isSidebarOpen && _activeSidebarPanel == SidebarPanelKind.Templates);
-            StylePillRailButton(_railFindBtn, railStyle, ui, _isFindBarOpen);
-            StylePillRailButton(_railDockBtn, railStyle, ui, _isDockOpen);
+            StyleRailButton(_railExplorerBtn, railStyle, ui, _isSidebarOpen && _activeSidebarPanel == SidebarPanelKind.Explorer);
+            StyleRailButton(_railOutlineBtn, railStyle, ui, _isSidebarOpen && _activeSidebarPanel == SidebarPanelKind.Outline);
+            StyleRailButton(_railEdkBtn, railStyle, ui, _isSidebarOpen && _activeSidebarPanel == SidebarPanelKind.Edk);
+            StyleRailButton(_railTemplatesBtn, railStyle, ui, _isSidebarOpen && _activeSidebarPanel == SidebarPanelKind.Templates);
+            StyleRailButton(_railDockBtn, railStyle, ui, _isDockOpen);
+            StyleRailButton(_railShortcutsBtn, railStyle, ui, false);
         }
 
-        private static void StylePillRailButton(Button btn, Style railStyle, UiPalette ui, bool isActive)
+        private static void StyleRailButton(Button btn, Style railStyle, UiPalette ui, bool isActive)
         {
             btn.Style = railStyle;
+            btn.Width = 46;
+            btn.Height = 46;
             btn.Background = isActive ? ui.AccentSoft : Brushes.Transparent;
             btn.Foreground = isActive ? ui.Accent : ui.Muted;
-            btn.BorderBrush = isActive ? ui.Accent : Brushes.Transparent;
-            btn.BorderThickness = new Thickness(isActive ? 1 : 0);
+            btn.BorderBrush = Brushes.Transparent;
+            btn.BorderThickness = new Thickness(0);
         }
+
+        // =====================================================================
+        // Sidebar content
+        // =====================================================================
 
         private void RefreshWorkspaceTree()
         {
@@ -2289,11 +2567,12 @@ namespace Era.Ude.Desktop
             {
                 UiPalette ui = ThemeManager.GetUiPalette(_colorMode);
                 ProjectTreeHelper.PopulateTree(_fileTree, _workspaceRoot, ui);
+                _fileTree.Background = Brushes.Transparent;
                 RefreshEdkModules();
             }
             catch (Exception ex)
             {
-                _statusText.Text = "Workspace scan failed: " + ex.Message;
+                SetStatusMessage("Could not read folder: " + ex.Message);
             }
         }
 
@@ -2315,16 +2594,15 @@ namespace Era.Ude.Desktop
                     _discoveredEdkModules.Add(new EdkModuleRowInfo
                     {
                         ModuleName = mod.Name,
-                        Version = "0.3.0",
+                        Version = EdkVersion,
                         FilesSummary = string.Join(", ", fileNames.ToArray()),
                         Entry = mod
                     });
                 }
             }
-            _edkModulesTab.Header = string.Format(
-                CultureInfo.InvariantCulture,
-                "EDK Modules ({0})",
-                _discoveredEdkModules.Count);
+            _edkModulesTab.Header = _discoveredEdkModules.Count > 0
+                ? string.Format(CultureInfo.InvariantCulture, "EDK modules ({0})", _discoveredEdkModules.Count)
+                : "EDK modules";
             RebuildEdkModulesUi();
             RebuildEdkSidebarUi();
         }
@@ -2337,66 +2615,39 @@ namespace Era.Ude.Desktop
             _edkModulesList.Items.Clear();
             if (_discoveredEdkModules.Count == 0)
             {
-                var emptyItem = new ListBoxItem
-                {
-                    Content = "No EDK modules discovered under current workspace or ERA_EDK_DIR.",
-                    Foreground = ui.Muted,
-                    IsEnabled = false
-                };
-                _edkModulesList.Items.Add(emptyItem);
+                _edkModulesList.Items.Add(CreateEmptyStateItem("No EDK modules found. Set ERA_EDK_DIR or open a folder that contains edk/.", ui));
                 return;
             }
 
             for (int i = 0; i < _discoveredEdkModules.Count; i++)
             {
                 EdkModuleRowInfo info = _discoveredEdkModules[i];
-                var rowGrid = new Grid { Margin = new Thickness(4, 2, 4, 2) };
-                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
-                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+                Grid rowGrid = CreateEdkRowGrid();
 
-                var modText = new TextBlock
-                {
-                    Text = info.ModuleName,
-                    Foreground = syn.Type,
-                    FontWeight = FontWeights.SemiBold
-                };
+                var modText = new TextBlock { Text = info.ModuleName, Foreground = syn.Type, FontFamily = new FontFamily(CodeFont), FontWeight = FontWeights.SemiBold };
                 Grid.SetColumn(modText, 0);
                 rowGrid.Children.Add(modText);
 
-                var verText = new TextBlock
-                {
-                    Text = info.Version,
-                    Foreground = ui.Text
-                };
+                var verText = new TextBlock { Text = info.Version, Foreground = ui.Muted };
                 Grid.SetColumn(verText, 1);
                 rowGrid.Children.Add(verText);
 
-                var filesText = new TextBlock
-                {
-                    Text = info.FilesSummary,
-                    Foreground = ui.Muted,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
+                var filesText = new TextBlock { Text = info.FilesSummary, Foreground = ui.Text, TextTrimming = TextTrimming.CharacterEllipsis };
                 Grid.SetColumn(filesText, 2);
                 rowGrid.Children.Add(filesText);
 
-                var statusText = new TextBlock
-                {
-                    Text = "Loaded [RO]",
-                    Foreground = syn.String
-                };
-                Grid.SetColumn(statusText, 3);
-                rowGrid.Children.Add(statusText);
+                var accessText = new TextBlock { Text = "Read-only", Foreground = ui.Muted };
+                Grid.SetColumn(accessText, 3);
+                rowGrid.Children.Add(accessText);
 
-                var item = new ListBoxItem
+                _edkModulesList.Items.Add(new ListBoxItem
                 {
                     Content = rowGrid,
                     Tag = info,
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch
-                };
-                _edkModulesList.Items.Add(item);
+                    Style = _listItemStyle,
+                    Padding = new Thickness(12, 5, 12, 5),
+                    Cursor = Cursors.Hand
+                });
             }
         }
 
@@ -2408,75 +2659,44 @@ namespace Era.Ude.Desktop
             _edkSidebarList.Items.Clear();
             if (_discoveredEdkModules.Count == 0)
             {
-                _edkSidebarList.Items.Add(new ListBoxItem
-                {
-                    Content = "No EDK modules discovered.",
-                    Foreground = ui.Muted,
-                    IsEnabled = false
-                });
+                _edkSidebarList.Items.Add(CreateEmptyStateItem("No EDK modules found.", ui));
                 return;
             }
 
             for (int i = 0; i < _discoveredEdkModules.Count; i++)
             {
                 EdkModuleRowInfo info = _discoveredEdkModules[i];
-                var card = new Border
-                {
-                    Background = ui.Chrome,
-                    BorderBrush = ui.Border,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(8, 6, 8, 6),
-                    Margin = new Thickness(0, 0, 0, 5)
-                };
-
                 var stack = new StackPanel();
                 var topRow = new DockPanel();
-                var roPill = new Border
-                {
-                    Background = ui.OrangeSoft,
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                roPill.Child = new TextBlock
-                {
-                    Text = "[RO]",
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = ui.Orange
-                };
-                DockPanel.SetDock(roPill, Dock.Right);
-                topRow.Children.Add(roPill);
-
+                TextBlock lockGlyph = CreateGlyph(GlyphLock, 11);
+                lockGlyph.Foreground = ui.Muted;
+                lockGlyph.ToolTip = "Read-only library module";
+                DockPanel.SetDock(lockGlyph, Dock.Right);
+                topRow.Children.Add(lockGlyph);
                 topRow.Children.Add(new TextBlock
                 {
                     Text = info.ModuleName,
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 12,
+                    FontFamily = new FontFamily(CodeFont),
+                    FontSize = 12.5,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = syn.Type,
-                    VerticalAlignment = VerticalAlignment.Center
+                    Foreground = syn.Type
                 });
                 stack.Children.Add(topRow);
-
                 stack.Children.Add(new TextBlock
                 {
                     Text = string.IsNullOrEmpty(info.FilesSummary) ? "EDK module" : info.FilesSummary,
-                    FontSize = 11,
+                    FontSize = 11.5,
                     Foreground = ui.Muted,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 3, 0, 0)
+                    Margin = new Thickness(0, 2, 0, 0)
                 });
 
-                card.Child = stack;
                 _edkSidebarList.Items.Add(new ListBoxItem
                 {
-                    Content = card,
+                    Content = stack,
                     Tag = info,
-                    Padding = new Thickness(0),
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Style = _listItemStyle,
+                    Padding = new Thickness(10, 7, 10, 7),
                     Cursor = Cursors.Hand
                 });
             }
@@ -2492,83 +2712,115 @@ namespace Era.Ude.Desktop
             for (int i = 0; i < templates.Count; i++)
             {
                 StarterTemplate tmpl = templates[i];
-                var card = new Border
-                {
-                    Background = ui.Chrome,
-                    BorderBrush = ui.Border,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(8, 6, 8, 6),
-                    Margin = new Thickness(0, 0, 0, 5)
-                };
-
                 var stack = new StackPanel();
                 var topRow = new DockPanel();
-                var catPill = new Border
-                {
-                    Background = ui.AccentSoft,
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                catPill.Child = new TextBlock
+                var category = new TextBlock
                 {
                     Text = tmpl.Category,
-                    FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = ui.Accent
+                    FontSize = 11,
+                    Foreground = ui.Muted,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0)
                 };
-                DockPanel.SetDock(catPill, Dock.Right);
-                topRow.Children.Add(catPill);
-
+                DockPanel.SetDock(category, Dock.Right);
+                topRow.Children.Add(category);
                 topRow.Children.Add(new TextBlock
                 {
                     Text = tmpl.DisplayName,
-                    FontSize = 11.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = ui.Text,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = VerticalAlignment.Center
+                    TextTrimming = TextTrimming.CharacterEllipsis
                 });
                 stack.Children.Add(topRow);
-
                 stack.Children.Add(new TextBlock
                 {
                     Text = tmpl.SuggestedFileName,
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 10.5,
+                    FontFamily = new FontFamily(CodeFont),
+                    FontSize = 11.5,
                     Foreground = syn.Function,
                     Margin = new Thickness(0, 2, 0, 0)
                 });
-
                 if (!string.IsNullOrEmpty(tmpl.Description))
                 {
                     stack.Children.Add(new TextBlock
                     {
                         Text = tmpl.Description,
-                        FontSize = 10.5,
+                        FontSize = 11.5,
                         Foreground = ui.Muted,
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(0, 2, 0, 0)
                     });
                 }
 
-                card.Child = stack;
                 _templatesSidebarList.Items.Add(new ListBoxItem
                 {
-                    Content = card,
+                    Content = stack,
                     Tag = tmpl,
-                    Padding = new Thickness(0),
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Cursor = Cursors.Hand
+                    Style = _listItemStyle,
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Open " + tmpl.SuggestedFileName + " in a new tab"
                 });
             }
         }
 
-        public void NewFile()
+        private void RebuildOutlineItemsTheme(SyntaxPalette syn, UiPalette ui)
         {
-            CreateNewUntitledFile();
+            for (int i = 0; i < _outlineList.Items.Count; i++)
+            {
+                var item = _outlineList.Items[i] as ListBoxItem;
+                var sym = item != null ? item.Tag as FunctionSymbolInfo : null;
+                if (item != null && sym != null)
+                {
+                    item.Content = CreateOutlineRow(sym, syn, ui);
+                }
+            }
         }
+
+        private static FrameworkElement CreateOutlineRow(FunctionSymbolInfo sym, SyntaxPalette syn, UiPalette ui)
+        {
+            var row = new DockPanel { LastChildFill = true };
+            var lineText = new TextBlock
+            {
+                Text = sym.Line.ToString(CultureInfo.InvariantCulture),
+                Foreground = ui.Muted,
+                FontSize = 11,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(lineText, Dock.Right);
+            row.Children.Add(lineText);
+            row.Children.Add(new TextBlock
+            {
+                Text = sym.Signature,
+                Foreground = syn.Function,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            return row;
+        }
+
+        private ListBoxItem CreateEmptyStateItem(string message, UiPalette ui)
+        {
+            return new ListBoxItem
+            {
+                Content = new TextBlock
+                {
+                    Text = message,
+                    Foreground = ui.Muted,
+                    TextWrapping = TextWrapping.Wrap,
+                    FontFamily = new FontFamily("Segoe UI"),
+                    FontSize = 12
+                },
+                Style = _listItemStyle,
+                IsEnabled = false,
+                Padding = new Thickness(10, 8, 10, 8)
+            };
+        }
+
+        // =====================================================================
+        // Files + tabs
+        // =====================================================================
 
         private void LoadSampleSnippet()
         {
@@ -2582,12 +2834,12 @@ namespace Era.Ude.Desktop
         {
             var dlg = new OpenFileDialog
             {
-                Title = "Select ERA Workspace Folder",
+                Title = "Open ERA folder",
                 InitialDirectory = Directory.Exists(_workspaceRoot) ? _workspaceRoot : Environment.CurrentDirectory,
                 ValidateNames = false,
                 CheckFileExists = false,
                 CheckPathExists = true,
-                FileName = "Select Workspace Folder"
+                FileName = "Select this folder"
             };
             bool? ok = dlg.ShowDialog(this);
             if (ok == true && !string.IsNullOrEmpty(dlg.FileName))
@@ -2631,17 +2883,17 @@ namespace Era.Ude.Desktop
                 OpenOrActivateTab(fullPath, fullPath, title, content, isReadOnly, false);
                 if (isReadOnly)
                 {
-                    _statusText.Text = "Reader Mode (EDK): " + title;
+                    SetStatusMessage("Opened " + title + " (read-only EDK file)");
                 }
                 else
                 {
                     RecordRecentFilePath(fullPath);
-                    _statusText.Text = "Opened " + title;
+                    SetStatusMessage("Opened " + title);
                 }
             }
             catch (Exception ex)
             {
-                _consoleBox.Text = "Failed to open file: " + ex.Message;
+                _consoleBox.Text = "Could not open file: " + ex.Message;
                 SelectDockTab(0);
             }
         }
@@ -2764,7 +3016,6 @@ namespace Era.Ude.Desktop
         private void RebuildOpenTabsUi()
         {
             UiPalette ui = ThemeManager.GetUiPalette(_colorMode);
-            Style pillTabStyle = ThemeManager.CreatePillTabButtonStyle(ui);
             _openTabsPanel.Children.Clear();
 
             for (int i = 0; i < _openTabs.Count; i++)
@@ -2774,82 +3025,89 @@ namespace Era.Ude.Desktop
 
                 var tabBorder = new Border
                 {
-                    Background = isActive ? ui.Editor : ui.PillSurface,
-                    BorderBrush = isActive ? ui.Accent : ui.Border,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Margin = new Thickness(0, 0, 5, 0),
-                    VerticalAlignment = VerticalAlignment.Center
+                    Background = isActive ? ui.Editor : Brushes.Transparent,
+                    BorderBrush = isActive ? ui.Accent : Brushes.Transparent,
+                    BorderThickness = new Thickness(0, 0, 0, 2),
+                    Padding = new Thickness(14, 0, (_openTabs.Count > 1 ? 6 : 14), 0),
+                    Cursor = Cursors.Hand,
+                    ToolTip = string.IsNullOrEmpty(tab.FilePath) ? tab.Title : tab.FilePath
                 };
 
-                var row = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
-                var selectBtn = new Button
+                if (tab.IsReadOnly)
                 {
-                    Style = pillTabStyle,
-                    Background = Brushes.Transparent,
-                    BorderThickness = new Thickness(0),
-                    Padding = new Thickness(9, 4, (_openTabs.Count > 1 ? 4 : 9), 4),
-                    Cursor = Cursors.Hand
-                };
-
-                var labelRow = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-
-                if (tab.IsDirty)
-                {
-                    labelRow.Children.Add(new Ellipse
-                    {
-                        Width = 6,
-                        Height = 6,
-                        Fill = ui.Orange,
-                        Margin = new Thickness(0, 0, 6, 0),
-                        VerticalAlignment = VerticalAlignment.Center
-                    });
+                    TextBlock lockGlyph = CreateGlyph(GlyphLock, 11);
+                    lockGlyph.Foreground = ui.Muted;
+                    lockGlyph.Margin = new Thickness(0, 0, 6, 0);
+                    row.Children.Add(lockGlyph);
                 }
 
-                string tabLabel = tab.IsReadOnly ? (tab.Title + " [RO]") : tab.Title;
-                labelRow.Children.Add(new TextBlock
+                row.Children.Add(new TextBlock
                 {
-                    Text = tabLabel,
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 11.5,
-                    FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                    Text = tab.Title,
+                    FontSize = 12.5,
                     Foreground = isActive ? ui.Text : ui.Muted,
                     VerticalAlignment = VerticalAlignment.Center
                 });
 
-                selectBtn.Content = labelRow;
-                OpenEditorTab capturedTab = tab;
-                selectBtn.Click += delegate { ActivateTab(capturedTab); };
-                row.Children.Add(selectBtn);
+                if (tab.IsDirty)
+                {
+                    row.Children.Add(new Ellipse
+                    {
+                        Width = 7,
+                        Height = 7,
+                        Fill = ui.Orange,
+                        Margin = new Thickness(8, 0, 0, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        ToolTip = "Unsaved changes"
+                    });
+                }
 
+                OpenEditorTab capturedTab = tab;
                 if (_openTabs.Count > 1)
                 {
                     var closeBtn = new Button
                     {
-                        Content = "\u00D7",
-                        Style = pillTabStyle,
+                        Content = CreateGlyph(GlyphClose, 9),
+                        Style = _ghostStyle,
                         Background = Brushes.Transparent,
                         Foreground = ui.Muted,
                         BorderThickness = new Thickness(0),
-                        FontSize = 11.5,
-                        Padding = new Thickness(3, 2, 7, 2),
-                        Cursor = Cursors.Hand
+                        Width = 20,
+                        Height = 20,
+                        Padding = new Thickness(0),
+                        Margin = new Thickness(6, 0, 0, 0),
+                        Cursor = Cursors.Hand,
+                        Opacity = isActive ? 1.0 : 0.6,
+                        ToolTip = "Close (Ctrl+W)"
                     };
                     closeBtn.Click += delegate { CloseTab(capturedTab); };
                     row.Children.Add(closeBtn);
                 }
 
                 tabBorder.Child = row;
+                tabBorder.MouseLeftButtonUp += delegate { if (_activeTab != capturedTab) ActivateTab(capturedTab); };
+                tabBorder.MouseUp += delegate(object sender, MouseButtonEventArgs e)
+                {
+                    if (e.ChangedButton == MouseButton.Middle)
+                    {
+                        CloseTab(capturedTab);
+                    }
+                };
+                if (!isActive)
+                {
+                    Border capturedBorder = tabBorder;
+                    tabBorder.MouseEnter += delegate { capturedBorder.Background = ui.PanelHover; };
+                    tabBorder.MouseLeave += delegate { capturedBorder.Background = Brushes.Transparent; };
+                }
+
+                var separator = new Border { Width = 1, Background = ui.Border, Margin = new Thickness(0, 8, 0, 8) };
                 _openTabsPanel.Children.Add(tabBorder);
+                if (!isActive && (i + 1 >= _openTabs.Count || _openTabs[i + 1] != _activeTab))
+                {
+                    _openTabsPanel.Children.Add(separator);
+                }
             }
         }
 
@@ -2879,9 +3137,8 @@ namespace Era.Ude.Desktop
                 {
                     _breadcrumbPanel.Children.Add(new TextBlock
                     {
-                        Text = " > ",
-                        FontFamily = new FontFamily("Consolas"),
-                        FontSize = 11,
+                        Text = "  \u203A  ",
+                        FontSize = 12,
                         Foreground = ui.Muted,
                         VerticalAlignment = VerticalAlignment.Center
                     });
@@ -2894,7 +3151,7 @@ namespace Era.Ude.Desktop
                 Brush segBrush = ui.Muted;
                 if (isSymbolSegment)
                 {
-                    segBrush = syn.Type;
+                    segBrush = syn.Function;
                 }
                 else if (isFileSegment)
                 {
@@ -2904,8 +3161,7 @@ namespace Era.Ude.Desktop
                 _breadcrumbPanel.Children.Add(new TextBlock
                 {
                     Text = segments[i],
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 11,
+                    FontSize = 12,
                     Foreground = segBrush,
                     VerticalAlignment = VerticalAlignment.Center
                 });
@@ -2916,7 +3172,7 @@ namespace Era.Ude.Desktop
         {
             if (_isReadOnlyFile)
             {
-                _statusText.Text = "Read-only EDK library file cannot be edited. Use Save As... to save a copy.";
+                SetStatusMessage("EDK library files are read-only. Use Save As to keep a copy.");
                 return false;
             }
             if (string.IsNullOrEmpty(_currentFilePath))
@@ -2939,7 +3195,7 @@ namespace Era.Ude.Desktop
             }
 
             string initialDir = Directory.Exists(_workspaceRoot) ? _workspaceRoot : Environment.CurrentDirectory;
-            if (!string.IsNullOrEmpty(_currentFilePath))
+            if (!string.IsNullOrEmpty(_currentFilePath) && !_isReadOnlyFile)
             {
                 string parent = System.IO.Path.GetDirectoryName(_currentFilePath);
                 if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
@@ -2950,7 +3206,7 @@ namespace Era.Ude.Desktop
 
             var dlg = new SaveFileDialog
             {
-                Title = "Save ERA Source File As",
+                Title = "Save ERA file as",
                 InitialDirectory = initialDir,
                 Filter = "ERA source (*.era)|*.era|All files (*.*)|*.*",
                 FileName = defaultName
@@ -2962,19 +3218,33 @@ namespace Era.Ude.Desktop
             return SaveFileToPath(dlg.FileName);
         }
 
+        // =====================================================================
+        // Check / Build / Run
+        // =====================================================================
+
         private void InspectErabFile(string erabPath)
         {
             try
             {
                 _bytecodeBox.Text = ErabDisassembler.DisassembleFile(erabPath);
                 SelectDockTab(2);
-                _statusText.Text = "Inspected .erab: " + System.IO.Path.GetFileName(erabPath);
+                SetStatusMessage("Showing bytecode of " + System.IO.Path.GetFileName(erabPath));
             }
             catch (Exception ex)
             {
-                _consoleBox.Text = "Failed to inspect .erab: " + ex.Message;
+                _consoleBox.Text = "Could not read .erab: " + ex.Message;
                 SelectDockTab(0);
             }
+        }
+
+        private void RunAnalyzeFromUser()
+        {
+            AnalyzeResult res = RunAnalyze();
+            if (res.Diagnostics.Count > 0)
+            {
+                SelectDockTab(1);
+            }
+            SetStatusMessage(res.Success ? "Check passed" : "Check found problems");
         }
 
         private AnalyzeResult RunAnalyze()
@@ -2990,34 +3260,21 @@ namespace Era.Ude.Desktop
             for (int i = 0; i < res.Symbols.Count; i++)
             {
                 FunctionSymbolInfo sym = res.Symbols[i];
-                var item = new ListBoxItem
+                _outlineList.Items.Add(new ListBoxItem
                 {
-                    Content = string.Format(CultureInfo.InvariantCulture, "L{0}: {1}", sym.Line, sym.Signature),
-                    Foreground = syn.Function,
-                    Tag = sym
-                };
-                _outlineList.Items.Add(item);
+                    Content = CreateOutlineRow(sym, syn, ui),
+                    Tag = sym,
+                    Style = _listItemStyle,
+                    Cursor = Cursors.Hand,
+                    ToolTip = string.Format(CultureInfo.InvariantCulture, "Go to line {0}", sym.Line)
+                });
             }
-
-            _diagnosticsList.Items.Clear();
-            for (int i = 0; i < res.Diagnostics.Count; i++)
+            if (res.Symbols.Count == 0)
             {
-                UdeDiagnostic diag = res.Diagnostics[i];
-                var item = new ListBoxItem
-                {
-                    Content = diag.ToString(),
-                    Foreground = ui.Error,
-                    Tag = diag
-                };
-                _diagnosticsList.Items.Add(item);
+                _outlineList.Items.Add(CreateEmptyStateItem("No functions in this file yet.", ui));
             }
 
-            string diagHeader = string.Format(
-                CultureInfo.InvariantCulture,
-                "Diagnostics ({0})",
-                res.Diagnostics.Count);
-            _diagnosticsTab.Header = diagHeader;
-            _footerDiagBtn.Content = diagHeader;
+            RebuildDiagnosticsList(res.Diagnostics, ui);
 
             if (_isReadOnlyFile)
             {
@@ -3025,30 +3282,86 @@ namespace Era.Ude.Desktop
                 {
                     _bytecodeBox.Text = res.Disassembly;
                 }
-                SetStatusBadge(StatusBadgeKind.ReaderMode, "READER MODE");
+                SetStatusBadge(StatusBadgeKind.ReaderMode, "Read-only");
             }
             else if (res.Success)
             {
                 _bytecodeBox.Text = res.Disassembly;
-                SetStatusBadge(
-                    StatusBadgeKind.Pass,
-                    string.Format(CultureInfo.InvariantCulture, "OK ({0} tokens)", res.TokenCount));
+                SetStatusBadge(StatusBadgeKind.Pass, "No problems");
             }
             else
             {
-                SetStatusBadge(
-                    StatusBadgeKind.Error,
-                    string.Format(CultureInfo.InvariantCulture, "{0} ERROR", res.Diagnostics.Count));
+                SetStatusBadge(StatusBadgeKind.Error, FormatProblemCount(res.Diagnostics.Count));
             }
 
-            if (res.Diagnostics.Count > 0)
+            // Open the panel when problems first appear, but never fight a user who closed it.
+            if (res.Diagnostics.Count > 0 && _lastDiagnosticCount == 0)
             {
-                SetDockOpen(true);
+                SelectDockTab(1);
             }
+            _lastDiagnosticCount = res.Diagnostics.Count;
 
             RebuildBreadcrumbUi();
-            UpdateFooterDockPills();
             return res;
+        }
+
+        private void RebuildDiagnosticsList(IList<UdeDiagnostic> diagnostics, UiPalette ui)
+        {
+            _diagnosticsList.Items.Clear();
+            for (int i = 0; i < diagnostics.Count; i++)
+            {
+                UdeDiagnostic diag = diagnostics[i];
+                var row = new DockPanel { LastChildFill = true };
+
+                TextBlock icon = CreateGlyph(GlyphError, 12);
+                icon.Foreground = ui.Error;
+                icon.Margin = new Thickness(0, 1, 10, 0);
+                icon.VerticalAlignment = VerticalAlignment.Top;
+                DockPanel.SetDock(icon, Dock.Left);
+                row.Children.Add(icon);
+
+                var location = new TextBlock
+                {
+                    Text = string.Format(CultureInfo.InvariantCulture, "{0}  \u00B7  Ln {1}, Col {2}", diag.Phase, diag.Line, diag.Column),
+                    Foreground = ui.Muted,
+                    FontSize = 11.5,
+                    Margin = new Thickness(12, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                DockPanel.SetDock(location, Dock.Right);
+                row.Children.Add(location);
+
+                row.Children.Add(new TextBlock
+                {
+                    Text = diag.Message,
+                    Foreground = ui.Text,
+                    TextWrapping = TextWrapping.Wrap
+                });
+
+                _diagnosticsList.Items.Add(new ListBoxItem
+                {
+                    Content = row,
+                    Tag = diag,
+                    Style = _listItemStyle,
+                    Padding = new Thickness(12, 5, 12, 5),
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Go to the problem"
+                });
+            }
+
+            if (diagnostics.Count == 0)
+            {
+                _diagnosticsList.Items.Add(CreateEmptyStateItem("No problems in this file.", ui));
+            }
+
+            _diagnosticsTab.Header = diagnostics.Count > 0
+                ? string.Format(CultureInfo.InvariantCulture, "Problems ({0})", diagnostics.Count)
+                : "Problems";
+        }
+
+        private static string FormatProblemCount(int count)
+        {
+            return count == 1 ? "1 problem" : string.Format(CultureInfo.InvariantCulture, "{0} problems", count);
         }
 
         private void BuildCurrentErab()
@@ -3069,12 +3382,12 @@ namespace Era.Ude.Desktop
 
         private void ApplyRunResult(RunResult res, bool executed)
         {
+            UiPalette ui = ThemeManager.GetUiPalette(_colorMode);
             if (res.Success)
             {
                 _bytecodeBox.Text = res.Disassembly;
-                _diagnosticsList.Items.Clear();
-                _diagnosticsTab.Header = "Diagnostics (0)";
-                _footerDiagBtn.Content = "Diagnostics (0)";
+                RebuildDiagnosticsList(new List<UdeDiagnostic>(), ui);
+                _lastDiagnosticCount = 0;
                 var sb = new StringBuilder();
                 if (executed)
                 {
@@ -3083,6 +3396,7 @@ namespace Era.Ude.Desktop
                     {
                         sb.AppendLine();
                     }
+                    sb.AppendLine();
                     sb.AppendFormat(
                         CultureInfo.InvariantCulture,
                         "[era] exited with code 0 ({0} bytes .erab, {1} ms)",
@@ -3102,20 +3416,21 @@ namespace Era.Ude.Desktop
                 SelectDockTab(0);
                 if (_isReadOnlyFile)
                 {
-                    SetStatusBadge(StatusBadgeKind.ReaderMode, "READER MODE");
+                    SetStatusBadge(StatusBadgeKind.ReaderMode, "Read-only");
                 }
                 else
                 {
-                    SetStatusBadge(StatusBadgeKind.Pass, executed ? "RUN OK" : "BUILD OK");
+                    SetStatusBadge(StatusBadgeKind.Pass, executed ? "Run succeeded" : "Build succeeded");
                 }
-                _statusText.Text = "Compiled to " + System.IO.Path.GetFileName(res.OutputErabPath) + " \u2022 EDK 0.3.0";
+                SetStatusMessage((executed ? "Ran " : "Built ") + System.IO.Path.GetFileName(res.OutputErabPath) +
+                    string.Format(CultureInfo.InvariantCulture, " in {0} ms", res.ElapsedMs));
             }
             else
             {
                 _consoleBox.Text = res.ErrorText;
                 SelectDockTab(res.Diagnostics.Count > 0 ? 1 : 0);
-                SetStatusBadge(StatusBadgeKind.Error, "FAILED");
-                _statusText.Text = "Failed (" + res.ExitCode.ToString(CultureInfo.InvariantCulture) + ")";
+                SetStatusBadge(StatusBadgeKind.Error, executed ? "Run failed" : "Build failed");
+                SetStatusMessage("Exit code " + res.ExitCode.ToString(CultureInfo.InvariantCulture));
             }
         }
 
@@ -3127,6 +3442,10 @@ namespace Era.Ude.Desktop
             }
             return System.IO.Path.Combine(_workspaceRoot, System.IO.Path.Combine("build", "ude_scratch.erab"));
         }
+
+        // =====================================================================
+        // Editor rendering
+        // =====================================================================
 
         private void SetEditorText(string content)
         {
@@ -3189,19 +3508,69 @@ namespace Era.Ude.Desktop
         {
             RebuildOpenTabsUi();
             RebuildBreadcrumbUi();
+            string name = _activeTab != null ? _activeTab.Title : string.Empty;
+            Title = string.IsNullOrEmpty(name)
+                ? "ERA UDE"
+                : name + (_isDirty ? " \u25CF" : string.Empty) + "  \u2014  " + GetWorkspaceDisplayName() + "  \u2014  ERA UDE";
         }
 
-        private void UpdateWorkspacePillLabel()
+        private void UpdateProjectWidget()
+        {
+            string name = GetWorkspaceDisplayName();
+            _projectNameText.Text = name;
+            _projectBadgeText.Text = BuildProjectInitials(name);
+            _projectWidgetBtn.ToolTip = (string.IsNullOrEmpty(_workspaceRoot) ? name : _workspaceRoot)
+                + Environment.NewLine + "Click to open another folder (Ctrl+Shift+O)";
+        }
+
+        private static string BuildProjectInitials(string name)
+        {
+            var letters = new StringBuilder(2);
+            bool atWordStart = true;
+            for (int i = 0; i < (name ?? string.Empty).Length && letters.Length < 2; i++)
+            {
+                char c = name[i];
+                if (!char.IsLetterOrDigit(c))
+                {
+                    atWordStart = true;
+                    continue;
+                }
+                if (atWordStart || char.IsUpper(c))
+                {
+                    letters.Append(char.ToUpperInvariant(c));
+                }
+                atWordStart = false;
+            }
+            if (letters.Length == 1 && name.Length > 1)
+            {
+                for (int i = 1; i < name.Length; i++)
+                {
+                    if (char.IsLetterOrDigit(name[i]))
+                    {
+                        letters.Append(char.ToUpperInvariant(name[i]));
+                        break;
+                    }
+                }
+            }
+            return letters.Length == 0 ? "E" : letters.ToString();
+        }
+
+        private string GetWorkspaceDisplayName()
         {
             string trimmed = string.IsNullOrEmpty(_workspaceRoot)
                 ? string.Empty
                 : _workspaceRoot.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
             string name = string.IsNullOrEmpty(trimmed) ? "workspace" : System.IO.Path.GetFileName(trimmed);
-            if (string.IsNullOrEmpty(name))
-            {
-                name = trimmed;
-            }
-            _workspacePillText.Text = name;
+            return string.IsNullOrEmpty(name) ? trimmed : name;
+        }
+
+        // =====================================================================
+        // Status bar
+        // =====================================================================
+
+        private void SetStatusMessage(string message)
+        {
+            _statusText.Text = message ?? string.Empty;
         }
 
         private void SetStatusBadge(StatusBadgeKind kind, string label)
@@ -3215,60 +3584,23 @@ namespace Era.Ude.Desktop
         private void ApplyBadgeTheme(UiPalette ui)
         {
             _badgeText.Text = _badgeLabel;
+            Brush tone;
             switch (_badgeKind)
             {
                 case StatusBadgeKind.ReaderMode:
-                    _badgeBorder.Background = ui.OrangeSoft;
-                    _badgeText.Foreground = ui.Orange;
+                    tone = ui.Orange;
                     break;
                 case StatusBadgeKind.Error:
-                    _badgeBorder.Background = ui.ErrorSoft;
-                    _badgeText.Foreground = ui.Error;
+                    tone = ui.Error;
                     break;
                 case StatusBadgeKind.Pass:
                 case StatusBadgeKind.Ready:
                 default:
-                    _badgeBorder.Background = ui.PassSoft;
-                    _badgeText.Foreground = ui.Pass;
+                    tone = ui.Pass;
                     break;
             }
-        }
-
-        private void ApplyWrapButtonTheme(UiPalette ui)
-        {
-            if (_wordWrapEnabled)
-            {
-                _wrapToggleBtn.Background = ui.AccentSoft;
-                _wrapToggleBtn.Foreground = ui.Accent;
-                _wrapToggleBtn.BorderBrush = ui.Accent;
-            }
-            else
-            {
-                _wrapToggleBtn.Background = ui.PillSurface;
-                _wrapToggleBtn.Foreground = ui.Muted;
-                _wrapToggleBtn.BorderBrush = ui.Border;
-            }
-        }
-
-        private void SyncThemeComboSelection()
-        {
-            _suppressThemeEvents = true;
-            try
-            {
-                for (int i = 0; i < _syntaxThemeCombo.Items.Count; i++)
-                {
-                    var item = _syntaxThemeCombo.Items[i] as ComboBoxItem;
-                    if (item != null && item.Tag is SyntaxThemeKind && (SyntaxThemeKind)item.Tag == _syntaxTheme)
-                    {
-                        _syntaxThemeCombo.SelectedIndex = i;
-                        break;
-                    }
-                }
-            }
-            finally
-            {
-                _suppressThemeEvents = false;
-            }
+            _badgeDot.Fill = tone;
+            _badgeText.Foreground = tone;
         }
 
         private void UpdateDockTabStyles()
@@ -3282,26 +3614,10 @@ namespace Era.Ude.Desktop
                     continue;
                 }
                 bool isSelected = (i == _bottomTabs.SelectedIndex);
-                tab.Background = isSelected ? ui.Panel : Brushes.Transparent;
+                tab.Background = Brushes.Transparent;
                 tab.Foreground = isSelected ? ui.Text : ui.Muted;
                 tab.BorderBrush = isSelected ? ui.Accent : Brushes.Transparent;
             }
-        }
-
-        private void UpdateFooterDockPills()
-        {
-            UiPalette ui = ThemeManager.GetUiPalette(_colorMode);
-            StyleFooterDockPill(_footerConsoleBtn, ui, _isDockOpen && _bottomTabs.SelectedIndex == 0);
-            StyleFooterDockPill(_footerDiagBtn, ui, _isDockOpen && _bottomTabs.SelectedIndex == 1);
-            StyleFooterDockPill(_footerBytecodeBtn, ui, _isDockOpen && _bottomTabs.SelectedIndex == 2);
-            StyleFooterDockPill(_footerEdkBtn, ui, _isDockOpen && _bottomTabs.SelectedIndex == 3);
-        }
-
-        private static void StyleFooterDockPill(Button btn, UiPalette ui, bool active)
-        {
-            btn.Background = active ? ui.AccentSoft : ui.PillSurface;
-            btn.Foreground = active ? ui.Accent : ui.Muted;
-            btn.BorderBrush = active ? ui.Accent : ui.Border;
         }
 
         private void UpdateStatusBarRight()
@@ -3312,6 +3628,10 @@ namespace Era.Ude.Desktop
                 _syntaxTheme,
                 _colorMode);
         }
+
+        // =====================================================================
+        // Find
+        // =====================================================================
 
         private bool FindCore(string query, bool forward)
         {
@@ -3331,7 +3651,7 @@ namespace Era.Ude.Desktop
             string text = _editor.Text ?? string.Empty;
             if (text.Length == 0)
             {
-                _findMatchLabel.Text = "No match";
+                _findMatchLabel.Text = "No results";
                 return false;
             }
 
@@ -3370,7 +3690,7 @@ namespace Era.Ude.Desktop
 
             if (matchIdx < 0)
             {
-                _findMatchLabel.Text = "No match";
+                _findMatchLabel.Text = "No results";
                 return false;
             }
 
@@ -3423,11 +3743,11 @@ namespace Era.Ude.Desktop
 
             if (total == 0)
             {
-                _findMatchLabel.Text = "No match";
+                _findMatchLabel.Text = "No results";
             }
             else if (activeOrdinal > 0)
             {
-                _findMatchLabel.Text = string.Format(CultureInfo.InvariantCulture, "{0}/{1}", activeOrdinal, total);
+                _findMatchLabel.Text = string.Format(CultureInfo.InvariantCulture, "{0} of {1}", activeOrdinal, total);
             }
             else
             {
@@ -3435,55 +3755,52 @@ namespace Era.Ude.Desktop
             }
         }
 
+        // =====================================================================
+        // Quick search (Ctrl+P)
+        // =====================================================================
+
         private void PopulateQuickSwitcherList(string query)
         {
             UiPalette ui = ThemeManager.GetUiPalette(_colorMode);
-            SyntaxPalette syn = ThemeManager.GetSyntaxPalette(_syntaxTheme);
             _quickResultsList.Items.Clear();
 
             List<QuickSwitchEntry> entries = BuildQuickSwitchEntries(query);
             for (int i = 0; i < entries.Count; i++)
             {
                 QuickSwitchEntry entry = entries[i];
-                var row = new DockPanel { Margin = new Thickness(4, 3, 4, 3) };
-                var tagBorder = new Border
-                {
-                    Background = ui.PillSurface,
-                    BorderBrush = ui.Border,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    Margin = new Thickness(0, 0, 8, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                tagBorder.Child = new TextBlock
+                var row = new DockPanel { LastChildFill = true };
+
+                var category = new TextBlock
                 {
                     Text = entry.Category,
-                    FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = entry.Kind == QuickItemKind.EdkFile ? ui.Orange : syn.Type
+                    Width = 72,
+                    FontSize = 11.5,
+                    Foreground = entry.Kind == QuickItemKind.EdkFile ? ui.Orange : ui.Muted,
+                    VerticalAlignment = VerticalAlignment.Center
                 };
-                DockPanel.SetDock(tagBorder, Dock.Left);
-                row.Children.Add(tagBorder);
+                DockPanel.SetDock(category, Dock.Left);
+                row.Children.Add(category);
 
                 if (!string.IsNullOrEmpty(entry.Detail))
                 {
-                    var detailText = new TextBlock
+                    var detail = new TextBlock
                     {
                         Text = entry.Detail,
-                        FontSize = 11,
+                        FontSize = 11.5,
                         Foreground = ui.Muted,
+                        Margin = new Thickness(12, 0, 0, 0),
                         VerticalAlignment = VerticalAlignment.Center
                     };
-                    DockPanel.SetDock(detailText, Dock.Right);
-                    row.Children.Add(detailText);
+                    DockPanel.SetDock(detail, Dock.Right);
+                    row.Children.Add(detail);
                 }
 
                 row.Children.Add(new TextBlock
                 {
                     Text = entry.Title,
-                    FontSize = 12,
+                    FontSize = 13,
                     Foreground = ui.Text,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
                     VerticalAlignment = VerticalAlignment.Center
                 });
 
@@ -3491,13 +3808,19 @@ namespace Era.Ude.Desktop
                 {
                     Content = row,
                     Tag = entry,
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch
+                    Style = _listItemStyle,
+                    Padding = new Thickness(10, 6, 10, 6),
+                    Cursor = Cursors.Hand
                 });
             }
 
             if (_quickResultsList.Items.Count > 0)
             {
                 _quickResultsList.SelectedIndex = 0;
+            }
+            else
+            {
+                _quickResultsList.Items.Add(CreateEmptyStateItem("Nothing matches \u201C" + (query ?? string.Empty).Trim() + "\u201D.", ui));
             }
         }
 
@@ -3520,7 +3843,7 @@ namespace Era.Ude.Desktop
                 }
             }
 
-            // 2. Discovered EDK modules & files
+            // 2. EDK files
             for (int i = 0; i < _discoveredEdkModules.Count; i++)
             {
                 EdkModuleRowInfo mod = _discoveredEdkModules[i];
@@ -3540,7 +3863,7 @@ namespace Era.Ude.Desktop
                         Kind = QuickItemKind.EdkFile,
                         Category = "EDK",
                         Title = mod.ModuleName + " / " + fileEntry.Name,
-                        Detail = "[RO]",
+                        Detail = "read-only",
                         TargetPath = fileEntry.FullPath,
                         IsReadOnly = true,
                         DisplayLabel = "[EDK] " + mod.ModuleName + " — " + fileEntry.Name
@@ -3548,7 +3871,7 @@ namespace Era.Ude.Desktop
                 }
             }
 
-            // 3. Enterprise Starter Templates
+            // 3. Starter templates
             IList<StarterTemplate> templates = EnterpriseTemplates.GetAll();
             for (int i = 0; i < templates.Count; i++)
             {
@@ -3564,14 +3887,18 @@ namespace Era.Ude.Desktop
                 });
             }
 
-            // 4. IDE Commands
-            AddQuickCommand(all, "Run Program", "F5", "run");
-            AddQuickCommand(all, "Build .erab Bytecode", "Ctrl+B", "build");
-            AddQuickCommand(all, "Check Syntax & Semantics", "F7", "check");
-            AddQuickCommand(all, "Toggle Sidebar", "Ctrl+\\", "toggle_sidebar");
-            AddQuickCommand(all, "Toggle Bottom Dock", "Ctrl+`", "toggle_dock");
-            AddQuickCommand(all, "Find in File", "Ctrl+F", "find");
-            AddQuickCommand(all, "Toggle Dark / Light Mode", "Theme", "toggle_mode");
+            // 4. Commands
+            AddQuickCommand(all, "Run", "F5", "run");
+            AddQuickCommand(all, "Build .erab", "Ctrl+B", "build");
+            AddQuickCommand(all, "Check for problems", "F7", "check");
+            AddQuickCommand(all, "New file", "Ctrl+N", "new_file");
+            AddQuickCommand(all, "Open folder", "Ctrl+Shift+O", "open_folder");
+            AddQuickCommand(all, "Find in file", "Ctrl+F", "find");
+            AddQuickCommand(all, "Show / hide sidebar", "Ctrl+\\", "toggle_sidebar");
+            AddQuickCommand(all, "Show / hide output panel", "Ctrl+`", "toggle_dock");
+            AddQuickCommand(all, "Toggle word wrap", "View", "toggle_wrap");
+            AddQuickCommand(all, "Switch dark / light theme", "View", "toggle_mode");
+            AddQuickCommand(all, "Keyboard shortcuts", "F1", "shortcuts");
 
             if (q.Length == 0)
             {
@@ -3607,7 +3934,7 @@ namespace Era.Ude.Desktop
                     Kind = QuickItemKind.WorkspaceFile,
                     Category = "File",
                     Title = rel,
-                    Detail = node.IsReadOnly ? "[RO]" : "Workspace",
+                    Detail = node.IsReadOnly ? "read-only" : string.Empty,
                     TargetPath = node.FullPath,
                     IsReadOnly = node.IsReadOnly,
                     DisplayLabel = "[File] " + rel
@@ -3673,253 +4000,47 @@ namespace Era.Ude.Desktop
 
         private void ExecuteQuickCommand(string commandId)
         {
-            if (string.Equals(commandId, "run", StringComparison.Ordinal))
+            switch (commandId)
             {
-                RunCurrentProgram();
-            }
-            else if (string.Equals(commandId, "build", StringComparison.Ordinal))
-            {
-                BuildCurrentErab();
-            }
-            else if (string.Equals(commandId, "check", StringComparison.Ordinal))
-            {
-                RunAnalyze();
-            }
-            else if (string.Equals(commandId, "toggle_sidebar", StringComparison.Ordinal))
-            {
-                ToggleSidebar();
-            }
-            else if (string.Equals(commandId, "toggle_dock", StringComparison.Ordinal))
-            {
-                ToggleDock();
-            }
-            else if (string.Equals(commandId, "find", StringComparison.Ordinal))
-            {
-                OpenFindBar();
-            }
-            else if (string.Equals(commandId, "toggle_mode", StringComparison.Ordinal))
-            {
-                SetColorMode(_colorMode == UiColorMode.Dark ? UiColorMode.Light : UiColorMode.Dark);
-            }
-        }
-
-        private void BuildHamburgerMenu()
-        {
-            // 1. File Menu
-            _fileMenuItem.Header = "_File";
-            _fileMenuItem.Items.Add(CreateMenuAction("New Blank File", "Ctrl+N", delegate { CreateNewUntitledFile(); }));
-
-            _newFromTemplateMenuItem.Header = "New from Template";
-            IList<StarterTemplate> templates = EnterpriseTemplates.GetAll();
-            for (int i = 0; i < templates.Count; i++)
-            {
-                StarterTemplate tmpl = templates[i];
-                string capturedId = tmpl.Id;
-                MenuItem tmplItem = CreateMenuAction(
-                    tmpl.DisplayName,
-                    tmpl.SuggestedFileName,
-                    delegate { LoadTemplateById(capturedId); });
-                if (!string.IsNullOrEmpty(tmpl.Description))
-                {
-                    tmplItem.ToolTip = tmpl.Description;
-                }
-                _newFromTemplateMenuItem.Items.Add(tmplItem);
-            }
-            _fileMenuItem.Items.Add(_newFromTemplateMenuItem);
-            _fileMenuItem.Items.Add(new Separator());
-            _fileMenuItem.Items.Add(CreateMenuAction("Open File...", "Ctrl+O", delegate { OpenFileDialogPrompt(); }));
-            _fileMenuItem.Items.Add(CreateMenuAction("Open Workspace Folder...", "Ctrl+Shift+O", delegate { OpenWorkspaceFolderPrompt(); }));
-
-            _recentFilesMenuItem.Header = "Recent Files";
-            RebuildRecentFilesMenu(_recentFilesMenuItem);
-            _fileMenuItem.Items.Add(_recentFilesMenuItem);
-
-            _fileMenuItem.Items.Add(new Separator());
-            _fileMenuItem.Items.Add(CreateMenuAction("Save", "Ctrl+S", delegate { SaveCurrentFile(); }));
-            _fileMenuItem.Items.Add(CreateMenuAction("Save As...", "Ctrl+Shift+S", delegate { SaveAsPrompt(); }));
-            _fileMenuItem.Items.Add(CreateMenuAction("Close Tab", "Ctrl+W", delegate { CloseActiveTab(); }));
-
-            // 2. Edit Menu
-            _editMenuItem.Header = "_Edit";
-            _editMenuItem.Items.Add(CreateMenuAction("Undo", "Ctrl+Z", delegate { if (_editor.CanUndo) _editor.Undo(); }));
-            _editMenuItem.Items.Add(CreateMenuAction("Redo", "Ctrl+Y", delegate { if (_editor.CanRedo) _editor.Redo(); }));
-            _editMenuItem.Items.Add(new Separator());
-            _editMenuItem.Items.Add(CreateMenuAction("Cut", "Ctrl+X", delegate { _editor.Cut(); }));
-            _editMenuItem.Items.Add(CreateMenuAction("Copy", "Ctrl+C", delegate { _editor.Copy(); }));
-            _editMenuItem.Items.Add(CreateMenuAction("Paste", "Ctrl+V", delegate { _editor.Paste(); }));
-            _editMenuItem.Items.Add(new Separator());
-            _editMenuItem.Items.Add(CreateMenuAction("Find in File...", "Ctrl+F", delegate { OpenFindBar(); }));
-            _editMenuItem.Items.Add(CreateMenuAction("Select All", "Ctrl+A", delegate { _editor.SelectAll(); }));
-
-            // 3. Samples & EDK Menu
-            _samplesMenuItem.Header = "_Samples & EDK";
-            _samplesMenuItem.Items.Add(CreateMenuAction("v0.2.0 Core Arithmetic", "sample.era", delegate { LoadTemplateById("core_arithmetic"); }));
-            _samplesMenuItem.Items.Add(CreateMenuAction("EDK v0.3.0 Showcase", "edk_demo.era", delegate { LoadTemplateById("edk_showcase"); }));
-            _samplesMenuItem.Items.Add(CreateMenuAction("Type & Constructor", "student_model.era", delegate { LoadTemplateById("type_model"); }));
-            _samplesMenuItem.Items.Add(CreateMenuAction("Collections Pipeline", "pipeline.era", delegate { LoadTemplateById("service_pipeline"); }));
-            _samplesMenuItem.Items.Add(new Separator());
-            _samplesMenuItem.Items.Add(CreateMenuAction("Inspect EDK Modules", "Dock", delegate { SelectDockTab(3); }));
-
-            // 4. Build & Run Menu
-            _buildRunMenuItem.Header = "_Build & Run";
-            _buildRunMenuItem.Items.Add(CreateMenuAction("Check", "F7", delegate { RunAnalyze(); }));
-            _buildRunMenuItem.Items.Add(CreateMenuAction("Build .erab", "Ctrl+B", delegate { BuildCurrentErab(); }));
-            _buildRunMenuItem.Items.Add(CreateMenuAction("Run on EVM", "F5", delegate { RunCurrentProgram(); }));
-            _buildRunMenuItem.Items.Add(new Separator());
-            _buildRunMenuItem.Items.Add(CreateMenuAction("Clear Console", "Ctrl+L", delegate { ClearConsole(); }));
-
-            // 5. View Menu
-            _viewMenuItem.Header = "_View";
-            _viewMenuItem.Items.Add(CreateMenuAction("Quick Switcher...", "Ctrl+P", delegate { OpenQuickSwitcher(); }));
-            _viewMenuItem.Items.Add(CreateMenuAction("Toggle Sidebar", "Ctrl+\\", delegate { ToggleSidebar(); }));
-            _viewMenuItem.Items.Add(CreateMenuAction("Toggle Bottom Dock", "Ctrl+`", delegate { ToggleDock(); }));
-            _viewMenuItem.Items.Add(new Separator());
-            _viewMenuItem.Items.Add(CreateMenuAction("Dark Mode", string.Empty, delegate { SetColorMode(UiColorMode.Dark); }));
-            _viewMenuItem.Items.Add(CreateMenuAction("Light Mode", string.Empty, delegate { SetColorMode(UiColorMode.Light); }));
-            _viewMenuItem.Items.Add(new Separator());
-
-            _syntaxThemeMenuItem.Header = "Syntax Theme";
-            SyntaxThemeKind[] allThemes = ThemeManager.GetAllSyntaxThemes();
-            for (int i = 0; i < allThemes.Length; i++)
-            {
-                SyntaxThemeKind capturedTheme = allThemes[i];
-                _syntaxThemeMenuItem.Items.Add(CreateMenuAction(
-                    ThemeManager.GetDisplayName(capturedTheme),
-                    string.Empty,
-                    delegate { SetSyntaxTheme(capturedTheme); }));
-            }
-            _viewMenuItem.Items.Add(_syntaxThemeMenuItem);
-            _viewMenuItem.Items.Add(new Separator());
-            _viewMenuItem.Items.Add(CreateMenuAction("Zoom In (A+)", string.Empty, delegate { IncreaseFontSize(); }));
-            _viewMenuItem.Items.Add(CreateMenuAction("Zoom Out (A-)", string.Empty, delegate { DecreaseFontSize(); }));
-            _viewMenuItem.Items.Add(CreateMenuAction("Toggle Word Wrap", string.Empty, delegate { ToggleWordWrap(); }));
-
-            _headerMenuStrip.Items.Add(_fileMenuItem);
-            _headerMenuStrip.Items.Add(_editMenuItem);
-            _headerMenuStrip.Items.Add(_samplesMenuItem);
-            _headerMenuStrip.Items.Add(_buildRunMenuItem);
-            _headerMenuStrip.Items.Add(_viewMenuItem);
-
-            AttachTopMenuHoverBehavior(_fileMenuItem);
-            AttachTopMenuHoverBehavior(_editMenuItem);
-            AttachTopMenuHoverBehavior(_samplesMenuItem);
-            AttachTopMenuHoverBehavior(_buildRunMenuItem);
-            AttachTopMenuHoverBehavior(_viewMenuItem);
-        }
-
-        private void AttachTopMenuHoverBehavior(MenuItem topItem)
-        {
-            if (topItem == null)
-            {
-                return;
-            }
-            topItem.MouseEnter += delegate
-            {
-                _menuHoverCloseTimer.Stop();
-                if (_isHeaderMenuExpanded)
-                {
-                    CloseOtherTopMenus(topItem);
-                    topItem.IsSubmenuOpen = true;
-                }
-            };
-            topItem.SubmenuOpened += delegate
-            {
-                _menuHoverCloseTimer.Stop();
-            };
-            topItem.SubmenuClosed += delegate
-            {
-                ScheduleHeaderMenuCollapse();
-            };
-        }
-
-        private void CloseOtherTopMenus(MenuItem activeItem)
-        {
-            for (int i = 0; i < _headerMenuStrip.Items.Count; i++)
-            {
-                var other = _headerMenuStrip.Items[i] as MenuItem;
-                if (other != null && other != activeItem && other.IsSubmenuOpen)
-                {
-                    other.IsSubmenuOpen = false;
-                }
+                case "run":
+                    RunCurrentProgram();
+                    break;
+                case "build":
+                    BuildCurrentErab();
+                    break;
+                case "check":
+                    RunAnalyzeFromUser();
+                    break;
+                case "new_file":
+                    CreateNewUntitledFile();
+                    break;
+                case "open_folder":
+                    OpenWorkspaceFolderPrompt();
+                    break;
+                case "find":
+                    OpenFindBar();
+                    break;
+                case "toggle_sidebar":
+                    ToggleSidebar();
+                    break;
+                case "toggle_dock":
+                    ToggleDock();
+                    break;
+                case "toggle_wrap":
+                    ToggleWordWrap();
+                    break;
+                case "toggle_mode":
+                    SetColorMode(_colorMode == UiColorMode.Dark ? UiColorMode.Light : UiColorMode.Dark);
+                    break;
+                case "shortcuts":
+                    OpenShortcutsOverlay();
+                    break;
             }
         }
 
-        private bool IsAnyTopMenuSubmenuOpen()
-        {
-            for (int i = 0; i < _headerMenuStrip.Items.Count; i++)
-            {
-                var mi = _headerMenuStrip.Items[i] as MenuItem;
-                if (mi != null && (mi.IsSubmenuOpen || mi.IsMouseOver))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        public void ExpandHeaderMenu(bool expanded)
-        {
-            _menuHoverCloseTimer.Stop();
-            if (_isHeaderMenuExpanded == expanded)
-            {
-                return;
-            }
-            _isHeaderMenuExpanded = expanded;
-
-            if (expanded)
-            {
-                if (_headerNormalBrand != null)
-                {
-                    _headerNormalBrand.Visibility = Visibility.Collapsed;
-                }
-                if (_headerActionRow != null)
-                {
-                    _headerActionRow.Visibility = Visibility.Collapsed;
-                }
-                _headerMenuStrip.Visibility = Visibility.Visible;
-                var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(160));
-                _headerMenuStrip.BeginAnimation(UIElement.OpacityProperty, fadeIn);
-            }
-            else
-            {
-                CloseOtherTopMenus(null);
-                _headerMenuStrip.BeginAnimation(UIElement.OpacityProperty, null);
-                _headerMenuStrip.Opacity = 0.0;
-                _headerMenuStrip.Visibility = Visibility.Collapsed;
-                if (_headerNormalBrand != null)
-                {
-                    _headerNormalBrand.Visibility = Visibility.Visible;
-                }
-                if (_headerActionRow != null)
-                {
-                    _headerActionRow.Visibility = Visibility.Visible;
-                }
-            }
-        }
-
-        private void ScheduleHeaderMenuCollapse()
-        {
-            if (!_isHeaderMenuExpanded)
-            {
-                return;
-            }
-            _menuHoverCloseTimer.Stop();
-            _menuHoverCloseTimer.Start();
-        }
-
-        private void OnMenuHoverCloseTick(object sender, EventArgs e)
-        {
-            _menuHoverCloseTimer.Stop();
-            if (!_isHeaderMenuExpanded)
-            {
-                return;
-            }
-            if (_menuBtn.IsMouseOver || _headerMenuStrip.IsMouseOver || IsAnyTopMenuSubmenuOpen())
-            {
-                return;
-            }
-            ExpandHeaderMenu(false);
-        }
+        // =====================================================================
+        // Smart editing (Enter / Tab / braces / backspace)
+        // =====================================================================
 
         public void HandleEnterInEditor()
         {
@@ -4050,232 +4171,123 @@ namespace Era.Ude.Desktop
             _analyzeTimer.Start();
         }
 
-        private ContextMenu BuildNewDropdownMenu()
-        {
-            var menu = new ContextMenu();
-            menu.Items.Add(CreateMenuAction("New Blank Untitled File", "Ctrl+N", delegate { CreateNewUntitledFile(); }));
-            menu.Items.Add(new Separator());
+        // =====================================================================
+        // Small building blocks
+        // =====================================================================
 
-            IList<StarterTemplate> templates = EnterpriseTemplates.GetAll();
-            for (int i = 0; i < templates.Count; i++)
+        private static TextBlock CreateGlyph(string glyph, double size)
+        {
+            var tb = new TextBlock
             {
-                StarterTemplate tmpl = templates[i];
-                string capturedId = tmpl.Id;
-                MenuItem item = CreateMenuAction(
-                    tmpl.DisplayName,
-                    tmpl.SuggestedFileName,
-                    delegate { LoadTemplateById(capturedId); });
-                if (!string.IsNullOrEmpty(tmpl.Description))
-                {
-                    item.ToolTip = tmpl.Description;
-                }
-                menu.Items.Add(item);
-            }
-            return menu;
-        }
-
-        private ContextMenu BuildSampleDropdownMenu()
-        {
-            var menu = new ContextMenu();
-            menu.Items.Add(CreateMenuAction("EDK v0.3.0 Showcase", "edk_demo.era", delegate { LoadTemplateById("edk_showcase"); }));
-            menu.Items.Add(CreateMenuAction("Core Arithmetic (Default)", "sample.era", delegate { LoadTemplateById("core_arithmetic"); }));
-            menu.Items.Add(CreateMenuAction("Type & Constructor", "student_model.era", delegate { LoadTemplateById("type_model"); }));
-            menu.Items.Add(CreateMenuAction("Collections Pipeline", "pipeline.era", delegate { LoadTemplateById("service_pipeline"); }));
-            return menu;
-        }
-
-        private ContextMenu BuildOpenDropdownMenu()
-        {
-            var menu = new ContextMenu();
-            menu.Items.Add(CreateMenuAction("Open File...", "Ctrl+O", delegate { OpenFileDialogPrompt(); }));
-            menu.Items.Add(CreateMenuAction("Open Workspace Folder...", "Ctrl+Shift+O", delegate { OpenWorkspaceFolderPrompt(); }));
-            menu.Items.Add(CreateMenuAction("Refresh Explorer", string.Empty, delegate { RefreshWorkspaceTree(); }));
-            menu.Items.Add(new Separator());
-
-            var recentSub = new MenuItem { Header = "Recent Files" };
-            RebuildRecentFilesMenu(recentSub);
-            menu.Items.Add(recentSub);
-            return menu;
-        }
-
-        private ContextMenu BuildSaveDropdownMenu()
-        {
-            var menu = new ContextMenu();
-            menu.Items.Add(CreateMenuAction("Save", "Ctrl+S", delegate { SaveCurrentFile(); }));
-            menu.Items.Add(CreateMenuAction("Save As...", "Ctrl+Shift+S", delegate { SaveAsPrompt(); }));
-            return menu;
-        }
-
-        private void OpenToolbarDropdown(Button anchor, ContextMenu menu)
-        {
-            UiPalette ui = ThemeManager.GetUiPalette(_colorMode);
-            ThemeManager.ApplyContextMenuTheme(menu, ui);
-            ApplyMenuTreeStyles(menu.Items, ui);
-            menu.PlacementTarget = anchor;
-            menu.Placement = PlacementMode.Bottom;
-            menu.IsOpen = true;
-        }
-
-        private void RecordRecentFilePath(string fullPath)
-        {
-            EnterpriseTemplates.RecordRecentFile(_recentFiles, fullPath, 10);
-            RebuildRecentFilesMenu(_recentFilesMenuItem);
-            UiPalette ui = ThemeManager.GetUiPalette(_colorMode);
-            ApplyMenuTreeStyles(_recentFilesMenuItem.Items, ui);
-        }
-
-        private void RebuildRecentFilesMenu(MenuItem targetMenu)
-        {
-            if (targetMenu == null)
-            {
-                return;
-            }
-            targetMenu.Items.Clear();
-            if (_recentFiles.Count == 0)
-            {
-                var emptyItem = new MenuItem
-                {
-                    Header = "(No recent files)",
-                    IsEnabled = false
-                };
-                targetMenu.Items.Add(emptyItem);
-                return;
-            }
-
-            for (int i = 0; i < _recentFiles.Count; i++)
-            {
-                string capturedPath = _recentFiles[i];
-                string fileName = System.IO.Path.GetFileName(capturedPath);
-                MenuItem item = CreateMenuAction(fileName, string.Empty, delegate
-                {
-                    if (File.Exists(capturedPath))
-                    {
-                        LoadFile(capturedPath, false);
-                    }
-                    else
-                    {
-                        _statusText.Text = "File not found: " + capturedPath;
-                    }
-                });
-                item.ToolTip = capturedPath;
-                targetMenu.Items.Add(item);
-            }
-        }
-
-        private MenuItem CreateMenuAction(string header, string gestureText, RoutedEventHandler onClick)
-        {
-            var item = new MenuItem
-            {
-                Header = header
+                Text = glyph,
+                FontFamily = new FontFamily(IconFont),
+                FontSize = size,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
             };
-            if (!string.IsNullOrEmpty(gestureText))
-            {
-                item.InputGestureText = gestureText;
-            }
-            if (onClick != null)
-            {
-                item.Click += delegate(object sender, RoutedEventArgs e)
-                {
-                    if (_isHeaderMenuExpanded)
-                    {
-                        ExpandHeaderMenu(false);
-                    }
-                    onClick(sender, e);
-                };
-            }
-            return item;
+            TextOptions.SetTextFormattingMode(tb, TextFormattingMode.Ideal);
+            return tb;
         }
 
-        private static void ApplyMenuTreeStyles(ItemCollection items, UiPalette ui)
+        private static StackPanel CreateGlyphLabel(string glyph, string label, double glyphSize)
         {
-            if (items == null)
-            {
-                return;
-            }
-            Style menuItemStyle = ThemeManager.CreateMenuItemStyle(ui);
-            ApplyMenuTreeStylesCore(items, menuItemStyle, ui);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            TextBlock icon = CreateGlyph(glyph, glyphSize);
+            icon.Margin = new Thickness(0, 1, 7, 0);
+            row.Children.Add(icon);
+            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            return row;
         }
 
-        private static void ApplyMenuTreeStylesCore(ItemCollection items, Style menuItemStyle, UiPalette ui)
+        private void ConfigureGhostButton(Button btn, string glyph, string label, string tooltip, RoutedEventHandler onClick)
         {
-            for (int i = 0; i < items.Count; i++)
-            {
-                var mi = items[i] as MenuItem;
-                if (mi != null)
-                {
-                    mi.ClearValue(Control.BackgroundProperty);
-                    mi.ClearValue(Control.ForegroundProperty);
-                    mi.Style = menuItemStyle;
-                    mi.ItemContainerStyle = menuItemStyle;
-                    ApplyControlSelectionColors(mi, ui);
-                    if (mi.Items.Count > 0)
-                    {
-                        ApplyMenuTreeStylesCore(mi.Items, menuItemStyle, ui);
-                    }
-                }
-            }
-        }
-
-        private Button AddToolbarButton(Panel panel, string text, RoutedEventHandler onClick)
-        {
-            var btn = new Button
-            {
-                Content = text,
-                Style = _flatButtonStyle,
-                FontSize = 11.5,
-                Margin = new Thickness(0, 0, 4, 0),
-                Padding = new Thickness(8, 3, 8, 3),
-                BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand
-            };
-            if (onClick != null)
-            {
-                btn.Click += onClick;
-            }
-            panel.Children.Add(btn);
-            _toolbarButtons.Add(btn);
-            return btn;
-        }
-
-        private static void ConfigureRailButton(Button btn, string badgeText, string tooltip, RoutedEventHandler onClick)
-        {
-            btn.Content = badgeText;
-            btn.Width = 30;
-            btn.Height = 30;
-            btn.Margin = new Thickness(4, 2, 4, 4);
-            btn.Padding = new Thickness(0);
-            btn.FontFamily = new FontFamily("Consolas");
-            btn.FontSize = 11;
-            btn.FontWeight = FontWeights.SemiBold;
+            btn.Content = CreateGlyphLabel(glyph, label, 12);
+            btn.Height = 28;
+            btn.Padding = new Thickness(10, 0, 12, 0);
+            btn.Margin = new Thickness(2, 0, 2, 0);
+            btn.BorderThickness = new Thickness(0);
+            btn.Cursor = Cursors.Hand;
+            btn.Focusable = false;
             btn.ToolTip = tooltip;
+            btn.Click += onClick;
+            _ghostButtons.Add(btn);
+        }
+
+        private void ConfigureIconButton(Button btn, string glyph, string tooltip, RoutedEventHandler onClick)
+        {
+            btn.Content = CreateGlyph(glyph, 12);
+            btn.Width = 28;
+            btn.Height = 28;
+            btn.Padding = new Thickness(0);
+            btn.Margin = new Thickness(1, 0, 1, 0);
+            btn.BorderThickness = new Thickness(0);
             btn.Cursor = Cursors.Hand;
+            btn.Focusable = false;
+            btn.ToolTip = tooltip;
+            btn.Click += onClick;
+            _iconButtons.Add(btn);
+        }
+
+        private static void ConfigureRailButton(Button btn, string glyph, string label, string tooltip, RoutedEventHandler onClick)
+        {
+            var stack = new StackPanel { Orientation = Orientation.Vertical, HorizontalAlignment = HorizontalAlignment.Center };
+            TextBlock icon = CreateGlyph(glyph, 17);
+            icon.Margin = new Thickness(0, 0, 0, 3);
+            stack.Children.Add(icon);
+            stack.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 10,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            btn.Content = stack;
+            btn.Margin = new Thickness(5, 2, 5, 2);
+            btn.ToolTip = tooltip;
             btn.Click += onClick;
         }
 
-        private void ConfigureFooterDockPill(Button btn, string label, RoutedEventHandler onClick)
+        private void BuildInputBox(Border host, TextBlock glyph, TextBox input, TextBlock placeholder, string placeholderText, double width, double fontSize)
         {
-            btn.Content = label;
-            btn.Style = _pillButtonStyle;
-            btn.FontFamily = new FontFamily("Consolas");
-            btn.FontSize = 10.5;
-            btn.Margin = new Thickness(3, 0, 0, 0);
-            btn.Padding = new Thickness(7, 1, 7, 1);
-            btn.BorderThickness = new Thickness(1);
-            btn.Cursor = Cursors.Hand;
-            btn.Click += onClick;
+            host.CornerRadius = new CornerRadius(6);
+            host.BorderThickness = new Thickness(1);
+            host.Padding = new Thickness(9, 0, 9, 0);
+            host.Height = 28;
+            if (!double.IsNaN(width))
+            {
+                host.Width = width;
+            }
+
+            var dock = new DockPanel { LastChildFill = true };
+            glyph.Text = GlyphSearch;
+            glyph.FontFamily = new FontFamily(IconFont);
+            glyph.FontSize = 12;
+            glyph.VerticalAlignment = VerticalAlignment.Center;
+            glyph.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(glyph, Dock.Left);
+            dock.Children.Add(glyph);
+
+            var layer = new Grid();
+            placeholder.Text = placeholderText;
+            placeholder.FontSize = fontSize;
+            placeholder.IsHitTestVisible = false;
+            placeholder.VerticalAlignment = VerticalAlignment.Center;
+            placeholder.Margin = new Thickness(2, 0, 0, 0);
+            layer.Children.Add(placeholder);
+
+            input.Style = _overlayEditorStyle;
+            input.BorderThickness = new Thickness(0);
+            input.FontSize = fontSize;
+            input.VerticalAlignment = VerticalAlignment.Center;
+            input.VerticalContentAlignment = VerticalAlignment.Center;
+            layer.Children.Add(input);
+
+            dock.Children.Add(layer);
+            host.Child = dock;
         }
 
-        private void ConfigureMiniControlButton(Button btn, string text, RoutedEventHandler onClick)
+        private static void UpdatePlaceholder(TextBox input, TextBlock placeholder)
         {
-            btn.Content = text;
-            btn.Style = _flatButtonStyle;
-            btn.FontFamily = new FontFamily("Consolas");
-            btn.FontSize = 11;
-            btn.Margin = new Thickness(4, 0, 0, 0);
-            btn.Padding = new Thickness(7, 2, 7, 2);
-            btn.BorderThickness = new Thickness(1);
-            btn.Cursor = Cursors.Hand;
-            btn.Click += onClick;
+            placeholder.Visibility = string.IsNullOrEmpty(input.Text) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ConfigureDockTab(TabItem tab, string header, object content)
@@ -4283,20 +4295,33 @@ namespace Era.Ude.Desktop
             tab.Header = header;
             tab.Content = content;
             tab.Style = _dockTabItemStyle;
-            tab.FontSize = 12;
-            tab.FontWeight = FontWeights.SemiBold;
+            tab.FontSize = 12.5;
             tab.Cursor = Cursors.Hand;
         }
 
-        private static void ConfigureReadOnlyTextBox(TextBox box)
+        private void ConfigureReadOnlyTextBox(TextBox box)
         {
+            box.Style = _overlayEditorStyle;
             box.IsReadOnly = true;
             box.BorderThickness = new Thickness(0);
-            box.FontFamily = new FontFamily("Consolas");
+            box.FontFamily = new FontFamily(CodeFont);
             box.FontSize = 12.5;
             box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             box.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
-            box.Padding = new Thickness(10);
+            box.Padding = new Thickness(16, 10, 16, 10);
+            TextOptions.SetTextFormattingMode(box, TextFormattingMode.Display);
+        }
+
+        private static System.Windows.Media.Effects.DropShadowEffect CreateSoftShadow()
+        {
+            return new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 24,
+                ShadowDepth = 6,
+                Direction = 270,
+                Opacity = 0.35,
+                Color = Colors.Black
+            };
         }
 
         private static void ApplyControlSelectionColors(FrameworkElement control, UiPalette ui)
@@ -4309,29 +4334,6 @@ namespace Era.Ude.Desktop
             control.Resources[SystemColors.ControlTextBrushKey] = ui.Text;
         }
 
-        private static Style CreateFlatButtonStyle(double cornerRadius)
-        {
-            var style = new Style(typeof(Button));
-            var template = new ControlTemplate(typeof(Button));
-
-            var borderFactory = new FrameworkElementFactory(typeof(Border));
-            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(cornerRadius));
-            borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-            borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
-            borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
-            borderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
-
-            var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
-            contentFactory.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            contentFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
-
-            borderFactory.AppendChild(contentFactory);
-            template.VisualTree = borderFactory;
-
-            style.Setters.Add(new Setter(Control.TemplateProperty, template));
-            return style;
-        }
-
         private static Style CreateFlatTabItemStyle()
         {
             var style = new Style(typeof(TabItem));
@@ -4341,8 +4343,8 @@ namespace Era.Ude.Desktop
             borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
             borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
             borderFactory.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 2));
-            borderFactory.SetValue(Border.PaddingProperty, new Thickness(12, 6, 12, 6));
-            borderFactory.SetValue(Border.MarginProperty, new Thickness(0, 0, 4, 0));
+            borderFactory.SetValue(Border.PaddingProperty, new Thickness(4, 9, 4, 7));
+            borderFactory.SetValue(Border.MarginProperty, new Thickness(10, 0, 6, 0));
 
             var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
             contentFactory.SetValue(ContentPresenter.ContentSourceProperty, "Header");
@@ -4390,10 +4392,10 @@ namespace Era.Ude.Desktop
 
             var headerBorder = new FrameworkElementFactory(typeof(Border));
             headerBorder.SetValue(DockPanel.DockProperty, Dock.Top);
-            headerBorder.SetValue(Border.BackgroundProperty, ui.Panel);
+            headerBorder.SetValue(Border.BackgroundProperty, ui.Chrome);
             headerBorder.SetValue(Border.BorderBrushProperty, ui.Border);
             headerBorder.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
-            headerBorder.SetValue(Border.PaddingProperty, new Thickness(6, 0, 175, 0));
+            headerBorder.SetValue(Border.PaddingProperty, new Thickness(4, 0, 80, 0));
 
             var tabPanel = new FrameworkElementFactory(typeof(TabPanel));
             tabPanel.SetValue(Panel.IsItemsHostProperty, true);
@@ -4436,6 +4438,39 @@ namespace Era.Ude.Desktop
                 }
             }
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Matches the Windows title bar to the UDE theme (Windows 10 20H1+ / Windows 11). No-op elsewhere.
+    /// </summary>
+    internal static class NativeTitleBar
+    {
+        private const int DwmUseImmersiveDarkMode = 20;
+        private const int DwmUseImmersiveDarkModeLegacy = 19;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        public static void SetDarkMode(Window window, bool dark)
+        {
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(window).Handle;
+                if (hwnd == IntPtr.Zero)
+                {
+                    return;
+                }
+                int value = dark ? 1 : 0;
+                if (DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref value, sizeof(int)) != 0)
+                {
+                    DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkModeLegacy, ref value, sizeof(int));
+                }
+            }
+            catch (Exception)
+            {
+                // Older Windows: keep the default title bar.
+            }
         }
     }
 

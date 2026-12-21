@@ -48,6 +48,7 @@ namespace Era.Ude.Desktop
         public SolidColorBrush Brace { get; private set; }
         public SolidColorBrush RailSurface { get; private set; }
         public SolidColorBrush PillSurface { get; private set; }
+        public SolidColorBrush Selection { get; private set; }
 
         public UiPalette(
             UiColorMode mode,
@@ -91,8 +92,9 @@ namespace Era.Ude.Desktop
             Error = ThemeManager.BrushFromHex(errorHex);
             ErrorSoft = ThemeManager.BrushFromHex(errorSoftHex);
             Brace = ThemeManager.BrushFromHex(braceHex);
-            RailSurface = ThemeManager.BrushFromHex(mode == UiColorMode.Light ? "#E9EEF5" : "#080B11");
-            PillSurface = ThemeManager.BrushFromHex(mode == UiColorMode.Light ? "#E6ECF4" : "#171F2E");
+            RailSurface = ThemeManager.BrushFromHex(mode == UiColorMode.Light ? "#F4F2EE" : "#2B2A28");
+            PillSurface = ThemeManager.BrushFromHex(mode == UiColorMode.Light ? "#FFFFFF" : "#211F1D");
+            Selection = ThemeManager.BrushFromHex(mode == UiColorMode.Light ? "#B9D3F7" : "#3B5272");
         }
 
         public UiPalette(
@@ -185,61 +187,61 @@ namespace Era.Ude.Desktop
         private static readonly UiPalette DarkUi = new UiPalette(
             UiColorMode.Dark,
             "Dark",
-            "#0A0D14",
-            "#111722",
-            "#171F2E",
-            "#0E141E",
-            "#162030",
-            "#202A38",
-            "#EEF4FB",
-            "#8D9BAD",
-            "#63E5DA",
-            "#00201E",
-            "#0B3332",
-            "#F26522",
-            "#3B1808",
-            "#80E0AA",
-            "#0B2E1E",
-            "#FF7A7A",
-            "#3B1216",
-            "#233247",
-            "#080B11",
-            "#171F2E");
+            "#2B2A28",
+            "#353431",
+            "#3C3A37",
+            "#1F1E1C",
+            "#292826",
+            "#3E3C39",
+            "#E2DED7",
+            "#9A948B",
+            "#CB4F1C",
+            "#FFFFFF",
+            "#46301F",
+            "#E3A33C",
+            "#3E3220",
+            "#6CBF73",
+            "#243A27",
+            "#EC6B6B",
+            "#46262A",
+            "#4A4744",
+            "#2B2A28",
+            "#211F1D");
 
         private static readonly UiPalette LightUi = new UiPalette(
             UiColorMode.Light,
             "Light",
-            "#F3F6FA",
+            "#F4F2EE",
             "#FFFFFF",
-            "#EBF0F6",
-            "#FAFBFD",
-            "#EEF4FB",
-            "#D7E0EC",
-            "#111827",
-            "#5A667A",
-            "#0D9488",
+            "#E9E6E0",
             "#FFFFFF",
-            "#CCFBF1",
-            "#EA580C",
-            "#FFEDD5",
-            "#15803D",
-            "#DCFCE7",
-            "#DC2626",
-            "#FEE2E2",
-            "#CBD5E1",
-            "#E9EEF5",
-            "#E6ECF4");
+            "#F8F5EF",
+            "#E2DED6",
+            "#1D1C1A",
+            "#66615A",
+            "#B4410F",
+            "#FFFFFF",
+            "#F7E2D5",
+            "#9A5F0A",
+            "#FBEFD8",
+            "#1E7B36",
+            "#E2F1E4",
+            "#C42B3A",
+            "#FBE3E5",
+            "#DCD7CE",
+            "#F4F2EE",
+            "#FFFFFF");
 
         private static readonly SyntaxPalette EraNeonSyntax = new SyntaxPalette(
             SyntaxThemeKind.EraNeon,
-            "ERA Neon",
-            "#F26522",
-            "#63E5DA",
-            "#80E0AA",
-            "#FFB599",
-            "#7DD3FC",
-            "#7E91AB",
-            "#CBD5E1");
+            "ERA Ember",
+            "#E8875A",
+            "#5FC2B4",
+            "#9CC47C",
+            "#7DB7EE",
+            "#E8C47E",
+            "#858078",
+            "#D2CDC5");
 
         private static readonly SyntaxPalette MonokaiShrimpSyntax = new SyntaxPalette(
             SyntaxThemeKind.MonokaiShrimp,
@@ -265,14 +267,14 @@ namespace Era.Ude.Desktop
 
         private static readonly SyntaxPalette CleanDaylightSyntax = new SyntaxPalette(
             SyntaxThemeKind.CleanDaylight,
-            "Clean Daylight",
-            "#4338CA",
-            "#0D9488",
-            "#15803D",
-            "#EA580C",
-            "#0369A1",
-            "#64748B",
-            "#334155");
+            "ERA Paper",
+            "#B4410F",
+            "#0F766E",
+            "#3B7A28",
+            "#1F5FA8",
+            "#87570A",
+            "#857F75",
+            "#3A3733");
 
         public static UiPalette GetUiPalette(UiColorMode mode)
         {
@@ -357,6 +359,142 @@ namespace Era.Ude.Desktop
             }
             Color c = solid.Color;
             return string.Format(CultureInfo.InvariantCulture, "#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
+        }
+
+        /// <summary>
+        /// Quiet button: transparent until hovered. Used for every secondary action in the shell.
+        /// </summary>
+        public static Style CreateGhostButtonStyle(UiPalette ui)
+        {
+            return CreatePillTabButtonStyle(ui);
+        }
+
+        /// <summary>
+        /// Flat list row with a rounded hover and selection surface (replaces the OS blue highlight).
+        /// </summary>
+        public static Style CreateListItemStyle(UiPalette ui)
+        {
+            UiPalette palette = ui ?? DarkUi;
+            var style = new Style(typeof(ListBoxItem));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, palette.Text));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 5, 8, 5)));
+            style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+            style.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
+            style.Setters.Add(new Setter(FrameworkElement.SnapsToDevicePixelsProperty, true));
+
+            var template = new ControlTemplate(typeof(ListBoxItem));
+            var bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "Bd";
+            bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+            bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+            bd.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 1, 4, 1));
+            bd.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
+
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(FrameworkElement.HorizontalAlignmentProperty, new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
+            cp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            template.VisualTree = bd;
+
+            var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, palette.PanelHover, "Bd"));
+            template.Triggers.Add(hover);
+
+            var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+            selected.Setters.Add(new Setter(Border.BackgroundProperty, palette.AccentSoft, "Bd"));
+            template.Triggers.Add(selected);
+
+            var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+            disabled.Setters.Add(new Setter(Border.BackgroundProperty, Brushes.Transparent, "Bd"));
+            template.Triggers.Add(disabled);
+
+            style.Setters.Add(new Setter(Control.TemplateProperty, template));
+            return style;
+        }
+
+        /// <summary>
+        /// Slim rounded scrollbars that blend with the active palette.
+        /// </summary>
+        public static Style CreateScrollBarStyle(UiPalette ui)
+        {
+            UiPalette palette = ui ?? DarkUi;
+            string thumb = WithAlpha(palette.Muted, palette.Mode == UiColorMode.Light ? "55" : "48");
+            string thumbHover = WithAlpha(palette.Muted, palette.Mode == UiColorMode.Light ? "99" : "88");
+
+            string thumbTemplate =
+                "<Thumb.Template><ControlTemplate TargetType='Thumb'>" +
+                "<Border x:Name='T' Background='" + thumb + "' CornerRadius='4' Margin='2'/>" +
+                "<ControlTemplate.Triggers>" +
+                "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Background' Value='" + thumbHover + "'/></Trigger>" +
+                "<Trigger Property='IsDragging' Value='True'><Setter TargetName='T' Property='Background' Value='" + thumbHover + "'/></Trigger>" +
+                "</ControlTemplate.Triggers></ControlTemplate></Thumb.Template>";
+
+            string pageButton = "<RepeatButton Opacity='0' Focusable='False' IsTabStop='False' Command='{0}'/>";
+
+            string vertical =
+                "<ControlTemplate TargetType='ScrollBar'><Grid Background='Transparent'>" +
+                "<Track x:Name='PART_Track' IsDirectionReversed='True'>" +
+                "<Track.DecreaseRepeatButton>" + string.Format(CultureInfo.InvariantCulture, pageButton, "ScrollBar.PageUpCommand") + "</Track.DecreaseRepeatButton>" +
+                "<Track.IncreaseRepeatButton>" + string.Format(CultureInfo.InvariantCulture, pageButton, "ScrollBar.PageDownCommand") + "</Track.IncreaseRepeatButton>" +
+                "<Track.Thumb><Thumb>" + thumbTemplate + "</Thumb></Track.Thumb>" +
+                "</Track></Grid></ControlTemplate>";
+
+            string horizontal =
+                "<ControlTemplate TargetType='ScrollBar'><Grid Background='Transparent'>" +
+                "<Track x:Name='PART_Track' IsDirectionReversed='False'>" +
+                "<Track.DecreaseRepeatButton>" + string.Format(CultureInfo.InvariantCulture, pageButton, "ScrollBar.PageLeftCommand") + "</Track.DecreaseRepeatButton>" +
+                "<Track.IncreaseRepeatButton>" + string.Format(CultureInfo.InvariantCulture, pageButton, "ScrollBar.PageRightCommand") + "</Track.IncreaseRepeatButton>" +
+                "<Track.Thumb><Thumb>" + thumbTemplate + "</Thumb></Track.Thumb>" +
+                "</Track></Grid></ControlTemplate>";
+
+            string xaml =
+                "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+                "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ScrollBar'>" +
+                "<Setter Property='Background' Value='Transparent'/>" +
+                "<Setter Property='Width' Value='11'/>" +
+                "<Setter Property='MinWidth' Value='11'/>" +
+                "<Setter Property='Template'><Setter.Value>" + vertical + "</Setter.Value></Setter>" +
+                "<Style.Triggers><Trigger Property='Orientation' Value='Horizontal'>" +
+                "<Setter Property='Width' Value='Auto'/>" +
+                "<Setter Property='MinWidth' Value='0'/>" +
+                "<Setter Property='Height' Value='11'/>" +
+                "<Setter Property='MinHeight' Value='11'/>" +
+                "<Setter Property='Template'><Setter.Value>" + horizontal + "</Setter.Value></Setter>" +
+                "</Trigger></Style.Triggers></Style>";
+
+            return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+        }
+
+        /// <summary>
+        /// Rounded tooltip that follows the active palette instead of the OS default.
+        /// </summary>
+        public static Style CreateToolTipStyle(UiPalette ui)
+        {
+            UiPalette palette = ui ?? DarkUi;
+            string xaml =
+                "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ToolTip'>" +
+                "<Setter Property='Foreground' Value='" + BrushToHex(palette.Text) + "'/>" +
+                "<Setter Property='FontSize' Value='12'/>" +
+                "<Setter Property='HasDropShadow' Value='True'/>" +
+                "<Setter Property='Template'><Setter.Value>" +
+                "<ControlTemplate TargetType='ToolTip'>" +
+                "<Border Background='" + BrushToHex(palette.Panel) + "' BorderBrush='" + BrushToHex(palette.Border) + "' " +
+                "BorderThickness='1' CornerRadius='5' Padding='8,4,8,4' Margin='0,0,4,4'>" +
+                "<ContentPresenter/></Border></ControlTemplate>" +
+                "</Setter.Value></Setter></Style>";
+            return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+        }
+
+        private static string WithAlpha(Brush brush, string alphaHex)
+        {
+            string hex = BrushToHex(brush);
+            if (string.IsNullOrEmpty(hex))
+            {
+                return "#00000000";
+            }
+            return "#" + alphaHex + hex.Substring(1);
         }
 
         public static Style CreateComboBoxStyle(UiPalette ui)

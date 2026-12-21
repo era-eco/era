@@ -225,10 +225,12 @@ Or run directly from the install root:
 C:\Era\edk\ude.cmd C:\path\to\your\workspace
 ```
 
-**UDE v0.3.0 Enterprise Highlights:**
-- **Light & Dark Workbench + 4 Syntax Themes:** Switch between Dark and Light UI modes and choose from `EraNeon`, `MonokaiShrimp`, `NordFrost`, and `CleanDaylight`.
-- **Starter Templates & Recent Files:** Create projects quickly from built-in templates including *Blank ERA Module*, *Type & Constructor Model*, *EDK v0.3.0 Enterprise Showcase*, and *Collections & Control Flow Pipeline*.
-- **4-Tab Inspector Dock:** View live **Output Console**, **Diagnostics**, **`.erab` Bytecode** disassembly, and the **EDK Modules** explorer inside one window.
+**Finding your way around the UDE:**
+- **Top bar:** the menus (File, Edit, View, Run, Help), the open folder (click it to open another), one search box for files, templates and commands (`Ctrl+P`), and the **Check** (`F7`), **Build** (`Ctrl+B`) and **Run** (`F5`) buttons. The sun/moon button switches between the dark and light themes.
+- **Left rail:** **Files** (your own code; the read-only `edk/`, `stdlib/` and `nebulae/` folders are not listed), **Outline** (functions in the open file), **EDK** (the read-only EDK library), and **Starters** (templates such as *Blank ERA Module* and *EDK v0.3.0 Enterprise Showcase*). Click the active one again to hide the sidebar.
+- **Bottom panel:** **Output**, **Problems**, **Bytecode** (`.erab` disassembly) and **EDK modules**. It opens when you run, build, or when problems first appear, and hides with ``Ctrl+` `` or the rail's **Output** button.
+- **Status bar:** the dot on the left shows the state of the open file (*No problems*, *2 problems*, *Read-only*, *Run succeeded*); click it to open Problems. The right side shows the cursor position and the syntax colors in use.
+- **Keyboard shortcuts:** press `F1` (or **Help → Keyboard Shortcuts**) for the full list. Syntax colors (*ERA Ember*, *Monokai Shrimp*, *Nord Frost*, *ERA Paper*) are under **View → Syntax Colors**.
 
 ### VS Code & JetBrains Bundles
 
