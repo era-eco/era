@@ -20,12 +20,14 @@ These rules add to `AGENTS.md` at the repository root. If they ever disagree, `A
 
 ## Code rules
 - C# code must compile as C# 5 (`<LangVersion>5</LangVersion>`) with warnings as errors (`/warn:4 /warnaserror+`). No newer C# features.
-- No new third-party dependencies. LLVM must not become a required dependency.
+- C code is allowed only under `runtime/c/` (the accepted C runtime decision): C11, built with GCC, CMake, and Ninja; compile with `-std=c11 -Wall -Wextra -Werror`. No third-party libraries inside the runtime. Test-only tools (AddressSanitizer, UndefinedBehaviorSanitizer, AFL++) are allowed.
+- No new third-party dependencies. LLVM and Clang must not become required dependencies.
 - Do not make language, architecture, hosting, security, or release decisions. Accepted decisions are in `docs/decisions/DECISIONS.md`. If your task needs a new decision, stop and post the options on the board.
 - The release version stays `0.3.0` until the product owner decides otherwise.
 
 ## Building and testing (Windows)
-- This machine's application-control policy blocks unsigned `.exe` and `.dll` files built locally, so never try to run `bin\...\*.exe` directly.
+- Windows Smart App Control on this machine blocks unsigned `.exe` and `.dll` files built locally, so never try to run `bin\...\*.exe` directly, and never try to run anything GCC builds on Windows. Never try to turn Smart App Control off.
+- The C runtime is built and tested in WSL (Ubuntu): `wsl -e bash -lc "cmake -S <your working copy as /mnt/c/...>/runtime/c -B ~/era-build/<your-name> -G Ninja && cmake --build ~/era-build/<your-name> && ctest --test-dir ~/era-build/<your-name> --output-on-failure"`. Keep build folders in the WSL home folder, not in the working copy.
 - Build check: `dotnet build Era.sln --configuration Release` must report `0 Warning(s), 0 Error(s)`.
 - Run ERA programs with `.\era.cmd run <file.era>` and compile with `.\erac.cmd <file.era>` from the repository root (PowerShell).
 - The full suites run through PowerShell: `tests\m1\run_tests.ps1` (about 8 minutes) and `ude\tests\run_ude_tests.ps1`. **Only `@verifier` runs the full suites**, one at a time. Workers run the build and their own `.era` probe programs.

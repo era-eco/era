@@ -135,6 +135,8 @@ Options (decision D5):
 
 Without one of these, the C runtime cannot be run or tested on this machine.
 
+**Correction (2026-12-21).** Checked on the machine: the block comes from Windows **Smart App Control** (Windows 11 Home; registry `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy`, `VerifiedAndReputablePolicyState = 1`, meaning enforced), which is built on WDAC. There is no administrator policy to change, so option 2 does not apply. Smart App Control lets through only signed or well-known programs. The remaining ways are option 1 (a signing certificate that Smart App Control trusts) and option 3 (WSL or Linux CI). WSL is present on the machine but has no Linux distribution installed. MSYS2's own programs run; GCC is not installed in it yet.
+
 ## 9. Risks
 
 - **Size of the work.** This is the largest change in ERA so far. Phase exit criteria keep it in reviewable steps.
