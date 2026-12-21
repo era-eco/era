@@ -98,7 +98,7 @@ namespace Era.M1.Loader
             ushort majorVersion = ReadUInt16LE(data, ref offset);
             ushort minorVersion = ReadUInt16LE(data, ref offset);
             if (majorVersion != ErabModule.CurrentMajorVersion ||
-                minorVersion > ErabModule.V15MinorVersion)
+                minorVersion > ErabModule.V16MinorVersion)
             {
                 throw new ErabLoadException(
                     string.Format(
@@ -109,6 +109,7 @@ namespace Era.M1.Loader
             }
             bool isV13 = minorVersion >= ErabModule.V13MinorVersion;
             bool isV14 = minorVersion >= ErabModule.V14MinorVersion;
+            bool isV16 = minorVersion >= ErabModule.V16MinorVersion;
 
             uint flags = ReadUInt32LE(data, ref offset);
             if (flags != 0u)
@@ -501,6 +502,92 @@ namespace Era.M1.Loader
                                 handlerOffset,
                                 catchTypeId,
                                 catchReg));
+                        }
+
+                        if (isV16)
+                        {
+                            if ((ulong)(data.Length - offset) < 4UL)
+                            {
+                                throw new ErabLoadException("Truncated v1.6 source file table count.");
+                            }
+                            uint sourceCount = ReadUInt32LE(data, ref offset);
+                            if (sourceCount > (uint)limits.MaxSourceFiles)
+                            {
+                                throw new ErabLoadException(
+                                    string.Format(
+                                        CultureInfo.InvariantCulture,
+                                        "Source file count ({0}) exceeds MaxSourceFiles ({1}).",
+                                        sourceCount,
+                                        limits.MaxSourceFiles));
+                            }
+                            if ((ulong)(data.Length - offset) < (ulong)sourceCount * 8UL)
+                            {
+                                throw new ErabLoadException("Truncated v1.6 source file table.");
+                            }
+
+                            module.SourceFiles.Capacity = (int)sourceCount;
+                            for (uint s = 0; s < sourceCount; s++)
+                            {
+                                uint pathSymIdx = ReadUInt32LE(data, ref offset);
+                                uint lineCount = ReadUInt32LE(data, ref offset);
+                                module.SourceFiles.Add(new ErabSourceFile(pathSymIdx, lineCount));
+                            }
+
+                            if ((ulong)(data.Length - offset) < 4UL)
+                            {
+                                throw new ErabLoadException("Truncated v1.6 line table count.");
+                            }
+                            uint lineTableCount = ReadUInt32LE(data, ref offset);
+                            if (lineTableCount > (uint)limits.MaxFunctions)
+                            {
+                                throw new ErabLoadException(
+                                    string.Format(
+                                        CultureInfo.InvariantCulture,
+                                        "Line table count ({0}) exceeds MaxFunctions ({1}).",
+                                        lineTableCount,
+                                        limits.MaxFunctions));
+                            }
+                            if ((ulong)(data.Length - offset) < (ulong)lineTableCount * 8UL)
+                            {
+                                throw new ErabLoadException("Truncated v1.6 line table headers.");
+                            }
+
+                            module.LineTables.Capacity = (int)lineTableCount;
+                            ulong totalLineEntries = 0UL;
+                            for (uint t = 0; t < lineTableCount; t++)
+                            {
+                                if ((ulong)(data.Length - offset) < 8UL)
+                                {
+                                    throw new ErabLoadException("Truncated v1.6 line table header.");
+                                }
+                                uint ltFuncIndex = ReadUInt32LE(data, ref offset);
+                                uint entryCount = ReadUInt32LE(data, ref offset);
+                                if (entryCount > (uint)limits.MaxLineEntries ||
+                                    totalLineEntries + (ulong)entryCount > (ulong)limits.MaxLineEntries)
+                                {
+                                    throw new ErabLoadException(
+                                        string.Format(
+                                            CultureInfo.InvariantCulture,
+                                            "Line entry count exceeds MaxLineEntries ({0}).",
+                                            limits.MaxLineEntries));
+                                }
+                                if ((ulong)(data.Length - offset) < (ulong)entryCount * 12UL)
+                                {
+                                    throw new ErabLoadException("Truncated v1.6 line table entries.");
+                                }
+
+                                ErabFunctionLineTable lt = new ErabFunctionLineTable(ltFuncIndex);
+                                lt.Entries.Capacity = (int)entryCount;
+                                for (uint e = 0; e < entryCount; e++)
+                                {
+                                    uint ipOffset = ReadUInt32LE(data, ref offset);
+                                    uint sourceIndex = ReadUInt32LE(data, ref offset);
+                                    uint line = ReadUInt32LE(data, ref offset);
+                                    lt.Entries.Add(new ErabLineEntry(ipOffset, sourceIndex, line));
+                                }
+                                totalLineEntries += (ulong)entryCount;
+                                module.LineTables.Add(lt);
+                            }
                         }
                     }
                 }

@@ -13,6 +13,7 @@ namespace Era.M1.Vm
         public readonly ushort ReturnRegister;
         public readonly bool HasReturnRegister;
         public int Ip;
+        public int LastExecutedIp;
 
         public CallFrame(int functionIndex, FunctionEntry function, ushort returnRegister, bool hasReturnRegister)
         {
@@ -31,6 +32,7 @@ namespace Era.M1.Vm
             Function = function;
             Registers = new EraValue[function.RegisterCount];
             Ip = (int)function.CodeOffset;
+            LastExecutedIp = Ip;
             EndIp = (int)endIp;
             ReturnRegister = returnRegister;
             HasReturnRegister = hasReturnRegister;

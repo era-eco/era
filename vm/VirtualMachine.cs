@@ -22,16 +22,126 @@ namespace Era.M1.Vm
         public static CompilerBuildCallback InProcessBuild;
     }
 
+    public enum RuntimeErrorKind
+    {
+        None = 0,
+        IndexOutOfRange = 1,
+        DivisionByZero = 2,
+        NullReference = 3,
+        StackOverflow = 4,
+        StepLimit = 5
+    }
+
     public class VmRuntimeException : Exception
     {
+        public string RawMessage { get; private set; }
+        public string SourceFile { get; private set; }
+        public int SourceLine { get; private set; }
+        public string SourceLineText { get; private set; }
+        public string CallChain { get; private set; }
+        public string Hint { get; private set; }
+        public RuntimeErrorKind ErrorKind { get; private set; }
+        internal bool IsEnriched { get; private set; }
+
+        public bool HasSourceLocation
+        {
+            get { return !string.IsNullOrEmpty(SourceFile) && SourceLine > 0; }
+        }
+
         public VmRuntimeException(string message)
-            : base(message)
+            : this(message, RuntimeErrorKind.None, null, null)
         {
         }
 
         public VmRuntimeException(string message, Exception innerException)
+            : this(message, RuntimeErrorKind.None, null, innerException)
+        {
+        }
+
+        internal VmRuntimeException(string message, RuntimeErrorKind kind, string hint)
+            : this(message, kind, hint, null)
+        {
+        }
+
+        internal VmRuntimeException(string message, RuntimeErrorKind kind, string hint, Exception innerException)
             : base(message, innerException)
         {
+            RawMessage = message ?? string.Empty;
+            ErrorKind = kind;
+            Hint = hint;
+            IsEnriched = false;
+        }
+
+        internal VmRuntimeException(
+            string formattedBody,
+            string rawMessage,
+            string sourceFile,
+            int sourceLine,
+            string sourceLineText,
+            string callChain,
+            string hint,
+            RuntimeErrorKind kind,
+            Exception innerException)
+            : base(formattedBody, innerException)
+        {
+            RawMessage = rawMessage ?? string.Empty;
+            SourceFile = sourceFile;
+            SourceLine = sourceLine;
+            SourceLineText = sourceLineText;
+            CallChain = callChain;
+            Hint = hint;
+            ErrorKind = kind;
+            IsEnriched = true;
+        }
+
+        public virtual string FormatForCli()
+        {
+            if (HasSourceLocation)
+            {
+                return "era: runtime error " + Message;
+            }
+            return "era: runtime error: " + RawMessage;
+        }
+
+        internal static string BuildReadableBody(
+            string sourceFile,
+            int sourceLine,
+            string sourceLineText,
+            string message,
+            string callChain,
+            string hint)
+        {
+            var sb = new StringBuilder();
+            sb.Append("in ");
+            sb.Append(sourceFile);
+            sb.Append(':');
+            sb.Append(sourceLine.ToString(CultureInfo.InvariantCulture));
+
+            if (sourceLineText != null)
+            {
+                sb.Append('\n');
+                sb.AppendFormat(CultureInfo.InvariantCulture, "  {0,4} | {1}", sourceLine, sourceLineText);
+            }
+
+            if (!string.IsNullOrEmpty(message))
+            {
+                sb.Append('\n');
+                sb.Append(message);
+            }
+
+            if (!string.IsNullOrEmpty(callChain))
+            {
+                sb.Append("\nCall stack:\n");
+                sb.Append(callChain);
+            }
+
+            if (!string.IsNullOrEmpty(hint))
+            {
+                sb.Append("\nHint: ");
+                sb.Append(hint);
+            }
+
+            return sb.ToString();
         }
     }
 
@@ -60,12 +170,56 @@ namespace Era.M1.Vm
             EraStackTrace = eraStackTrace ?? string.Empty;
         }
 
-        private static string FormatUncaughtMessage(string typeName, string msg, string stackTrace)
+        internal VmUncaughtException(
+            string errorTypeName,
+            string errorMessage,
+            string eraStackTrace,
+            string sourceFile,
+            int sourceLine,
+            string sourceLineText,
+            string hint)
+            : base(
+                BuildReadableBody(
+                    sourceFile,
+                    sourceLine,
+                    sourceLineText,
+                    FormatUncaughtHeader(errorTypeName, errorMessage),
+                    eraStackTrace,
+                    hint),
+                FormatUncaughtHeader(errorTypeName, errorMessage),
+                sourceFile,
+                sourceLine,
+                sourceLineText,
+                eraStackTrace,
+                hint,
+                string.Equals(errorTypeName, "NullReferenceError", StringComparison.Ordinal) ? RuntimeErrorKind.NullReference : RuntimeErrorKind.None,
+                null)
+        {
+            ErrorTypeName = errorTypeName ?? "Error";
+            ErrorMessage = errorMessage ?? string.Empty;
+            EraStackTrace = eraStackTrace ?? string.Empty;
+        }
+
+        public override string FormatForCli()
+        {
+            if (HasSourceLocation)
+            {
+                return "era: runtime error " + Message;
+            }
+            return "era: " + Message;
+        }
+
+        private static string FormatUncaughtHeader(string typeName, string msg)
         {
             string resolvedType = string.IsNullOrEmpty(typeName) ? "Error" : typeName;
-            string header = string.IsNullOrEmpty(msg)
+            return string.IsNullOrEmpty(msg)
                 ? ("Uncaught " + resolvedType)
                 : ("Uncaught " + resolvedType + ": " + msg);
+        }
+
+        private static string FormatUncaughtMessage(string typeName, string msg, string stackTrace)
+        {
+            string header = FormatUncaughtHeader(typeName, msg);
             if (!string.IsNullOrEmpty(stackTrace))
             {
                 return header + "\n" + stackTrace;
@@ -230,6 +384,7 @@ namespace Era.M1.Vm
         private SpaceRuntimePolicy _spacePolicy;
         private SpaceBridgeRegistry _spaceBridge;
         private Dictionary<long, int> _spaceHandleOwners;
+        private string _sourceSearchDir;
 
         public VirtualMachine(ErabModule module)
             : this(module, Console.Out, DefaultMaxCallDepth, DefaultMaxExecutionSteps)
@@ -294,6 +449,12 @@ namespace Era.M1.Vm
         {
             get { return _spaceBridge; }
             set { _spaceBridge = value; }
+        }
+
+        public string SourceSearchDirectory
+        {
+            get { return _sourceSearchDir; }
+            set { _sourceSearchDir = value; }
         }
 
         private SpaceBridgeRegistry EnsureSpaceBridge()
@@ -378,6 +539,7 @@ namespace Era.M1.Vm
             bool isV13 = _module.MinorVersion >= ErabModule.V13MinorVersion;
             bool isV14 = _module.MinorVersion >= ErabModule.V14MinorVersion;
             bool isV15 = _module.MinorVersion >= ErabModule.V15MinorVersion;
+            bool hasLineTable = _module.MinorVersion >= ErabModule.V16MinorVersion && _module.LineTables != null && _module.LineTables.Count > 0;
             bool hasCatchableHandlers = isV14 && _module.ExceptionHandlers != null && _module.ExceptionHandlers.Count > 0;
             List<CallFrame> frames = new List<CallFrame>(64);
             frames.Add(new CallFrame(_module.EntryFuncIndex, entryFunc, 0, false));
@@ -396,14 +558,26 @@ namespace Era.M1.Vm
             while (frames.Count > 0)
             {
                 CallFrame frame = frames[frames.Count - 1];
+                frame.LastExecutedIp = frame.Ip < frame.EndIp
+                    ? frame.Ip
+                    : (frame.EndIp > (int)frame.Function.CodeOffset ? frame.EndIp - 1 : (int)frame.Function.CodeOffset);
+
                 if (frame.Ip >= frame.EndIp)
                 {
-                    throw new VmRuntimeException("Instruction pointer fell off end of function");
+                    throw EnrichRuntimeException(new VmRuntimeException("Instruction pointer fell off end of function"), frames);
                 }
 
                 if (steps >= _maxExecutionSteps)
                 {
-                    throw new VmRuntimeException("Execution step limit exceeded.");
+                    string stepMsg = hasLineTable
+                        ? string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Execution step limit exceeded: reached maximum of {0} steps.",
+                            _maxExecutionSteps)
+                        : "Execution step limit exceeded.";
+                    throw EnrichRuntimeException(
+                        new VmRuntimeException(stepMsg, RuntimeErrorKind.StepLimit, HintStepLimit),
+                        frames);
                 }
                 steps++;
                 _profiler.TotalSteps = steps;
@@ -612,7 +786,31 @@ namespace Era.M1.Vm
 
                     case Opcode.CALL:
                         {
-                            if (frames.Count >= _maxCallDepth) throw new VmRuntimeException("Call stack overflow");
+                            if (frames.Count >= _maxCallDepth)
+                            {
+                                string ovMsg;
+                                if (hasLineTable)
+                                {
+                                    string targetName = (ins.B < functions.Count && functions[ins.B] != null)
+                                        ? GetFunctionDisplayName(ins.B, functions[ins.B])
+                                        : null;
+                                    ovMsg = !string.IsNullOrEmpty(targetName)
+                                        ? string.Format(
+                                            CultureInfo.InvariantCulture,
+                                            "Call stack overflow while calling '{0}': call depth reached limit of {1}.",
+                                            targetName,
+                                            _maxCallDepth)
+                                        : string.Format(
+                                            CultureInfo.InvariantCulture,
+                                            "Call stack overflow: call depth reached limit of {0}.",
+                                            _maxCallDepth);
+                                }
+                                else
+                                {
+                                    ovMsg = "Call stack overflow";
+                                }
+                                throw new VmRuntimeException(ovMsg, RuntimeErrorKind.StackOverflow, HintStackOverflow);
+                            }
                             if (ins.B >= functions.Count) throw new VmRuntimeException("CALL target function index out of bounds.");
 
                             FunctionEntry callee = functions[ins.B];
@@ -725,8 +923,16 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("STRCONCAT register index out of bounds.");
-                            EraStringObj left = RequireNonNullString(regs[ins.B], "STRCONCAT left operand is null or not a string.");
-                            EraStringObj right = RequireNonNullString(regs[ins.C], "STRCONCAT right operand is null or not a string.");
+                            EraStringObj left = RequireNonNullString(
+                                regs[ins.B],
+                                hasLineTable ? "Null reference: left operand of string concatenation is null." : "STRCONCAT left operand is null or not a string.",
+                                "STRCONCAT left operand is null or not a string.",
+                                hasLineTable);
+                            EraStringObj right = RequireNonNullString(
+                                regs[ins.C],
+                                hasLineTable ? "Null reference: right operand of string concatenation is null." : "STRCONCAT right operand is null or not a string.",
+                                "STRCONCAT right operand is null or not a string.",
+                                hasLineTable);
                             string combined = left.Value + right.Value;
                             int newId = _heap.AllocateString(combined, rootScanner);
                             regs[ins.A] = EraValue.FromObject(newId);
@@ -737,7 +943,11 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("STRLEN register index out of bounds.");
-                            EraStringObj sObj = RequireNonNullString(regs[ins.B], "STRLEN target is null or not a string.");
+                            EraStringObj sObj = RequireNonNullString(
+                                regs[ins.B],
+                                "Null reference: cannot get length of a null string.",
+                                "STRLEN target is null or not a string.",
+                                hasLineTable);
                             regs[ins.A] = EraValue.FromNumber(Encoding.UTF8.GetByteCount(sObj.Value));
                         }
                         break;
@@ -746,9 +956,13 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("STRBYTE register index out of bounds.");
-                            EraStringObj sObj = RequireNonNullString(regs[ins.B], "STRBYTE target is null or not a string.");
+                            EraStringObj sObj = RequireNonNullString(
+                                regs[ins.B],
+                                "Null reference: cannot read byte from a null string.",
+                                "STRBYTE target is null or not a string.",
+                                hasLineTable);
                             byte[] utf8 = Encoding.UTF8.GetBytes(sObj.Value);
-                            int index = ReadIndexOperand(regs[ins.C], utf8.Length, "String index out of bounds.");
+                            int index = ReadIndexOperandDetailed(regs[ins.C], utf8.Length, "String index out of bounds.", "string", hasLineTable);
                             regs[ins.A] = EraValue.FromNumber(utf8[index]);
                         }
                         break;
@@ -757,10 +971,14 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length || (int)ins.C + 1 >= regs.Length) throw new VmRuntimeException("STRSLICE register index out of bounds.");
-                            EraStringObj sObj = RequireNonNullString(regs[ins.B], "STRSLICE target is null or not a string.");
+                            EraStringObj sObj = RequireNonNullString(
+                                regs[ins.B],
+                                "Null reference: cannot slice a null string.",
+                                "STRSLICE target is null or not a string.",
+                                hasLineTable);
                             byte[] utf8 = Encoding.UTF8.GetBytes(sObj.Value);
-                            int start = ReadRangeEndpoint(regs[ins.C], utf8.Length, "String slice start out of bounds.");
-                            int count = ReadRangeEndpoint(regs[ins.C + 1], utf8.Length - start, "String slice length out of bounds.");
+                            int start = ReadRangeEndpointDetailed(regs[ins.C], utf8.Length, "String slice start out of bounds.", "start", -1, utf8.Length, hasLineTable);
+                            int count = ReadRangeEndpointDetailed(regs[ins.C + 1], utf8.Length - start, "String slice length out of bounds.", "length", start, utf8.Length, hasLineTable);
                             string sliced = Encoding.UTF8.GetString(utf8, start, count);
                             int newId = _heap.AllocateString(sliced, rootScanner);
                             regs[ins.A] = EraValue.FromObject(newId);
@@ -782,7 +1000,11 @@ namespace Era.M1.Vm
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("LISTADD register index out of bounds.");
                             ValueKind elemKind = RequireValidElementKind(ins.Aux, isV13, "LISTADD");
-                            EraListObj list = RequireManaged<EraListObj>(regs[ins.A], "LISTADD target is null or not a List.");
+                            EraListObj list = RequireNonNullManaged<EraListObj>(
+                                regs[ins.A],
+                                "Null reference: cannot add item to a null list.",
+                                "LISTADD target is null or not a List.",
+                                hasLineTable);
                             if (list.ElementKind != ValueKind.Void && list.ElementKind != elemKind)
                             {
                                 throw new VmRuntimeException("LISTADD element kind does not match list type.");
@@ -800,12 +1022,16 @@ namespace Era.M1.Vm
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("LISTGET register index out of bounds.");
                             ValueKind elemKind = RequireValidElementKind(ins.Aux, isV13, "LISTGET");
-                            EraListObj list = RequireManaged<EraListObj>(regs[ins.B], "LISTGET target is null or not a List.");
+                            EraListObj list = RequireNonNullManaged<EraListObj>(
+                                regs[ins.B],
+                                "Null reference: cannot get item from a null list.",
+                                "LISTGET target is null or not a List.",
+                                hasLineTable);
                             if (list.ElementKind != ValueKind.Void && list.ElementKind != elemKind)
                             {
                                 throw new VmRuntimeException("LISTGET element kind does not match list type.");
                             }
-                            int index = ReadIndexOperand(regs[ins.C], list.Items.Count, "List index out of bounds.");
+                            int index = ReadIndexOperandDetailed(regs[ins.C], list.Items.Count, "List index out of bounds.", "list", hasLineTable);
                             EraValue item = list.Items[index];
                             if (item.Kind != elemKind)
                             {
@@ -820,12 +1046,16 @@ namespace Era.M1.Vm
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("LISTSET register index out of bounds.");
                             ValueKind elemKind = RequireValidElementKind(ins.Aux, isV13, "LISTSET");
-                            EraListObj list = RequireManaged<EraListObj>(regs[ins.A], "LISTSET target is null or not a List.");
+                            EraListObj list = RequireNonNullManaged<EraListObj>(
+                                regs[ins.A],
+                                "Null reference: cannot set item on a null list.",
+                                "LISTSET target is null or not a List.",
+                                hasLineTable);
                             if (list.ElementKind != ValueKind.Void && list.ElementKind != elemKind)
                             {
                                 throw new VmRuntimeException("LISTSET element kind does not match list type.");
                             }
-                            int index = ReadIndexOperand(regs[ins.B], list.Items.Count, "List index out of bounds.");
+                            int index = ReadIndexOperandDetailed(regs[ins.B], list.Items.Count, "List index out of bounds.", "list", hasLineTable);
                             if (regs[ins.C].Kind != elemKind)
                             {
                                 throw new VmRuntimeException("LISTSET value register kind mismatch.");
@@ -838,7 +1068,11 @@ namespace Era.M1.Vm
                         {
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("LISTLEN register index out of bounds.");
-                            EraListObj list = RequireManaged<EraListObj>(regs[ins.B], "LISTLEN target is null or not a List.");
+                            EraListObj list = RequireNonNullManaged<EraListObj>(
+                                regs[ins.B],
+                                "Null reference: cannot get length of a null list.",
+                                "LISTLEN target is null or not a List.",
+                                hasLineTable);
                             regs[ins.A] = EraValue.FromNumber(list.Items.Count);
                         }
                         break;
@@ -865,7 +1099,11 @@ namespace Era.M1.Vm
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("GETFIELD register index out of bounds.");
                             ValueKind fieldKind = RequireValidElementKind(ins.Aux, isV13, "GETFIELD");
-                            EraInstanceObj inst = RequireManaged<EraInstanceObj>(regs[ins.B], "GETFIELD target is null or not an object instance.");
+                            EraInstanceObj inst = RequireNonNullManaged<EraInstanceObj>(
+                                regs[ins.B],
+                                "Null reference: cannot read field on a null object.",
+                                "GETFIELD target is null or not an object instance.",
+                                hasLineTable);
                             if (ins.C >= inst.Fields.Length) throw new VmRuntimeException("Field index out of bounds.");
                             EraValue val = inst.Fields[ins.C];
                             if (val.Kind != fieldKind) throw new VmRuntimeException("GETFIELD kind mismatch.");
@@ -878,7 +1116,11 @@ namespace Era.M1.Vm
                             if (!isV11) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.C >= regs.Length) throw new VmRuntimeException("SETFIELD register index out of bounds.");
                             ValueKind fieldKind = RequireValidElementKind(ins.Aux, isV13, "SETFIELD");
-                            EraInstanceObj inst = RequireManaged<EraInstanceObj>(regs[ins.A], "SETFIELD target is null or not an object instance.");
+                            EraInstanceObj inst = RequireNonNullManaged<EraInstanceObj>(
+                                regs[ins.A],
+                                "Null reference: cannot set field on a null object.",
+                                "SETFIELD target is null or not an object instance.",
+                                hasLineTable);
                             if (ins.B >= inst.Fields.Length) throw new VmRuntimeException("Field index out of bounds.");
                             if (regs[ins.C].Kind != fieldKind) throw new VmRuntimeException("SETFIELD value register kind mismatch.");
                             if (_module.Types != null && inst.TypeId >= 0 && inst.TypeId < _module.Types.Count)
@@ -905,7 +1147,7 @@ namespace Era.M1.Vm
                         {
                             if (!isV12) throw new VmRuntimeException("Unknown opcode.");
                             _profiler.SyscallCount++;
-                            ExecuteSyscall(ins, regs, isV13, isV14, isV15, rootScanner);
+                            ExecuteSyscall(ins, regs, isV13, isV14, isV15, hasLineTable, rootScanner);
                         }
                         break;
 
@@ -930,12 +1172,25 @@ namespace Era.M1.Vm
                     case Opcode.CALL_INDIRECT:
                         {
                             if (!isV12) throw new VmRuntimeException("Unknown opcode.");
-                            if (frames.Count >= _maxCallDepth) throw new VmRuntimeException("Call stack overflow");
+                            if (frames.Count >= _maxCallDepth)
+                            {
+                                string ovMsg = hasLineTable
+                                    ? string.Format(
+                                        CultureInfo.InvariantCulture,
+                                        "Call stack overflow: call depth reached limit of {0}.",
+                                        _maxCallDepth)
+                                    : "Call stack overflow";
+                                throw new VmRuntimeException(ovMsg, RuntimeErrorKind.StackOverflow, HintStackOverflow);
+                            }
                             if (_module.Signatures == null || ins.Aux >= _module.Signatures.Count) throw new VmRuntimeException("CALL_INDIRECT signature out of bounds.");
                             if (ins.B >= regs.Length) throw new VmRuntimeException("CALL_INDIRECT closure register out of bounds.");
 
                             ErabFuncSig sig = _module.Signatures[ins.Aux];
-                            EraClosureObj closure = RequireManaged<EraClosureObj>(regs[ins.B], "CALL_INDIRECT target is null or not a closure.");
+                            EraClosureObj closure = RequireNonNullManaged<EraClosureObj>(
+                                regs[ins.B],
+                                "Null reference: cannot invoke a null function value.",
+                                "CALL_INDIRECT target is null or not a closure.",
+                                hasLineTable);
                             if (closure.FuncIndex < 0 || closure.FuncIndex >= functions.Count) throw new VmRuntimeException("CALL_INDIRECT closure function index out of bounds.");
 
                             FunctionEntry callee = functions[closure.FuncIndex];
@@ -982,7 +1237,11 @@ namespace Era.M1.Vm
                             if (!isV12) throw new VmRuntimeException("Unknown opcode.");
                             if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("GETCAPTURE register out of bounds.");
                             ValueKind expected = RequireValidElementKind(ins.Aux, isV13, "GETCAPTURE");
-                            EraClosureObj closure = RequireManaged<EraClosureObj>(regs[ins.B], "GETCAPTURE target is null or not a closure.");
+                            EraClosureObj closure = RequireNonNullManaged<EraClosureObj>(
+                                regs[ins.B],
+                                "Null reference: cannot read capture from a null closure.",
+                                "GETCAPTURE target is null or not a closure.",
+                                hasLineTable);
                             if (ins.C >= closure.Captures.Length) throw new VmRuntimeException("Closure capture index out of bounds.");
                             EraValue val = closure.Captures[ins.C];
                             if (val.Kind != expected) throw new VmRuntimeException("Closure capture kind mismatch.");
@@ -1034,13 +1293,25 @@ namespace Era.M1.Vm
                             else if (ins.Op == Opcode.MULI) regs[ins.A] = EraValue.FromInt32(unchecked(l * r));
                             else if (ins.Op == Opcode.DIVI)
                             {
-                                if (r == 0) throw new VmRuntimeException("Division by zero");
+                                if (r == 0)
+                                {
+                                    string msg = hasLineTable
+                                        ? string.Format(CultureInfo.InvariantCulture, "Division by zero ({0} / 0).", l)
+                                        : "Division by zero";
+                                    throw new VmRuntimeException(msg, RuntimeErrorKind.DivisionByZero, HintDivisionByZero);
+                                }
                                 int q = (l == int.MinValue && r == -1) ? int.MinValue : (l / r);
                                 regs[ins.A] = EraValue.FromInt32(q);
                             }
                             else
                             {
-                                if (r == 0) throw new VmRuntimeException("Modulo by zero");
+                                if (r == 0)
+                                {
+                                    string msg = hasLineTable
+                                        ? string.Format(CultureInfo.InvariantCulture, "Modulo by zero ({0} % 0).", l)
+                                        : "Modulo by zero";
+                                    throw new VmRuntimeException(msg, RuntimeErrorKind.DivisionByZero, HintModuloByZero);
+                                }
                                 int rem = (l == int.MinValue && r == -1) ? 0 : (l % r);
                                 regs[ins.A] = EraValue.FromInt32(rem);
                             }
@@ -1076,13 +1347,25 @@ namespace Era.M1.Vm
                             else if (ins.Op == Opcode.MULL) regs[ins.A] = EraValue.FromInt64(unchecked(l * r));
                             else if (ins.Op == Opcode.DIVL)
                             {
-                                if (r == 0L) throw new VmRuntimeException("Division by zero");
+                                if (r == 0L)
+                                {
+                                    string msg = hasLineTable
+                                        ? string.Format(CultureInfo.InvariantCulture, "Division by zero ({0} / 0).", l)
+                                        : "Division by zero";
+                                    throw new VmRuntimeException(msg, RuntimeErrorKind.DivisionByZero, HintDivisionByZero);
+                                }
                                 long q = (l == long.MinValue && r == -1L) ? long.MinValue : (l / r);
                                 regs[ins.A] = EraValue.FromInt64(q);
                             }
                             else
                             {
-                                if (r == 0L) throw new VmRuntimeException("Modulo by zero");
+                                if (r == 0L)
+                                {
+                                    string msg = hasLineTable
+                                        ? string.Format(CultureInfo.InvariantCulture, "Modulo by zero ({0} % 0).", l)
+                                        : "Modulo by zero";
+                                    throw new VmRuntimeException(msg, RuntimeErrorKind.DivisionByZero, HintModuloByZero);
+                                }
                                 long rem = (l == long.MinValue && r == -1L) ? 0L : (l % r);
                                 regs[ins.A] = EraValue.FromInt64(rem);
                             }
@@ -1347,7 +1630,9 @@ namespace Era.M1.Vm
                     if (!hasCatchableHandlers ||
                         !TryHandleSpaceTrap(frames, spaceEx, rootScanner))
                     {
-                        throw new VmRuntimeException("Space error (" + spaceEx.ErrorKind + "): " + spaceEx.Message, spaceEx);
+                        throw EnrichRuntimeException(
+                            new VmRuntimeException("Space error (" + spaceEx.ErrorKind + "): " + spaceEx.Message, spaceEx),
+                            frames);
                     }
                 }
                 catch (VmRuntimeException runtimeEx)
@@ -1355,7 +1640,7 @@ namespace Era.M1.Vm
                     if (!hasCatchableHandlers ||
                         !TryHandleInternalTrap(frames, runtimeEx, rootScanner))
                     {
-                        throw;
+                        throw EnrichRuntimeException(runtimeEx, frames);
                     }
                 }
             }
@@ -1520,7 +1805,52 @@ namespace Era.M1.Vm
             return h;
         }
 
-        private static int ReadIndexOperand(EraValue value, int exclusiveUpperBound, string oobMessage)
+        private const string HintDivisionByZero =
+            "Check that the divisor is not 0 before dividing (for example: 'if divisor != 0 { ... }').";
+        private const string HintModuloByZero =
+            "Check that the divisor is not 0 before using '%' (for example: 'if divisor != 0 { ... }').";
+        private const string HintNullReference =
+            "A variable or expression evaluated to 'null' where a value was expected. Initialize it before use, or guard with 'if x != null { ... }'.";
+        private const string HintStackOverflow =
+            "A function called itself too deeply (often a missing or unreachable base case in recursion). Check your recursive stop condition.";
+        private const string HintStepLimit =
+            "The program ran more steps than allowed (often an infinite loop whose condition never becomes false). Check your loop exit condition, or pass '--max-steps <N>' if the program legitimately needs more steps.";
+        private const string HintStringIndex =
+            "String indices start at 0 and must be within 0..length-1 (or 0..length for slice bounds). Check '.length' before indexing or slicing.";
+        private const string HintArgIndex =
+            "Program argument indices start at 0. Check 'System.argCount()' before calling 'System.arg(index)'.";
+
+        private static string FormatIndexValue(double raw)
+        {
+            if (double.IsNaN(raw)) return "NaN";
+            if (double.IsPositiveInfinity(raw)) return "Infinity";
+            if (double.IsNegativeInfinity(raw)) return "-Infinity";
+            if (Math.Floor(raw) == raw && raw >= long.MinValue && raw <= long.MaxValue)
+            {
+                return ((long)raw).ToString(CultureInfo.InvariantCulture);
+            }
+            return BuiltinPrint.FormatNumber(raw);
+        }
+
+        private static string BuildListIndexHint(int listSize)
+        {
+            if (listSize <= 0)
+            {
+                return "The list is empty (size 0), so there are no items to access. Add items first or check '.length > 0' before indexing.";
+            }
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "Positions in a list start at 0, so valid indices for size {0} are 0..{1}. Check '.length' first, or loop with 'loop each item in list'.",
+                listSize,
+                listSize - 1);
+        }
+
+        private static int ReadIndexOperandDetailed(
+            EraValue value,
+            int exclusiveUpperBound,
+            string legacyOobMessage,
+            string subject,
+            bool hasLineTable)
         {
             if (value.Kind != ValueKind.Number)
             {
@@ -1529,12 +1859,48 @@ namespace Era.M1.Vm
             double raw = value.NumberValue;
             if (double.IsNaN(raw) || double.IsInfinity(raw) || raw < 0.0 || raw >= exclusiveUpperBound || Math.Floor(raw) != raw)
             {
-                throw new VmRuntimeException(oobMessage);
+                if (!hasLineTable)
+                {
+                    throw new VmRuntimeException(legacyOobMessage);
+                }
+
+                string idxText = FormatIndexValue(raw);
+                if (string.Equals(subject, "list", StringComparison.Ordinal))
+                {
+                    string msg = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "List index out of bounds: index {0}, list size {1}.",
+                        idxText,
+                        exclusiveUpperBound);
+                    throw new VmRuntimeException(msg, RuntimeErrorKind.IndexOutOfRange, BuildListIndexHint(exclusiveUpperBound));
+                }
+                if (string.Equals(subject, "string", StringComparison.Ordinal))
+                {
+                    string msg = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "String index out of bounds: index {0}, string length {1}.",
+                        idxText,
+                        exclusiveUpperBound);
+                    throw new VmRuntimeException(msg, RuntimeErrorKind.IndexOutOfRange, HintStringIndex);
+                }
+                string argMsg = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Program argument index out of bounds: index {0}, argument count {1}.",
+                    idxText,
+                    exclusiveUpperBound);
+                throw new VmRuntimeException(argMsg, RuntimeErrorKind.IndexOutOfRange, HintArgIndex);
             }
             return (int)raw;
         }
 
-        private static int ReadRangeEndpoint(EraValue value, int inclusiveUpperBound, string oobMessage)
+        private static int ReadRangeEndpointDetailed(
+            EraValue value,
+            int inclusiveUpperBound,
+            string legacyOobMessage,
+            string endpointName,
+            int startOffset,
+            int totalLength,
+            bool hasLineTable)
         {
             if (value.Kind != ValueKind.Number)
             {
@@ -1543,26 +1909,60 @@ namespace Era.M1.Vm
             double raw = value.NumberValue;
             if (double.IsNaN(raw) || double.IsInfinity(raw) || raw < 0.0 || raw > inclusiveUpperBound || Math.Floor(raw) != raw)
             {
-                throw new VmRuntimeException(oobMessage);
+                if (!hasLineTable)
+                {
+                    throw new VmRuntimeException(legacyOobMessage);
+                }
+                string valText = FormatIndexValue(raw);
+                string msg = startOffset >= 0
+                    ? string.Format(
+                        CultureInfo.InvariantCulture,
+                        "String slice {0} out of bounds: start {1}, {0} {2}, string length {3}.",
+                        endpointName,
+                        startOffset,
+                        valText,
+                        totalLength)
+                    : string.Format(
+                        CultureInfo.InvariantCulture,
+                        "String slice {0} out of bounds: {0} {1}, string length {2}.",
+                        endpointName,
+                        valText,
+                        totalLength);
+                throw new VmRuntimeException(msg, RuntimeErrorKind.IndexOutOfRange, HintStringIndex);
             }
             return (int)raw;
         }
 
         private EraStringObj RequireNonNullString(EraValue value, string message)
         {
-            return RequireManaged<EraStringObj>(value, message);
+            return RequireNonNullManaged<EraStringObj>(value, message, message, false);
+        }
+
+        private EraStringObj RequireNonNullString(EraValue value, string nullMessage, string legacyMessage, bool hasLineTable)
+        {
+            return RequireNonNullManaged<EraStringObj>(value, nullMessage, legacyMessage, hasLineTable);
         }
 
         private T RequireManaged<T>(EraValue value, string message) where T : HeapObject
         {
+            return RequireNonNullManaged<T>(value, message, message, false);
+        }
+
+        private T RequireNonNullManaged<T>(EraValue value, string nullMessage, string legacyMessage, bool hasLineTable) where T : HeapObject
+        {
             if (value.Kind != ValueKind.ObjectRef || value.IsNull)
             {
-                throw new VmRuntimeException(message);
+                if (value.Kind == ValueKind.ObjectRef && value.IsNull)
+                {
+                    string msg = hasLineTable ? nullMessage : legacyMessage;
+                    throw new VmRuntimeException(msg, RuntimeErrorKind.NullReference, HintNullReference);
+                }
+                throw new VmRuntimeException(legacyMessage);
             }
             T obj;
             if (!_heap.TryGetManaged<T>(value.ObjectId, out obj))
             {
-                throw new VmRuntimeException(message);
+                throw new VmRuntimeException(legacyMessage);
             }
             return obj;
         }
@@ -1637,7 +2037,7 @@ namespace Era.M1.Vm
             }
         }
 
-        private void ExecuteSyscall(Instruction ins, EraValue[] regs, bool isV13, bool isV14, bool isV15, RootScanner rootScanner)
+        private void ExecuteSyscall(Instruction ins, EraValue[] regs, bool isV13, bool isV14, bool isV15, bool hasLineTable, RootScanner rootScanner)
         {
             NativeSyscallDesc desc;
             if (!NativeSyscalls.TryGet(ins.B, out desc))
@@ -1704,7 +2104,7 @@ namespace Era.M1.Vm
 
                 case NativeSyscalls.SysArgGet:
                     {
-                        int idx = ReadIndexOperand(regs[ins.C], _host.ArgCount, "Program argument index out of bounds.");
+                        int idx = ReadIndexOperandDetailed(regs[ins.C], _host.ArgCount, "Program argument index out of bounds.", "arg", hasLineTable);
                         string argVal = _host.GetArg(idx);
                         regs[ins.A] = EraValue.FromObject(_heap.AllocateString(argVal ?? string.Empty, rootScanner));
                     }
@@ -1794,7 +2194,13 @@ namespace Era.M1.Vm
                         {
                             if (list.Items[i].Kind != ValueKind.Number) throw new VmRuntimeException("file_write_bytes requires numeric byte elements.");
                             double n = list.Items[i].NumberValue;
-                            if (double.IsNaN(n) || double.IsInfinity(n) || n < 0.0 || n > 255.0) throw new VmRuntimeException("Byte value out of range (0..255).");
+                            if (double.IsNaN(n) || double.IsInfinity(n) || n < 0.0 || n > 255.0)
+                            {
+                                string msg = hasLineTable
+                                    ? string.Format(CultureInfo.InvariantCulture, "Byte value out of range (0..255): got {0}.", FormatIndexValue(n))
+                                    : "Byte value out of range (0..255).";
+                                throw new VmRuntimeException(msg);
+                            }
                             bytes[i] = (byte)n;
                         }
                         ExecuteFileIo(delegate() { _host.WriteFileBytes(path, bytes); return true; });
@@ -1826,7 +2232,10 @@ namespace Era.M1.Vm
                         double raw = regs[ins.C].NumberValue;
                         if (double.IsNaN(raw) || double.IsInfinity(raw) || raw < 0.0 || raw > 255.0)
                         {
-                            throw new VmRuntimeException("str_from_byte value out of range (0..255).");
+                            string msg = hasLineTable
+                                ? string.Format(CultureInfo.InvariantCulture, "str_from_byte value out of range (0..255): got {0}.", FormatIndexValue(raw))
+                                : "str_from_byte value out of range (0..255).";
+                            throw new VmRuntimeException(msg);
                         }
                         byte[] single = new byte[] { (byte)raw };
                         string s = Encoding.UTF8.GetString(single);
@@ -2019,11 +2428,24 @@ namespace Era.M1.Vm
 
                 case NativeSyscalls.ListRemoveAt:
                     {
-                        EraListObj list = RequireManaged<EraListObj>(regs[ins.C], "list_remove_at requires non-null List.");
+                        EraListObj list = RequireNonNullManaged<EraListObj>(
+                            regs[ins.C],
+                            "Null reference: cannot remove item from a null list.",
+                            "list_remove_at requires non-null List.",
+                            hasLineTable);
                         int idx = regs[ins.C + 1].Int32Value;
                         if (idx < 0 || idx >= list.Items.Count)
                         {
-                            throw new VmRuntimeException("List index out of bounds.");
+                            if (!hasLineTable)
+                            {
+                                throw new VmRuntimeException("List index out of bounds.");
+                            }
+                            string msg = string.Format(
+                                CultureInfo.InvariantCulture,
+                                "List index out of bounds: index {0}, list size {1}.",
+                                idx,
+                                list.Items.Count);
+                            throw new VmRuntimeException(msg, RuntimeErrorKind.IndexOutOfRange, BuildListIndexHint(list.Items.Count));
                         }
                         list.Items.RemoveAt(idx);
                     }
@@ -2031,7 +2453,11 @@ namespace Era.M1.Vm
 
                 case NativeSyscalls.ListClear:
                     {
-                        EraListObj list = RequireManaged<EraListObj>(regs[ins.C], "list_clear requires non-null List.");
+                        EraListObj list = RequireNonNullManaged<EraListObj>(
+                            regs[ins.C],
+                            "Null reference: cannot clear a null list.",
+                            "list_clear requires non-null List.",
+                            hasLineTable);
                         list.Items.Clear();
                     }
                     break;
@@ -2041,7 +2467,10 @@ namespace Era.M1.Vm
                         long ms = regs[ins.C].Int64Value;
                         if (ms < 0L)
                         {
-                            throw new VmRuntimeException("Sleep duration must be non-negative.");
+                            string msg = hasLineTable
+                                ? string.Format(CultureInfo.InvariantCulture, "Sleep duration must be non-negative: got {0} ms.", ms)
+                                : "Sleep duration must be non-negative.";
+                            throw new VmRuntimeException(msg);
                         }
                         while (ms > 0L)
                         {
@@ -2077,7 +2506,9 @@ namespace Era.M1.Vm
                             case 7: val = (int)dt.DayOfWeek; break;
                             case 8: val = dt.DayOfYear; break;
                             default:
-                                throw new VmRuntimeException("Invalid UTC time part index.");
+                                throw new VmRuntimeException(hasLineTable
+                                    ? string.Format(CultureInfo.InvariantCulture, "Invalid UTC time part index: got {0} (expected 0..8).", part)
+                                    : "Invalid UTC time part index.");
                         }
                         regs[ins.A] = EraValue.FromInt32(val);
                     }
@@ -2363,7 +2794,10 @@ namespace Era.M1.Vm
                         int count = regs[ins.C].Int32Value;
                         if (count < 0 || count > 4096)
                         {
-                            throw new VmRuntimeException("sec_random_hex byte count must be between 0 and 4096.");
+                            string msg = hasLineTable
+                                ? string.Format(CultureInfo.InvariantCulture, "sec_random_hex byte count must be between 0 and 4096: got {0}.", count)
+                                : "sec_random_hex byte count must be between 0 and 4096.";
+                            throw new VmRuntimeException(msg);
                         }
                         byte[] buf = new byte[count];
                         if (count > 0)
@@ -2493,7 +2927,7 @@ namespace Era.M1.Vm
             for (int f = frames.Count - 1; f >= 0; f--)
             {
                 CallFrame cf = frames[f];
-                int activeIp = cf.Ip - 1;
+                int activeIp = cf.LastExecutedIp;
                 if (activeIp < (int)cf.Function.CodeOffset || activeIp >= cf.EndIp)
                 {
                     continue;
@@ -2565,7 +2999,7 @@ namespace Era.M1.Vm
             for (int f = frames.Count - 1; f >= 0; f--)
             {
                 CallFrame cf = frames[f];
-                int activeIp = cf.Ip - 1;
+                int activeIp = cf.LastExecutedIp;
                 if (activeIp < (int)cf.Function.CodeOffset || activeIp >= cf.EndIp)
                 {
                     continue;
@@ -2721,13 +3155,14 @@ namespace Era.M1.Vm
                 return false;
             }
 
+            string rawMsg = !string.IsNullOrEmpty(runtimeEx.RawMessage) ? runtimeEx.RawMessage : runtimeEx.Message;
             string preferredTypeName;
-            if (!TryClassifyRuntimeTrap(runtimeEx.Message, out preferredTypeName))
+            if (!TryClassifyRuntimeTrap(rawMsg, out preferredTypeName))
             {
                 return false;
             }
 
-            return TryHandleRuntimeTrap(frames, preferredTypeName, runtimeEx.Message, rootScanner);
+            return TryHandleRuntimeTrap(frames, preferredTypeName, rawMsg, rootScanner);
         }
 
         private static bool TryClassifyRuntimeTrap(string message, out string errorTypeName)
@@ -2944,6 +3379,219 @@ namespace Era.M1.Vm
             inst.Fields[2] = EraValue.FromObject(traceId);
         }
 
+        private VmRuntimeException EnrichRuntimeException(VmRuntimeException ex, List<CallFrame> frames)
+        {
+            if (ex == null || ex.IsEnriched || frames == null || frames.Count == 0)
+            {
+                return ex;
+            }
+
+            if (_module.MinorVersion < ErabModule.V16MinorVersion ||
+                _module.LineTables == null ||
+                _module.LineTables.Count == 0)
+            {
+                return ex;
+            }
+
+            CallFrame topFrame = frames[frames.Count - 1];
+            string sourceFile;
+            int sourceLine;
+            if (!TryResolveFrameLocation(topFrame, out sourceFile, out sourceLine))
+            {
+                return ex;
+            }
+
+            string rawMessage = !string.IsNullOrEmpty(ex.RawMessage) ? ex.RawMessage : ex.Message;
+            RuntimeErrorKind kind = ex.ErrorKind;
+            string hint = ex.Hint;
+            InferErrorKindAndHint(rawMessage, ref kind, ref hint);
+
+            string sourceLineText = TryReadSourceLine(sourceFile, sourceLine);
+            string callChain = FormatStackTrace(frames);
+            string formattedBody = VmRuntimeException.BuildReadableBody(
+                sourceFile,
+                sourceLine,
+                sourceLineText,
+                rawMessage,
+                callChain,
+                hint);
+
+            return new VmRuntimeException(
+                formattedBody,
+                rawMessage,
+                sourceFile,
+                sourceLine,
+                sourceLineText,
+                callChain,
+                hint,
+                kind,
+                ex.InnerException);
+        }
+
+        private static void InferErrorKindAndHint(string rawMessage, ref RuntimeErrorKind kind, ref string hint)
+        {
+            if (string.IsNullOrEmpty(rawMessage))
+            {
+                return;
+            }
+
+            if (kind == RuntimeErrorKind.None)
+            {
+                if (rawMessage.IndexOf("Call stack overflow", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    kind = RuntimeErrorKind.StackOverflow;
+                }
+                else if (rawMessage.IndexOf("Execution step limit", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    kind = RuntimeErrorKind.StepLimit;
+                }
+                else if (rawMessage.IndexOf("Division by zero", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         rawMessage.IndexOf("Modulo by zero", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    kind = RuntimeErrorKind.DivisionByZero;
+                }
+                else if (rawMessage.IndexOf("List index out of bounds", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         rawMessage.IndexOf("String index out of bounds", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         rawMessage.IndexOf("String slice", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         rawMessage.IndexOf("Program argument index out of bounds", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    kind = RuntimeErrorKind.IndexOutOfRange;
+                }
+                else if (rawMessage.IndexOf("null", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    kind = RuntimeErrorKind.NullReference;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(hint))
+            {
+                return;
+            }
+
+            switch (kind)
+            {
+                case RuntimeErrorKind.StackOverflow:
+                    hint = HintStackOverflow;
+                    break;
+                case RuntimeErrorKind.StepLimit:
+                    hint = HintStepLimit;
+                    break;
+                case RuntimeErrorKind.DivisionByZero:
+                    hint = rawMessage.IndexOf("Modulo", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? HintModuloByZero
+                        : HintDivisionByZero;
+                    break;
+                case RuntimeErrorKind.NullReference:
+                    hint = HintNullReference;
+                    break;
+                case RuntimeErrorKind.IndexOutOfRange:
+                    if (rawMessage.IndexOf("String", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        hint = HintStringIndex;
+                    }
+                    else if (rawMessage.IndexOf("Program argument", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        hint = HintArgIndex;
+                    }
+                    else
+                    {
+                        hint = "Positions in a list start at 0. Check '.length' before indexing, or loop with 'loop each item in list'.";
+                    }
+                    break;
+            }
+        }
+
+        private bool TryResolveFrameLocation(CallFrame cf, out string filePath, out int line)
+        {
+            filePath = null;
+            line = 0;
+            if (cf == null || cf.Function == null)
+            {
+                return false;
+            }
+            int relOffset = cf.LastExecutedIp - (int)cf.Function.CodeOffset;
+            if (relOffset < 0) relOffset = 0;
+            return _module.TryResolveSourceLine(cf.FunctionIndex, relOffset, out filePath, out line);
+        }
+
+        private string TryReadSourceLine(string sourceFile, int targetLine)
+        {
+            if (string.IsNullOrEmpty(sourceFile) || targetLine <= 0)
+            {
+                return null;
+            }
+
+            string resolvedPath = ResolveReadableSourcePath(sourceFile);
+            if (string.IsNullOrEmpty(resolvedPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                using (StreamReader reader = new StreamReader(resolvedPath, Encoding.UTF8, true))
+                {
+                    int current = 0;
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        current++;
+                        if (current == targetLine)
+                        {
+                            return line;
+                        }
+                    }
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+            catch (ArgumentException)
+            {
+            }
+            catch (NotSupportedException)
+            {
+            }
+            return null;
+        }
+
+        private string ResolveReadableSourcePath(string sourceFile)
+        {
+            try
+            {
+                if (File.Exists(sourceFile))
+                {
+                    return sourceFile;
+                }
+                if (!Path.IsPathRooted(sourceFile) && !string.IsNullOrEmpty(_sourceSearchDir))
+                {
+                    string combined = Path.Combine(_sourceSearchDir, sourceFile);
+                    if (File.Exists(combined))
+                    {
+                        return combined;
+                    }
+                    string byName = Path.Combine(_sourceSearchDir, Path.GetFileName(sourceFile));
+                    if (File.Exists(byName))
+                    {
+                        return byName;
+                    }
+                }
+            }
+            catch (ArgumentException)
+            {
+            }
+            catch (IOException)
+            {
+            }
+            catch (NotSupportedException)
+            {
+            }
+            return null;
+        }
+
         private string FormatStackTrace(List<CallFrame> frames)
         {
             if (frames == null || frames.Count == 0)
@@ -2951,24 +3599,73 @@ namespace Era.M1.Vm
                 return string.Empty;
             }
 
+            const int maxFullFrames = 20;
+            const int headFrames = 10;
+            const int tailFrames = 5;
+
             var sb = new StringBuilder();
-            for (int f = frames.Count - 1; f >= 0; f--)
+            int total = frames.Count;
+            if (total <= maxFullFrames)
             {
-                CallFrame cf = frames[f];
-                if (sb.Length > 0)
+                for (int f = total - 1; f >= 0; f--)
+                {
+                    if (sb.Length > 0)
+                    {
+                        sb.Append('\n');
+                    }
+                    AppendFrameLine(sb, frames[f]);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < headFrames; i++)
+                {
+                    if (sb.Length > 0)
+                    {
+                        sb.Append('\n');
+                    }
+                    AppendFrameLine(sb, frames[total - 1 - i]);
+                }
+                int omitted = total - headFrames - tailFrames;
+                sb.Append('\n');
+                sb.Append("  ... (");
+                sb.Append(omitted.ToString(CultureInfo.InvariantCulture));
+                sb.Append(" more frames)");
+                for (int f = tailFrames - 1; f >= 0; f--)
                 {
                     sb.Append('\n');
+                    AppendFrameLine(sb, frames[f]);
                 }
-                string fnName = GetFunctionDisplayName(cf.FunctionIndex, cf.Function);
-                int relOffset = (cf.Ip - 1) - (int)cf.Function.CodeOffset;
-                if (relOffset < 0) relOffset = 0;
-                sb.Append("  at ");
-                sb.Append(fnName);
+            }
+            return sb.ToString();
+        }
+
+        private void AppendFrameLine(StringBuilder sb, CallFrame cf)
+        {
+            string fnName = GetFunctionDisplayName(cf.FunctionIndex, cf.Function);
+            int relOffset = cf.LastExecutedIp - (int)cf.Function.CodeOffset;
+            if (relOffset < 0) relOffset = 0;
+
+            sb.Append("  at ");
+            sb.Append(fnName);
+
+            string filePath;
+            int line;
+            if (_module.MinorVersion >= ErabModule.V16MinorVersion &&
+                _module.TryResolveSourceLine(cf.FunctionIndex, relOffset, out filePath, out line))
+            {
+                sb.Append(" (");
+                sb.Append(filePath);
+                sb.Append(':');
+                sb.Append(line.ToString(CultureInfo.InvariantCulture));
+                sb.Append(')');
+            }
+            else
+            {
                 sb.Append(" (ip ");
                 sb.Append(relOffset.ToString(CultureInfo.InvariantCulture));
                 sb.Append(')');
             }
-            return sb.ToString();
         }
 
         private string GetFunctionDisplayName(int funcIndex, FunctionEntry fn)
@@ -2991,69 +3688,95 @@ namespace Era.M1.Vm
         private VmUncaughtException CreateUncaughtException(EraValue thrownVal, List<CallFrame> frames)
         {
             string stackTrace = FormatStackTrace(frames);
+            string typeName;
+            string msg;
+            string hint = null;
+
             if (thrownVal.IsNull)
             {
-                return new VmUncaughtException("NullReferenceError", "Cannot throw null error.", stackTrace);
+                typeName = "NullReferenceError";
+                msg = "Cannot throw null error.";
+                hint = HintNullReference;
             }
-
-            EraStringObj strObj;
-            if (_heap.TryGetManaged<EraStringObj>(thrownVal.ObjectId, out strObj))
+            else
             {
-                return new VmUncaughtException("Error", strObj.Value, stackTrace);
-            }
-
-            EraInstanceObj instObj;
-            if (_heap.TryGetManaged<EraInstanceObj>(thrownVal.ObjectId, out instObj))
-            {
-                string typeName = "Error";
-                if (_module.Types != null && instObj.TypeId >= 0 && instObj.TypeId < _module.Types.Count)
+                EraStringObj strObj;
+                EraInstanceObj instObj;
+                if (_heap.TryGetManaged<EraStringObj>(thrownVal.ObjectId, out strObj))
                 {
-                    ErabTypeDesc td = _module.Types[instObj.TypeId];
-                    if (td != null && _module.Symbols != null && td.NameSymIdx < (uint)_module.Symbols.Count)
+                    typeName = "Error";
+                    msg = strObj.Value;
+                }
+                else if (_heap.TryGetManaged<EraInstanceObj>(thrownVal.ObjectId, out instObj))
+                {
+                    typeName = "Error";
+                    if (_module.Types != null && instObj.TypeId >= 0 && instObj.TypeId < _module.Types.Count)
                     {
-                        string resolved = _module.Symbols[(int)td.NameSymIdx];
-                        if (!string.IsNullOrEmpty(resolved))
+                        ErabTypeDesc td = _module.Types[instObj.TypeId];
+                        if (td != null && _module.Symbols != null && td.NameSymIdx < (uint)_module.Symbols.Count)
                         {
-                            typeName = resolved;
+                            string resolved = _module.Symbols[(int)td.NameSymIdx];
+                            if (!string.IsNullOrEmpty(resolved))
+                            {
+                                typeName = resolved;
+                            }
+                        }
+                    }
+
+                    msg = string.Empty;
+                    if (instObj.Fields.Length >= 1 && instObj.Fields[0].Kind == ValueKind.ObjectRef && !instObj.Fields[0].IsNull)
+                    {
+                        EraStringObj msgStr;
+                        if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[0].ObjectId, out msgStr))
+                        {
+                            msg = msgStr.Value;
+                        }
+                    }
+
+                    if (instObj.Fields.Length >= 2 && instObj.Fields[1].Kind == ValueKind.ObjectRef && !instObj.Fields[1].IsNull)
+                    {
+                        EraStringObj kindStr;
+                        if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[1].ObjectId, out kindStr) &&
+                            !string.IsNullOrEmpty(kindStr.Value) &&
+                            string.Equals(typeName, "Error", StringComparison.Ordinal))
+                        {
+                            typeName = kindStr.Value;
+                        }
+                    }
+
+                    if (instObj.Fields.Length >= 3 && instObj.Fields[2].Kind == ValueKind.ObjectRef && !instObj.Fields[2].IsNull)
+                    {
+                        EraStringObj traceStr;
+                        if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[2].ObjectId, out traceStr) &&
+                            !string.IsNullOrEmpty(traceStr.Value))
+                        {
+                            stackTrace = traceStr.Value;
                         }
                     }
                 }
-
-                string msg = string.Empty;
-                if (instObj.Fields.Length >= 1 && instObj.Fields[0].Kind == ValueKind.ObjectRef && !instObj.Fields[0].IsNull)
+                else
                 {
-                    EraStringObj msgStr;
-                    if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[0].ObjectId, out msgStr))
-                    {
-                        msg = msgStr.Value;
-                    }
+                    typeName = "Error";
+                    msg = FormatObjectSummary(thrownVal);
                 }
-
-                if (instObj.Fields.Length >= 2 && instObj.Fields[1].Kind == ValueKind.ObjectRef && !instObj.Fields[1].IsNull)
-                {
-                    EraStringObj kindStr;
-                    if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[1].ObjectId, out kindStr) &&
-                        !string.IsNullOrEmpty(kindStr.Value) &&
-                        string.Equals(typeName, "Error", StringComparison.Ordinal))
-                    {
-                        typeName = kindStr.Value;
-                    }
-                }
-
-                if (instObj.Fields.Length >= 3 && instObj.Fields[2].Kind == ValueKind.ObjectRef && !instObj.Fields[2].IsNull)
-                {
-                    EraStringObj traceStr;
-                    if (_heap.TryGetManaged<EraStringObj>(instObj.Fields[2].ObjectId, out traceStr) &&
-                        !string.IsNullOrEmpty(traceStr.Value))
-                    {
-                        stackTrace = traceStr.Value;
-                    }
-                }
-
-                return new VmUncaughtException(typeName, msg, stackTrace);
             }
 
-            return new VmUncaughtException("Error", FormatObjectSummary(thrownVal), stackTrace);
+            if (_module.MinorVersion >= ErabModule.V16MinorVersion &&
+                _module.LineTables != null &&
+                _module.LineTables.Count > 0 &&
+                frames != null &&
+                frames.Count > 0)
+            {
+                string sourceFile;
+                int sourceLine;
+                if (TryResolveFrameLocation(frames[frames.Count - 1], out sourceFile, out sourceLine))
+                {
+                    string sourceLineText = TryReadSourceLine(sourceFile, sourceLine);
+                    return new VmUncaughtException(typeName, msg, stackTrace, sourceFile, sourceLine, sourceLineText, hint);
+                }
+            }
+
+            return new VmUncaughtException(typeName, msg, stackTrace);
         }
 
         private static string BytesToLowerHex(byte[] bytes)

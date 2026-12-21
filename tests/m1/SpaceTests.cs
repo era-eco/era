@@ -161,6 +161,13 @@ namespace Era.M1.Tests
             return BytecodeEmitter.Emit(resolved);
         }
 
+        private static ErabModule CompileViaLoaderNoLines(string source, string virtualPath, params string[] extraRoots)
+        {
+            ProgramNode ast = ModuleLoader.LoadSource(source, virtualPath, extraRoots);
+            ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
+            return BytecodeEmitter.Emit(resolved, true, false);
+        }
+
         private static string CompileRoundTripAndRun(
             string source,
             string virtualPath,
@@ -526,7 +533,9 @@ namespace Era.M1.Tests
                     "check_echo.era",
                     "use EchoSpace\nprint EchoSpace.isAvailable();\n");
                 ErabModule mod = CompileViaLoader("use EchoSpace\nprint EchoSpace.isAvailable();\n", mainPath);
-                Assert.Equal(ErabModule.V15MinorVersion, mod.MinorVersion, "Resolved Space program emits v1.5");
+                Assert.Equal(ErabModule.V16MinorVersion, mod.MinorVersion, "Default Space program emits v1.6 with line tables");
+                ErabModule minMod = CompileViaLoaderNoLines("use EchoSpace\nprint EchoSpace.isAvailable();\n", mainPath);
+                Assert.Equal(ErabModule.V15MinorVersion, minMod.MinorVersion, "Resolved Space program emits v1.5 without line tables");
             }
         }
 
@@ -551,7 +560,8 @@ namespace Era.M1.Tests
                 ErabModule demoMod;
                 string demoOut = CompileRoundTripAndRun(demoSource, projectDemoPath, null, out demoMod);
 
-                Assert.Equal(ErabModule.V15MinorVersion, demoMod.MinorVersion, "space_echo_demo.era emits v1.5");
+                Assert.Equal(ErabModule.V16MinorVersion, demoMod.MinorVersion, "space_echo_demo.era emits v1.6 with line tables");
+                Assert.Equal(ErabModule.V15MinorVersion, CompileViaLoaderNoLines(demoSource, projectDemoPath).MinorVersion, "space_echo_demo.era emits v1.5 without line tables");
                 Assert.Contains("EchoSpace available: true", demoOut, "Demo EchoSpace.isAvailable()");
                 Assert.Contains("EchoSpace info:", demoOut, "Demo EchoSpace.info()");
                 Assert.Contains("hello-era-space", demoOut, "Demo Echo JSON call");
@@ -584,7 +594,8 @@ namespace Era.M1.Tests
                 string compPath = scope.WriteProjectFile("comprehensive.era", comprehensiveSrc);
                 ErabModule compMod;
                 string compOut = CompileRoundTripAndRun(comprehensiveSrc, compPath, null, out compMod);
-                Assert.Equal(ErabModule.V15MinorVersion, compMod.MinorVersion, "Comprehensive Space program emits v1.5");
+                Assert.Equal(ErabModule.V16MinorVersion, compMod.MinorVersion, "Comprehensive Space program emits v1.6 with line tables");
+                Assert.Equal(ErabModule.V15MinorVersion, CompileViaLoaderNoLines(comprehensiveSrc, compPath).MinorVersion, "Comprehensive Space program emits v1.5 without line tables");
                 Assert.Equal(
                     "jsonDot: {\"result\":32}\nbinDot: 23\nclosedErr: SpaceError\n",
                     compOut,
@@ -606,14 +617,18 @@ namespace Era.M1.Tests
                 string polOut = CompileRoundTripAndRun(policySrc, scope.WriteProjectFile("pol.era", policySrc), denyPolicy, out polMod);
                 Assert.Equal("avail: false\nblocked: SpaceError\n", polOut, "AllowedSpaces policy blocks space.echo");
 
-                // 4. Non-Space programs preserve v1.0..v1.4 minor versions
-                ErabModule v10Mod = CompileViaLoader("print 1.0 + 2.0;\n", scope.WriteProjectFile("v10.era", "print 1.0 + 2.0;\n"));
-                Assert.Equal((ushort)0, v10Mod.MinorVersion, "Pure double program stays v1.0");
+                // 4. Non-Space programs preserve v1.0..v1.4 minimum minor versions without line tables, and emit v1.6 by default
+                string v10Path = scope.WriteProjectFile("v10.era", "print 1.0 + 2.0;\n");
+                Assert.Equal(ErabModule.V16MinorVersion, CompileViaLoader("print 1.0 + 2.0;\n", v10Path).MinorVersion, "Pure double program emits v1.6 by default");
+                ErabModule v10Mod = CompileViaLoaderNoLines("print 1.0 + 2.0;\n", v10Path);
+                Assert.Equal((ushort)0, v10Mod.MinorVersion, "Pure double program stays v1.0 without line tables");
 
-                ErabModule v14Mod = CompileViaLoader(
+                string v14Path = scope.WriteProjectFile("v14.era", "try { char c = 'A'; print c; } catch Error as e { print e.getMessage(); }\n");
+                Assert.Equal(ErabModule.V16MinorVersion, CompileViaLoader("try { char c = 'A'; print c; } catch Error as e { print e.getMessage(); }\n", v14Path).MinorVersion, "Non-Space try/catch emits v1.6 by default");
+                ErabModule v14Mod = CompileViaLoaderNoLines(
                     "try { char c = 'A'; print c; } catch Error as e { print e.getMessage(); }\n",
-                    scope.WriteProjectFile("v14.era", "try { char c = 'A'; print c; } catch Error as e { print e.getMessage(); }\n"));
-                Assert.Equal(ErabModule.V14MinorVersion, v14Mod.MinorVersion, "Non-Space try/catch program stays v1.4");
+                    v14Path);
+                Assert.Equal(ErabModule.V14MinorVersion, v14Mod.MinorVersion, "Non-Space try/catch program stays v1.4 without line tables");
 
                 // 5. Validator rejects v1.5 Space syscall inside v1.4 module
                 ErabModule badV14 = new ErabModule();

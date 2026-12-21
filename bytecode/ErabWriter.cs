@@ -37,7 +37,9 @@ namespace Era.M1.Bytecode
                 module.Instructions == null ||
                 module.Types == null ||
                 module.Signatures == null ||
-                module.ExceptionHandlers == null)
+                module.ExceptionHandlers == null ||
+                module.SourceFiles == null ||
+                module.LineTables == null)
             {
                 throw new ArgumentException("Module contains uninitialized section list.", "module");
             }
@@ -62,10 +64,12 @@ namespace Era.M1.Bytecode
             long typeMetaSize = 0L;
             long sigMetaSize = 0L;
             long handlerMetaSize = 0L;
+            long lineMetaSize = 0L;
             bool includeV11Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V11MinorVersion);
             bool includeV12Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V12MinorVersion);
             bool isV13 = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V13MinorVersion);
             bool includeV14Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V14MinorVersion);
+            bool includeV16Meta = (module.MajorVersion == ErabModule.CurrentMajorVersion && module.MinorVersion >= ErabModule.V16MinorVersion);
 
             for (int i = 0; i < constCount; i++)
             {
@@ -159,7 +163,40 @@ namespace Era.M1.Bytecode
                 handlerMetaSize += 4L + (long)module.ExceptionHandlers.Count * 22L;
             }
 
-            totalSize += paramMetaSize + typeMetaSize + sigMetaSize + handlerMetaSize;
+            if (includeV16Meta)
+            {
+                for (int i = 0; i < module.SourceFiles.Count; i++)
+                {
+                    if (module.SourceFiles[i] == null)
+                    {
+                        throw new ArgumentException("Module contains a null ErabSourceFile.", "module");
+                    }
+                }
+                lineMetaSize += 4L + (long)module.SourceFiles.Count * 8L;
+                lineMetaSize += 4L;
+                for (int i = 0; i < module.LineTables.Count; i++)
+                {
+                    ErabFunctionLineTable lt = module.LineTables[i];
+                    if (lt == null || lt.Entries == null)
+                    {
+                        throw new ArgumentException("Module contains a null ErabFunctionLineTable or null Entries list.", "module");
+                    }
+                    for (int e = 0; e < lt.Entries.Count; e++)
+                    {
+                        if (lt.Entries[e] == null)
+                        {
+                            throw new ArgumentException("ErabFunctionLineTable contains a null ErabLineEntry.", "module");
+                        }
+                    }
+                    lineMetaSize += 8L + (long)lt.Entries.Count * 12L;
+                    if (totalSize + paramMetaSize + typeMetaSize + sigMetaSize + handlerMetaSize + lineMetaSize > MaxFileBytes)
+                    {
+                        throw new InvalidOperationException("Serialized .erab module exceeds MaxFileBytes (16 MiB).");
+                    }
+                }
+            }
+
+            totalSize += paramMetaSize + typeMetaSize + sigMetaSize + handlerMetaSize + lineMetaSize;
             if (totalSize > MaxFileBytes)
             {
                 throw new InvalidOperationException("Serialized .erab module exceeds MaxFileBytes (16 MiB).");
@@ -347,6 +384,32 @@ namespace Era.M1.Bytecode
                             WriteUInt32LE(buffer, ref offset, h.HandlerOffset);
                             WriteInt32LE(buffer, ref offset, h.CatchTypeId);
                             WriteUInt16LE(buffer, ref offset, h.CatchReg);
+                        }
+
+                        if (includeV16Meta)
+                        {
+                            WriteUInt32LE(buffer, ref offset, (uint)module.SourceFiles.Count);
+                            for (int i = 0; i < module.SourceFiles.Count; i++)
+                            {
+                                ErabSourceFile sf = module.SourceFiles[i];
+                                WriteUInt32LE(buffer, ref offset, sf.PathSymIdx);
+                                WriteUInt32LE(buffer, ref offset, sf.LineCount);
+                            }
+
+                            WriteUInt32LE(buffer, ref offset, (uint)module.LineTables.Count);
+                            for (int i = 0; i < module.LineTables.Count; i++)
+                            {
+                                ErabFunctionLineTable lt = module.LineTables[i];
+                                WriteUInt32LE(buffer, ref offset, lt.FuncIndex);
+                                WriteUInt32LE(buffer, ref offset, (uint)lt.Entries.Count);
+                                for (int e = 0; e < lt.Entries.Count; e++)
+                                {
+                                    ErabLineEntry entry = lt.Entries[e];
+                                    WriteUInt32LE(buffer, ref offset, entry.IpOffset);
+                                    WriteUInt32LE(buffer, ref offset, entry.SourceIndex);
+                                    WriteUInt32LE(buffer, ref offset, entry.Line);
+                                }
+                            }
                         }
                     }
                 }
