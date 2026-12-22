@@ -1,0 +1,137 @@
+name: C Runtime Differential & Fuzz
+
+on:
+  push:
+    branches:
+      - "swarm/**"
+      - "preview-*"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "AFL++ fuzz duration in minutes"
+        required: false
+        default: "10"
+        type: string
+
+jobs:
+  scope:
+    name: Determine Changed Scope (Ubuntu)
+    runs-on: ubuntu-latest
+    outputs:
+      run_diff: ${{ steps.check.outputs.run_diff }}
+      run_fuzz: ${{ steps.check.outputs.run_fuzz }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check paths and branch trigger
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_DIFF="false"
+          RUN_FUZZ="false"
+          EVENT_NAME="${{ github.event_name }}"
+          REF_NAME="${{ github.ref_name }}"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [[ "$REF_NAME" == *-fuzz ]]; then
+            RUN_DIFF="true"
+            RUN_FUZZ="true"
+          else
+            BEFORE="${{ github.event.before }}"
+            AFTER="${{ github.sha }}"
+            CHANGED=""
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              CHANGED="$(git diff --name-only "$BEFORE" "$AFTER" || true)"
+            elif git rev-parse --verify origin/preview-0.2 >/dev/null 2>&1; then
+              CHANGED="$(git diff --name-only origin/preview-0.2...HEAD || true)"
+            else
+              RUN_DIFF="true"
+              CHANGED=""
+            fi
+
+            # The C# loader defines correct behaviour, so changes to it are compared too.
+            if grep -Eq '^(runtime/c/|bytecode/|loader/(ErabReader|ErabValidator|LoaderLimits)\.cs$|\.github/workflows/c-runtime-compare\.yml$)' <<< "$CHANGED"; then
+              RUN_DIFF="true"
+            fi
+          fi
+
+          echo "Scope decision: event=${EVENT_NAME}, ref=${REF_NAME}, run_diff=${RUN_DIFF}, run_fuzz=${RUN_FUZZ}"
+          echo "run_diff=${RUN_DIFF}" >> "$GITHUB_OUTPUT"
+          echo "run_fuzz=${RUN_FUZZ}" >> "$GITHUB_OUTPUT"
+
+  differential:
+    name: Differential C vs C# Loader (Ubuntu)
+    needs: scope
+    if: needs.scope.outputs.run_diff == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Build era-c
+        run: |
+          cmake -S runtime/c -B runtime/c/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build runtime/c/build
+
+      - name: Run differential check (pwsh)
+        run: |
+          pwsh -NoProfile -File runtime/c/tools/differential.ps1 -EraC runtime/c/build/era-c
+
+  fuzz:
+    name: AFL++ Fuzz era-c validate (Ubuntu)
+    needs: scope
+    if: needs.scope.outputs.run_fuzz == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install AFL++ and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y afl++ cmake ninja-build
+
+      - name: Resolve fuzz duration
+        id: duration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MINUTES="${{ inputs.minutes }}"
+            if [ -z "$MINUTES" ]; then
+              MINUTES="10"
+            fi
+          elif [ "${{ github.ref_name }}" = "swarm/verifier-fuzz" ]; then
+            MINUTES="60"
+          else
+            MINUTES="10"
+          fi
+          echo "Fuzz duration: ${MINUTES} minute(s) (event=${{ github.event_name }}, ref=${{ github.ref_name }})"
+          echo "minutes=${MINUTES}" >> "$GITHUB_OUTPUT"
+
+      - name: Run AFL++ fuzz harness
+        run: |
+          bash runtime/c/fuzz/run_fuzz.sh \
+            --minutes "${{ steps.duration.outputs.minutes }}" \
+            --corpus runtime/c/corpus/good \
+            --out runtime/c/fuzz/out
+
+      - name: Upload fuzz crashes
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: era-c-fuzz-crashes-${{ github.run_id }}
+          path: runtime/c/fuzz/out/crashes
+          if-no-files-found: ignore
