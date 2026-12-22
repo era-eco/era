@@ -1,0 +1,47 @@
+name: C Runtime CI
+
+on:
+  push:
+    branches:
+      - "swarm/**"
+      - "preview-*"
+    paths:
+      - "runtime/c/**"
+      - ".github/workflows/c-runtime.yml"
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Test C Runtime (GCC, Ubuntu)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+          gcc --version
+          cmake --version
+          ninja --version
+
+      - name: Configure, build, and test (Release)
+        run: |
+          cmake -S runtime/c -B build/c-release -G Ninja \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DERA_SANITIZE=OFF
+          cmake --build build/c-release
+          ctest --test-dir build/c-release --output-on-failure
+
+      - name: Configure, build, and test (ASan + UBSan)
+        run: |
+          cmake -S runtime/c -B build/c-sanitize -G Ninja \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DERA_SANITIZE=ON
+          cmake --build build/c-sanitize
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+            ctest --test-dir build/c-sanitize --output-on-failure
