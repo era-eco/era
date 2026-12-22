@@ -48,19 +48,6 @@ if ! command -v afl-fuzz >/dev/null 2>&1; then
     exit 1
 fi
 
-# Pick AFL++ compiler wrapper (prefer GCC-based afl-gcc-fast / afl-gcc)
-AFL_CC=""
-for cand in afl-gcc-fast afl-gcc afl-cc afl-clang-fast; do
-    if command -v "$cand" >/dev/null 2>&1; then
-        AFL_CC="$cand"
-        break
-    fi
-done
-if [ -z "$AFL_CC" ]; then
-    echo "Error: no AFL++ compiler wrapper found (checked afl-gcc-fast, afl-gcc, afl-cc, afl-clang-fast)." >&2
-    exit 1
-fi
-
 DURATION_SECS=$((MINUTES * 60))
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -82,11 +69,7 @@ if [ "$SEED_COUNT" -eq 0 ]; then
     exit 1
 fi
 
-echo "=== ERA C Loader AFL++ Fuzzing ==="
-echo "Compiler:    $AFL_CC"
-echo "Duration:    ${MINUTES} minute(s) (${DURATION_SECS}s)"
-echo "Seed corpus: $SEED_COUNT file(s) from $CORPUS_DIR"
-echo "Output dir:  $OUT_DIR"
+FIRST_SEED="$(find "$SEED_DIR" -maxdepth 1 -name '*.erab' | sort | head -n 1)"
 
 # Collect library sources (all runtime/c/src/*.c except era_c.c)
 LIB_SRCS=()
@@ -104,6 +87,7 @@ fi
 
 FUZZ_BIN="$WORK_DIR/fuzz_validate"
 PERSISTENT_MODE=0
+AFL_CC=""
 
 # Build with ASan + UBSan enabled under AFL++ so any memory safety or UB bug triggers a crash.
 export AFL_USE_ASAN=1
@@ -111,30 +95,66 @@ export AFL_USE_UBSAN=1
 export ASAN_OPTIONS="abort_on_error=1:symbolize=0:detect_leaks=0:allocator_may_return_null=1"
 export UBSAN_OPTIONS="abort_on_error=1:halt_on_error=1"
 
-# Try persistent shared-memory mode first; fall back cleanly to file-argument mode if unsupported.
-if "$AFL_CC" -std=c11 -Wall -Wextra -Werror -O2 -g \
-    -DERA_AFL_PERSISTENT \
-    -I"$RUNTIME_C_DIR/include" -I"$RUNTIME_C_DIR/src" \
-    "$SCRIPT_DIR/fuzz_validate.c" "${LIB_SRCS[@]}" \
-    -o "$FUZZ_BIN" 2>"$WORK_DIR/build_persistent.err"; then
-    if [ "$("$FUZZ_BIN" --mode 2>/dev/null || true)" = "persistent" ]; then
-        PERSISTENT_MODE=1
+# Pass 1: try persistent shared-memory mode across available AFL++ compiler wrappers.
+for cand in afl-gcc-fast afl-clang-fast afl-cc; do
+    if ! command -v "$cand" >/dev/null 2>&1; then
+        continue
     fi
-fi
-
-if [ "$PERSISTENT_MODE" -eq 0 ]; then
-    echo "Persistent shared-memory mode unavailable with $AFL_CC; building standard AFL++ file-mode harness."
-    "$AFL_CC" -std=c11 -Wall -Wextra -Werror -O2 -g \
+    rm -f "$FUZZ_BIN"
+    if "$cand" -std=c11 -Wall -Wextra -Werror -O2 -g \
+        -DERA_AFL_PERSISTENT \
         -I"$RUNTIME_C_DIR/include" -I"$RUNTIME_C_DIR/src" \
         "$SCRIPT_DIR/fuzz_validate.c" "${LIB_SRCS[@]}" \
-        -o "$FUZZ_BIN"
-else
-    echo "Built persistent-mode AFL++ harness with ASan+UBSan."
+        -o "$FUZZ_BIN" 2>"$WORK_DIR/build_${cand}_persistent.err"; then
+        if [ "$("$FUZZ_BIN" --mode 2>/dev/null || true)" = "persistent" ] && \
+           "$FUZZ_BIN" "$FIRST_SEED" >/dev/null 2>&1; then
+            AFL_CC="$cand"
+            PERSISTENT_MODE=1
+            break
+        fi
+    fi
+done
+
+# Pass 2: standard file-mode fallback across available AFL++ compiler wrappers.
+if [ "$PERSISTENT_MODE" -eq 0 ]; then
+    for cand in afl-gcc-fast afl-gcc afl-cc afl-clang-fast; do
+        if ! command -v "$cand" >/dev/null 2>&1; then
+            continue
+        fi
+        rm -f "$FUZZ_BIN"
+        if "$cand" -std=c11 -Wall -Wextra -Werror -O2 -g \
+            -I"$RUNTIME_C_DIR/include" -I"$RUNTIME_C_DIR/src" \
+            "$SCRIPT_DIR/fuzz_validate.c" "${LIB_SRCS[@]}" \
+            -o "$FUZZ_BIN" 2>"$WORK_DIR/build_${cand}_file.err"; then
+            if "$FUZZ_BIN" "$FIRST_SEED" >/dev/null 2>&1; then
+                AFL_CC="$cand"
+                break
+            fi
+        fi
+    done
 fi
 
-# Quick sanity check on one seed before launching afl-fuzz
-FIRST_SEED="$(find "$SEED_DIR" -maxdepth 1 -name '*.erab' | sort | head -n 1)"
-"$FUZZ_BIN" "$FIRST_SEED"
+if [ -z "$AFL_CC" ]; then
+    echo "Error: failed to build working AFL++ harness with any compiler wrapper." >&2
+    for errf in "$WORK_DIR"/build_*.err; do
+        [ -f "$errf" ] || continue
+        echo "--- $(basename "$errf") ---" >&2
+        cat "$errf" >&2
+    done
+    exit 1
+fi
+
+MODE_LABEL="file"
+if [ "$PERSISTENT_MODE" -eq 1 ]; then
+    MODE_LABEL="persistent"
+fi
+
+echo "=== ERA C Loader AFL++ Fuzzing ==="
+echo "Compiler:    $AFL_CC"
+echo "Mode:        $MODE_LABEL (ASan+UBSan)"
+echo "Duration:    ${MINUTES} minute(s) (${DURATION_SECS}s)"
+echo "Seed corpus: $SEED_COUNT file(s) from $CORPUS_DIR"
+echo "Output dir:  $OUT_DIR"
 
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/afl" "$OUT_DIR/crashes"
