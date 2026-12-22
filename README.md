@@ -187,6 +187,7 @@ Recorded in [benchmarks/results/BASELINE_2026-12-12.md](benchmarks/results/BASEL
 | `benchmarks/` | 6-workload EVM benchmark suite (`run_benchmarks.ps1`, `run_benchmarks.sh`, `results/BASELINE_2026-12-12.md`) |
 | `scripts/` | Portable packaging scripts (`package.sh`, `package.ps1`) |
 | `docs/` | Installation guide (`INSTALL_EDK.md`), architecture, decision records (`docs/decisions/`), and release notes |
+| `runtime/c/` | C runtime, phase P0: `.erab` reader and validator in C11 (does not run programs yet; `era` uses the C# VM) |
 | `compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/` | Frozen native Windows x64 prototype (excluded from active `0.x` EVM builds) |
 
 ---

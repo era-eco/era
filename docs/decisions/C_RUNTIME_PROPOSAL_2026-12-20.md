@@ -1,6 +1,6 @@
 # Decision: ERA Runtime in C (GCC), with Isolates and a Generational GC
 
-**Status:** Accepted (product owner, in chat, 2026-12-20). D1–D7 accepted as recommended in Section 11; D5 chosen: signed development builds plus Linux CI. Extended by [GUARDIAN_AND_ADAPTIVE_RUNTIME_DECISION_2026-12-20.md](GUARDIAN_AND_ADAPTIVE_RUNTIME_DECISION_2026-12-20.md). Not implemented yet; work starts at phase P0.
+**Status:** Accepted (product owner, in chat, 2026-12-20). D1–D7 accepted as recommended in Section 11; D5 chosen: signed development builds plus Linux CI. Extended by [GUARDIAN_AND_ADAPTIVE_RUNTIME_DECISION_2026-12-20.md](GUARDIAN_AND_ADAPTIVE_RUNTIME_DECISION_2026-12-20.md). Phase P0 (reader, validator, fuzzing) was merged on 2026-12-22 in `runtime/c/`; P1–P5 are not started, and `era` still uses the C# VM.
 **Date:** 2026-12-20
 **Author:** Claude (drafted for the product owner)
 **Decision owner:** Product owner
