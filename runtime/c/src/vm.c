@@ -15,6 +15,7 @@
 #include <time.h>
 
 #if defined(__unix__) || defined(__APPLE__)
+#include <dirent.h>
 #include <sys/stat.h>
 #endif
 
@@ -497,6 +498,239 @@ static bool split_epoch_ms_to_utc(int64_t epoch_ms, struct tm *out_tm, int32_t *
     return true;
 }
 
+#if defined(__unix__) || defined(__APPLE__)
+static int cmp_cstr_ordinal(const void *a, const void *b) {
+    const char *sa = *(const char *const *)a;
+    const char *sb = *(const char *const *)b;
+    return strcmp(sa, sb);
+}
+
+static bool make_dirs_recursive(const char *path, char *err_buf, size_t err_cap) {
+    if (path[0] == '\0') {
+        snprintf(err_buf, err_cap, "File I/O error: path cannot be empty.");
+        return false;
+    }
+    size_t len = strlen(path);
+    char *tmp = (char *)malloc(len + 1u);
+    if (tmp == NULL) {
+        snprintf(err_buf, err_cap, "Out of memory.");
+        return false;
+    }
+    memcpy(tmp, path, len + 1u);
+    while (len > 1u && tmp[len - 1u] == '/') {
+        tmp[--len] = '\0';
+    }
+
+    struct stat st;
+    if (stat(tmp, &st) == 0) {
+        if (S_ISDIR(st.st_mode)) {
+            free(tmp);
+            return true;
+        }
+        free(tmp);
+        snprintf(err_buf, err_cap, "File I/O error: path exists and is not a directory.");
+        return false;
+    }
+
+    for (char *p = tmp + 1; *p != '\0'; p++) {
+        if (*p == '/' && p[-1] != '/') {
+            *p = '\0';
+            if (mkdir(tmp, 0777) != 0) {
+                if (errno == EEXIST) {
+                    if (stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                        free(tmp);
+                        snprintf(err_buf, err_cap, "File I/O error: path component exists and is not a directory.");
+                        return false;
+                    }
+                } else {
+                    int saved_errno = errno;
+                    free(tmp);
+                    snprintf(err_buf, err_cap, "File I/O error: %s", strerror(saved_errno));
+                    return false;
+                }
+            }
+            *p = '/';
+        }
+    }
+
+    if (mkdir(tmp, 0777) != 0) {
+        if (errno == EEXIST) {
+            if (stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                free(tmp);
+                snprintf(err_buf, err_cap, "File I/O error: path exists and is not a directory.");
+                return false;
+            }
+        } else {
+            int saved_errno = errno;
+            free(tmp);
+            snprintf(err_buf, err_cap, "File I/O error: %s", strerror(saved_errno));
+            return false;
+        }
+    }
+
+    free(tmp);
+    return true;
+}
+#endif
+
+static uint32_t sha256_rotr(uint32_t x, uint32_t n) {
+    return (x >> n) | (x << (32u - n));
+}
+
+static void sha256_transform(uint32_t state[8], const uint8_t block[64]) {
+    static const uint32_t k[64] = {
+        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u,
+        0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u,
+        0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu,
+        0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u,
+        0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u,
+        0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u,
+        0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u,
+        0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u,
+        0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
+    };
+    uint32_t w[64];
+    for (size_t i = 0u; i < 16u; i++) {
+        w[i] = ((uint32_t)block[i * 4u] << 24) |
+               ((uint32_t)block[i * 4u + 1u] << 16) |
+               ((uint32_t)block[i * 4u + 2u] << 8) |
+               ((uint32_t)block[i * 4u + 3u]);
+    }
+    for (size_t i = 16u; i < 64u; i++) {
+        uint32_t s0 = sha256_rotr(w[i - 15u], 7u) ^ sha256_rotr(w[i - 15u], 18u) ^ (w[i - 15u] >> 3);
+        uint32_t s1 = sha256_rotr(w[i - 2u], 17u) ^ sha256_rotr(w[i - 2u], 19u) ^ (w[i - 2u] >> 10);
+        w[i] = w[i - 16u] + s0 + w[i - 7u] + s1;
+    }
+
+    uint32_t a = state[0];
+    uint32_t b = state[1];
+    uint32_t c = state[2];
+    uint32_t d = state[3];
+    uint32_t e = state[4];
+    uint32_t f = state[5];
+    uint32_t g = state[6];
+    uint32_t h = state[7];
+
+    for (size_t i = 0u; i < 64u; i++) {
+        uint32_t s1 = sha256_rotr(e, 6u) ^ sha256_rotr(e, 11u) ^ sha256_rotr(e, 25u);
+        uint32_t ch = (e & f) ^ ((~e) & g);
+        uint32_t temp1 = h + s1 + ch + k[i] + w[i];
+        uint32_t s0 = sha256_rotr(a, 2u) ^ sha256_rotr(a, 13u) ^ sha256_rotr(a, 22u);
+        uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+        uint32_t temp2 = s0 + maj;
+
+        h = g;
+        g = f;
+        f = e;
+        e = d + temp1;
+        d = c;
+        c = b;
+        b = a;
+        a = temp1 + temp2;
+    }
+
+    state[0] += a;
+    state[1] += b;
+    state[2] += c;
+    state[3] += d;
+    state[4] += e;
+    state[5] += f;
+    state[6] += g;
+    state[7] += h;
+}
+
+static void sha256_hex_digest(const uint8_t *data, size_t len, char out_hex[65]) {
+    static const char hex_digits[] = "0123456789abcdef";
+    uint32_t state[8] = {
+        0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+        0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u
+    };
+    size_t offset = 0u;
+    while (len - offset >= 64u) {
+        sha256_transform(state, data + offset);
+        offset += 64u;
+    }
+
+    uint8_t tail[64];
+    memset(tail, 0, sizeof(tail));
+    size_t rem = len - offset;
+    if (rem > 0u) {
+        memcpy(tail, data + offset, rem);
+    }
+    tail[rem] = 0x80u;
+    if (rem >= 56u) {
+        sha256_transform(state, tail);
+        memset(tail, 0, sizeof(tail));
+    }
+
+    uint64_t bit_len = (uint64_t)len * 8ULL;
+    for (size_t i = 0u; i < 8u; i++) {
+        tail[56u + i] = (uint8_t)((bit_len >> (56u - i * 8u)) & 0xFFULL);
+    }
+    sha256_transform(state, tail);
+
+    for (size_t i = 0u; i < 8u; i++) {
+        for (size_t j = 0u; j < 4u; j++) {
+            uint8_t byte_val = (uint8_t)((state[i] >> (24u - j * 8u)) & 0xFFu);
+            out_hex[i * 8u + j * 2u] = hex_digits[(byte_val >> 4) & 0x0Fu];
+            out_hex[i * 8u + j * 2u + 1u] = hex_digits[byte_val & 0x0Fu];
+        }
+    }
+    out_hex[64] = '\0';
+}
+
+static bool is_b64_space(unsigned char ch) {
+    return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
+}
+
+static int base64_decode_char(unsigned char ch) {
+    if (ch >= 'A' && ch <= 'Z') return (int)(ch - 'A');
+    if (ch >= 'a' && ch <= 'z') return (int)(ch - 'a') + 26;
+    if (ch >= '0' && ch <= '9') return (int)(ch - '0') + 52;
+    if (ch == '+') return 62;
+    if (ch == '/') return 63;
+    return -1;
+}
+
+static void base64_encode(const uint8_t *in, size_t in_len, char *out) {
+    static const char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t i = 0u;
+    size_t o = 0u;
+    while (in_len - i >= 3u) {
+        uint32_t triple = ((uint32_t)in[i] << 16) |
+                          ((uint32_t)in[i + 1u] << 8) |
+                          ((uint32_t)in[i + 2u]);
+        out[o++] = alphabet[(triple >> 18) & 0x3Fu];
+        out[o++] = alphabet[(triple >> 12) & 0x3Fu];
+        out[o++] = alphabet[(triple >> 6) & 0x3Fu];
+        out[o++] = alphabet[triple & 0x3Fu];
+        i += 3u;
+    }
+    size_t rem = in_len - i;
+    if (rem == 1u) {
+        uint32_t triple = (uint32_t)in[i] << 16;
+        out[o++] = alphabet[(triple >> 18) & 0x3Fu];
+        out[o++] = alphabet[(triple >> 12) & 0x3Fu];
+        out[o++] = '=';
+        out[o++] = '=';
+    } else if (rem == 2u) {
+        uint32_t triple = ((uint32_t)in[i] << 16) |
+                          ((uint32_t)in[i + 1u] << 8);
+        out[o++] = alphabet[(triple >> 18) & 0x3Fu];
+        out[o++] = alphabet[(triple >> 12) & 0x3Fu];
+        out[o++] = alphabet[(triple >> 6) & 0x3Fu];
+        out[o++] = '=';
+    }
+}
+
 static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
     EraValue *regs = cf->regs;
     uint16_t id = ins.b;
@@ -712,6 +946,140 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, msg);
                 return false;
             }
+        }
+        case 15: { /* _file_read_bytes */
+            const EraStringObj *path = require_string(vm, regs[c], "file_read_bytes requires non-null path.");
+            if (path == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                vm_set_error(vm, "File I/O error: path contains NUL byte.");
+                return false;
+            }
+#if defined(__unix__) || defined(__APPLE__)
+            {
+                struct stat st;
+                if (stat(path->data, &st) == 0 && S_ISDIR(st.st_mode)) {
+                    vm_set_error(vm, "File I/O error: path is a directory.");
+                    return false;
+                }
+            }
+#endif
+            FILE *fp = fopen(path->data, "rb");
+            if (fp == NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "File I/O error: %s", strerror(errno));
+                vm_set_error(vm, msg);
+                return false;
+            }
+            size_t cap = 4096u;
+            size_t len = 0u;
+            unsigned char *buf = (unsigned char *)malloc(cap);
+            if (buf == NULL) {
+                fclose(fp);
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            for (;;) {
+                if (len == cap) {
+                    if (cap >= (size_t)UINT32_MAX) {
+                        free(buf);
+                        fclose(fp);
+                        vm_set_error(vm, "File I/O error: file is too large.");
+                        return false;
+                    }
+                    size_t new_cap = (cap > (size_t)UINT32_MAX / 2u) ? (size_t)UINT32_MAX : cap * 2u;
+                    unsigned char *nbuf = (unsigned char *)realloc(buf, new_cap);
+                    if (nbuf == NULL) {
+                        free(buf);
+                        fclose(fp);
+                        vm_set_error(vm, "Out of memory.");
+                        return false;
+                    }
+                    buf = nbuf;
+                    cap = new_cap;
+                }
+                size_t n = fread(buf + len, 1u, cap - len, fp);
+                len += n;
+                if (n == 0u) break;
+            }
+            int read_err = ferror(fp);
+            fclose(fp);
+            if (read_err) {
+                free(buf);
+                vm_set_error(vm, "File I/O error: failed to read file.");
+                return false;
+            }
+            EraListObj *list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_NUMBER, vm_scan_roots, vm);
+            if (list == NULL) {
+                free(buf);
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            regs[ins.a] = era_val_obj(&list->header);
+            for (size_t i = 0u; i < len; i++) {
+                EraListObj *cur_list = (EraListObj *)regs[ins.a].as.obj;
+                if (!era_list_push(&vm->heap, cur_list, era_val_number((double)buf[i]))) {
+                    free(buf);
+                    vm_set_error(vm, "Out of memory.");
+                    return false;
+                }
+            }
+            free(buf);
+            return true;
+        }
+        case 16: { /* _file_write_bytes */
+            const EraStringObj *path = require_string(vm, regs[c], "file_write_bytes requires non-null path.");
+            if (path == NULL) return false;
+            EraListObj *list = require_list(vm, regs[c + 1u], "file_write_bytes requires List<number>.");
+            if (list == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                vm_set_error(vm, "File I/O error: path contains NUL byte.");
+                return false;
+            }
+            uint32_t count = list->len;
+            unsigned char *bytes = NULL;
+            if (count > 0u) {
+                bytes = (unsigned char *)malloc((size_t)count);
+                if (bytes == NULL) {
+                    vm_set_error(vm, "Out of memory.");
+                    return false;
+                }
+                for (uint32_t i = 0u; i < count; i++) {
+                    if (list->items[i].kind != (uint8_t)ERA_VAL_NUMBER) {
+                        free(bytes);
+                        vm_set_error(vm, "file_write_bytes requires numeric byte elements.");
+                        return false;
+                    }
+                    double n = list->items[i].as.number;
+                    if (isnan(n) || isinf(n) || n < 0.0 || n > 255.0) {
+                        free(bytes);
+                        vm_set_error(vm, "Byte value out of range (0..255).");
+                        return false;
+                    }
+                    bytes[i] = (unsigned char)n;
+                }
+            }
+            FILE *fp = fopen(path->data, "wb");
+            if (fp == NULL) {
+                int saved_errno = errno;
+                free(bytes);
+                char msg[256];
+                snprintf(msg, sizeof(msg), "File I/O error: %s", strerror(saved_errno));
+                vm_set_error(vm, msg);
+                return false;
+            }
+            bool ok = true;
+            if (count > 0u) {
+                size_t written = fwrite(bytes, 1u, (size_t)count, fp);
+                if (written != (size_t)count) ok = false;
+            }
+            free(bytes);
+            if (ok && fflush(fp) != 0) ok = false;
+            if (fclose(fp) != 0) ok = false;
+            if (!ok) {
+                vm_set_error(vm, "File I/O error: failed to write file.");
+                return false;
+            }
+            return true;
         }
         case 17: regs[ins.a] = era_val_number(sqrt(regs[c].as.number)); return true;
         case 18: regs[ins.a] = era_val_number(pow(regs[c].as.number, regs[c + 1u].as.number)); return true;
@@ -1252,6 +1620,148 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             regs[ins.a] = era_val_bool(is_dir);
             return true;
         }
+        case 53: { /* _file_list_dir */
+            const EraStringObj *path = require_string(vm, regs[c], "file_list_dir requires non-null path.");
+            if (path == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                vm_set_error(vm, "File I/O error: path contains NUL byte.");
+                return false;
+            }
+#if defined(__unix__) || defined(__APPLE__)
+            DIR *dir = opendir(path->data);
+            if (dir == NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "File I/O error: %s", strerror(errno));
+                vm_set_error(vm, msg);
+                return false;
+            }
+            char **names = NULL;
+            size_t count = 0u;
+            size_t cap = 0u;
+            bool read_ok = true;
+            char err_msg[256];
+            err_msg[0] = '\0';
+
+            for (;;) {
+                errno = 0;
+                struct dirent *ent = readdir(dir);
+                if (ent == NULL) {
+                    if (errno != 0) {
+                        read_ok = false;
+                        snprintf(err_msg, sizeof(err_msg), "File I/O error: %s", strerror(errno));
+                    }
+                    break;
+                }
+                if (ent->d_name[0] == '.' &&
+                    (ent->d_name[1] == '\0' || (ent->d_name[1] == '.' && ent->d_name[2] == '\0'))) {
+                    continue;
+                }
+                size_t name_len = strlen(ent->d_name);
+                if (name_len > (size_t)UINT32_MAX || count >= (size_t)UINT32_MAX) {
+                    read_ok = false;
+                    snprintf(err_msg, sizeof(err_msg), "File I/O error: directory listing exceeds limits.");
+                    break;
+                }
+                if (count == cap) {
+                    size_t new_cap = (cap == 0u) ? 16u : (cap > (size_t)UINT32_MAX / 2u ? (size_t)UINT32_MAX : cap * 2u);
+                    if (new_cap <= cap || new_cap > SIZE_MAX / sizeof(char *)) {
+                        read_ok = false;
+                        snprintf(err_msg, sizeof(err_msg), "Out of memory.");
+                        break;
+                    }
+                    char **new_names = (char **)realloc(names, new_cap * sizeof(char *));
+                    if (new_names == NULL) {
+                        read_ok = false;
+                        snprintf(err_msg, sizeof(err_msg), "Out of memory.");
+                        break;
+                    }
+                    names = new_names;
+                    cap = new_cap;
+                }
+                char *dup = (char *)malloc(name_len + 1u);
+                if (dup == NULL) {
+                    read_ok = false;
+                    snprintf(err_msg, sizeof(err_msg), "Out of memory.");
+                    break;
+                }
+                memcpy(dup, ent->d_name, name_len + 1u);
+                names[count++] = dup;
+            }
+            closedir(dir);
+
+            if (!read_ok) {
+                for (size_t i = 0u; i < count; i++) {
+                    free(names[i]);
+                }
+                free(names);
+                vm_set_error(vm, err_msg);
+                return false;
+            }
+            if (count > 1u) {
+                qsort(names, count, sizeof(char *), cmp_cstr_ordinal);
+            }
+
+            EraListObj *list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_OBJECT_REF, vm_scan_roots, vm);
+            if (list == NULL) {
+                for (size_t i = 0u; i < count; i++) {
+                    free(names[i]);
+                }
+                free(names);
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            regs[ins.a] = era_val_obj(&list->header);
+
+            for (size_t i = 0u; i < count; i++) {
+                size_t name_len = strlen(names[i]);
+                EraStringObj *entry_str = era_gc_alloc_string(&vm->heap, names[i], (uint32_t)name_len, vm_scan_roots, vm);
+                if (entry_str == NULL) {
+                    for (size_t k = 0u; k < count; k++) {
+                        free(names[k]);
+                    }
+                    free(names);
+                    vm_set_error(vm, "Out of memory.");
+                    return false;
+                }
+                EraListObj *cur_list = (EraListObj *)regs[ins.a].as.obj;
+                if (!era_list_push(&vm->heap, cur_list, era_val_obj(&entry_str->header))) {
+                    for (size_t k = 0u; k < count; k++) {
+                        free(names[k]);
+                    }
+                    free(names);
+                    vm_set_error(vm, "Out of memory.");
+                    return false;
+                }
+            }
+            for (size_t i = 0u; i < count; i++) {
+                free(names[i]);
+            }
+            free(names);
+            return true;
+#else
+            vm_set_error(vm, "file_list_dir is not supported on this platform.");
+            return false;
+#endif
+        }
+        case 54: { /* _file_make_dirs */
+            const EraStringObj *path = require_string(vm, regs[c], "file_make_dirs requires non-null path.");
+            if (path == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                vm_set_error(vm, "File I/O error: path contains NUL byte.");
+                return false;
+            }
+#if defined(__unix__) || defined(__APPLE__)
+            char err_msg[256];
+            if (!make_dirs_recursive(path->data, err_msg, sizeof(err_msg))) {
+                vm_set_error(vm, err_msg);
+                return false;
+            }
+            return true;
+#else
+            vm_set_error(vm, "file_make_dirs is not supported on this platform.");
+            return false;
+#endif
+        }
         case 55: regs[ins.a] = era_val_number(cbrt(regs[c].as.number)); return true;
         case 56: regs[ins.a] = era_val_number(hypot(regs[c].as.number, regs[c + 1u].as.number)); return true;
         case 57: regs[ins.a] = era_val_number(asin(regs[c].as.number)); return true;
@@ -1268,6 +1778,126 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             char buf[32];
             snprintf(buf, sizeof(buf), "%" PRIx64, (uint64_t)regs[c].as.i64);
             EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 68: { /* _sec_sha256 */
+            const EraStringObj *src = require_string(vm, regs[c], "sec_sha256 requires non-null input.");
+            if (src == NULL) return false;
+            char hex[65];
+            sha256_hex_digest((const uint8_t *)src->data, (size_t)src->byte_len, hex);
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, hex, 64u, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 71: { /* _sec_base64_encode */
+            const EraStringObj *src = require_string(vm, regs[c], "sec_base64_encode requires non-null input.");
+            if (src == NULL) return false;
+            size_t in_len = (size_t)src->byte_len;
+            if (in_len == 0u) {
+                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&empty->header);
+                return true;
+            }
+            size_t groups = (in_len - 1u) / 3u + 1u;
+            if (groups > (size_t)UINT32_MAX / 4u) {
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            size_t out_len = groups * 4u;
+            char *encoded = (char *)malloc(out_len);
+            if (encoded == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            base64_encode((const uint8_t *)src->data, in_len, encoded);
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, encoded, (uint32_t)out_len, vm_scan_roots, vm);
+            free(encoded);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 72: { /* _sec_base64_decode */
+            const EraStringObj *src = require_string(vm, regs[c], "sec_base64_decode requires non-null input.");
+            if (src == NULL) return false;
+            size_t in_len = (size_t)src->byte_len;
+            size_t non_ws = 0u;
+            for (size_t i = 0u; i < in_len; i++) {
+                if (!is_b64_space((unsigned char)src->data[i])) {
+                    non_ws++;
+                }
+            }
+            if (non_ws == 0u) {
+                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&empty->header);
+                return true;
+            }
+            if ((non_ws % 4u) != 0u) {
+                vm_set_error(vm, "Invalid Base64 string.");
+                return false;
+            }
+            size_t max_out = (non_ws / 4u) * 3u;
+            uint8_t *decoded = (uint8_t *)malloc(max_out);
+            if (decoded == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            size_t out_len = 0u;
+            unsigned char q[4];
+            size_t qlen = 0u;
+            bool seen_pad = false;
+            bool valid = true;
+            for (size_t i = 0u; i < in_len; i++) {
+                unsigned char ch = (unsigned char)src->data[i];
+                if (is_b64_space(ch)) continue;
+                q[qlen++] = ch;
+                if (qlen == 4u) {
+                    if (seen_pad) {
+                        valid = false;
+                        break;
+                    }
+                    int v0 = base64_decode_char(q[0]);
+                    int v1 = base64_decode_char(q[1]);
+                    if (v0 < 0 || v1 < 0) {
+                        valid = false;
+                        break;
+                    }
+                    if (q[2] == '=') {
+                        if (q[3] != '=') {
+                            valid = false;
+                            break;
+                        }
+                        seen_pad = true;
+                        decoded[out_len++] = (uint8_t)(((unsigned int)v0 << 2) | ((unsigned int)v1 >> 4));
+                    } else {
+                        int v2 = base64_decode_char(q[2]);
+                        if (v2 < 0) {
+                            valid = false;
+                            break;
+                        }
+                        if (q[3] == '=') {
+                            seen_pad = true;
+                            decoded[out_len++] = (uint8_t)(((unsigned int)v0 << 2) | ((unsigned int)v1 >> 4));
+                            decoded[out_len++] = (uint8_t)((((unsigned int)v1 & 0x0Fu) << 4) | ((unsigned int)v2 >> 2));
+                        } else {
+                            int v3 = base64_decode_char(q[3]);
+                            if (v3 < 0) {
+                                valid = false;
+                                break;
+                            }
+                            decoded[out_len++] = (uint8_t)(((unsigned int)v0 << 2) | ((unsigned int)v1 >> 4));
+                            decoded[out_len++] = (uint8_t)((((unsigned int)v1 & 0x0Fu) << 4) | ((unsigned int)v2 >> 2));
+                            decoded[out_len++] = (uint8_t)((((unsigned int)v2 & 0x03u) << 6) | (unsigned int)v3);
+                        }
+                    }
+                    qlen = 0u;
+                }
+            }
+            if (!valid) {
+                free(decoded);
+                vm_set_error(vm, "Invalid Base64 string.");
+                return false;
+            }
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, (const char *)decoded, (uint32_t)out_len, vm_scan_roots, vm);
+            free(decoded);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
             regs[ins.a] = era_val_obj(&s->header);
             return true;
