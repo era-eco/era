@@ -1,8 +1,8 @@
-# ERA Standard Library & Built-In Reference (`v0.2.0`)
+# ERA Standard Library & Built-In Reference (`v0.2.0` + Wave 1 Pure-ERA Additions)
 
-This reference documents every **compiler built-in** (`String`, `List`, primitive conversions) and every **pure-ERA standard library module** (`System`, `Convert`, `Math`, `Io`, `StringBuilder`, `Scanner`, `File`, `Collections`, `Map`, `Set`, `Optional`, `Stack`, `Queue`, `Deque`, `StringMap`, `StringSet`, `Random`, `Stream`, `Time`, `DateTime`) in ERA `v0.2.0`.
+This reference documents every **compiler built-in** (`String`, `List`, primitive conversions), the core **pure-ERA standard library modules** (`System`, `Convert`, `Math`, `Io`, `StringBuilder`, `Scanner`, `File`, `Collections`, `Map`, `Set`, `Optional`, `Stack`, `Queue`, `Deque`, `StringMap`, `StringSet`, `Random`, `Stream`, `Time`, `DateTime`, `Duration`, `Stopwatch`, `Errors`, `Types`, `Stats`, `Text`, `Paths`, `IterTools`, `TestReport`, `Assertions`, `Graph`, `DiGraph`, `CliParser`, `CliArgs`, `Validate`), and the **EDK `era.data` modules** (`Ini`, `Toml`, `Xml`, plus `Csv` and `Json`).
 
-> **Verification Status:** Built-in compiler methods (`String`, `List`, and `.toInt`/`.toLong`/`.toFloat`/`.toDouble`/`.toString`) are verified directly against Wave 1 `erac`/`era`. Post-Wave-2 integration gate PASSED on `preview-0.2`: `compiler\m1\build.ps1` exit `0`, `tests\m1\run_tests.ps1` `116 passed, 0 failed, 116 total` (including `10` `V02SyntaxAndTypesTests` + `4` `V02StdlibTests`), `ude\tests\run_ude_tests.ps1` `8 passed, 0 failed, 8 total`, `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`, and `scripts\package.ps1` standalone bundle examples exit `0`. Linux CI execution remains unverified locally until pushed to GitHub Actions.
+> **Verification Status:** Built-in compiler methods (`String`, `List`, and `.toInt`/`.toLong`/`.toFloat`/`.toDouble`/`.toString`) are verified directly against Wave 1 `erac`/`era`. Post-Wave-2 integration gate PASSED on `preview-0.2`: `compiler\m1\build.ps1` exit `0`, `tests\m1\run_tests.ps1` `116 passed, 0 failed, 116 total` (including `10` `V02SyntaxAndTypesTests` + `4` `V02StdlibTests`), `ude\tests\run_ude_tests.ps1` `8 passed, 0 failed, 8 total`, `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`, and `scripts\package.ps1` standalone bundle examples exit `0`. Linux CI execution remains unverified locally until pushed to GitHub Actions. Pure-ERA Wave 1 modules added after `v0.2.0` are documented from the current repository source and demonstrated in [examples/wave1_stdlib_showcase.era](../examples/wave1_stdlib_showcase.era).
 
 ---
 
@@ -12,11 +12,22 @@ This reference documents every **compiler built-in** (`String`, `List`, primitiv
 |---|---|---|---|
 | Compiler Built-ins | *(no `use` needed)* | `int`, `long`, `float`, `double`, `bool`, `String`, `List of T` | Opcodes + syscalls `32..48, 62` |
 | System & Convert | `use System` | `System`, `Convert` | `0..5, 43..46, 49, 60..61, 63` |
-| Math | `use Math` | `Math` | `17..28, 55..59` |
+| Math | `use Math` | `Math` | `17..28, 55..59` + pure ERA helpers |
 | I/O & Files | `use Io` | `StringBuilder`, `Io`, `Scanner`, `File` | `6..16, 29..35, 52..54` |
 | Collections | `use Collections` *(auto-resolved for `Map`, `Set`, `Collections.*`)* | `Optional of T`, `Stack of T`, `Queue of T`, `Deque of T`, `StringMap of V`, `StringSet`, `Map of K and V`, `Set of T`, `Random`, `Collections` | `28, 47..48` |
 | Stream | `use Stream` | `Stream of T` | Pure ERA over `List` / `Optional` |
-| Time & DateTime | `use Time` | `Time`, `DateTime` | `49..51, 60..61` |
+| Time & DateTime | `use Time` | `Time`, `DateTime`, `Duration`, `Stopwatch` | `49..51, 60..61` + pure ERA |
+| Errors | `use Errors` *(auto-resolved for error types / `try`/`catch`/`throw`)* | `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError`, `NebulaError`, `SpaceError` | Pure ERA (OOP inheritance) |
+| Types | `use Types` *(auto-resolved for `Number`, `BigInt`, `BigDecimal`, `Fraction`, `Complex`)* | `Number`, `BigInt`, `BigDecimal`, `Fraction`, `Complex` | Pure ERA |
+| Stats | `use Stats` | `Stats` | Pure ERA |
+| Text | `use Text` | `Text` | Pure ERA |
+| Paths | `use Path` *(NOT `use Paths`)* | `Paths` | Pure ERA |
+| IterTools | `use IterTools` | `IterTools` | Pure ERA |
+| Test | `use Test` | `TestReport`, `Assertions` | Pure ERA |
+| Graph | `use Graph` | `Graph`, `DiGraph` | Pure ERA |
+| Cli | `use Cli` | `CliArgs`, `CliParser` | Pure ERA over `Collections` |
+| Validate | `use Validate` | `Validate` | Pure ERA |
+| EDK Data (`era.data`) | `use Ini` / `use era.data.ini`, `use Toml` / `use era.data.toml`, `use Xml` / `use era.data.xml` *(plus `Csv`, `Json`)* | `Ini`, `Toml`, `Xml`, `XmlNode` *(plus `Csv`, `Json`)* | Pure ERA |
 
 **Calling convention reminder:** Every method in ERA supports both parentheses (`s.replace("a", "b")`) and natural-language `using` style (`s.replace using "a" and "b"`). Zero-argument methods may omit `()` (e.g. `s.trim` or `s.trim()`).
 
@@ -192,6 +203,16 @@ Source: `stdlib/math/math.era`
 | | `Math.toRadians` / `toDegrees` | `double angle` | `double` | `Math.toRadians`/`toDegrees` | Angle unit conversion. |
 | Rounding & RNG | `Math.floor` / `ceil` / `round` | `double x` | `double` | `Math.floor`/`ceil`/`round` | `round` uses midpoint away-from-zero (`_math_round`). |
 | | `Math.random` | — | `double` | `Math.random()` | Uniform `[0.0, 1.0)` (`_math_random`). |
+| Wave 1 Additions | `Math.comb` | `int n, int k` | `long` | — | Binomial coefficient; returns `0L` if `k > n`, throws `InvalidArgumentError` if `n < 0` or `k < 0`. |
+| | `Math.perm` | `int n, int k` | `long` | — | Permutations; returns `0L` if `k > n`, throws `InvalidArgumentError` if `n < 0` or `k < 0`. |
+| | `Math.isqrt` | `long n` | `long` | — | Exact integer square root; throws `InvalidArgumentError` if `n < 0L`. |
+| | `Math.isPrime` | `long n` | `bool` | — | Deterministic 6k±1 trial division up to `Math.isqrt(n)`. |
+| | `Math.expm1` | `double x` | `double` | `Math.expm1(x)` | Accurate `e^x - 1` (16-term Taylor series for `|x| < 0.1`). |
+| | `Math.log1p` | `double x` | `double` | `Math.log1p(x)` | Accurate `ln(1 + x)` (20-term Taylor series for `|x| < 0.1`). |
+| | `Math.lerp` | `double a, double b, double t` | `double` | — | Linear interpolation `a + (b - a) * t`. |
+| | `Math.clampInt` | `int value, int minVal, int maxVal` | `int` | `Math.clamp(v, lo, hi)` | Clamps `int` to `[minVal, maxVal]`; throws `InvalidArgumentError` if `minVal > maxVal`. |
+| | `Math.clampDouble` | `double value, double minVal, double maxVal` | `double` | `Math.clamp(v, lo, hi)` | Clamps `double` to `[minVal, maxVal]`; throws `InvalidArgumentError` if `minVal > maxVal`. |
+| | `Math.sinh` / `cosh` / `tanh` | `double x` | `double` | `Math.sinh`/`cosh`/`tanh` | Pure-ERA hyperbolic trig (`sinh`/`tanh` use `expm1` near `0`; `tanh` saturates to `±1.0` for `|x| > 20.0`). |
 
 ---
 
@@ -381,9 +402,285 @@ Construct via `DateTime.fromMillis(long utcMillis)` or `DateTime.now()` (backed 
 - `.dayOfWeek() -> int`, `.dayOfYear() -> int`
 - `.toIsoString() -> String`, `.toString() -> String`
 
+### `Duration` (Millisecond Time Span)
+
+Construct via `new Duration(long milliseconds)` or static factories `Duration.ofMillis(long)`, `Duration.ofSeconds(long)`, `Duration.ofMinutes(long)`, `Duration.ofHours(long)`:
+- `.toMillis() -> long`, `.toSeconds() -> double`
+- `.plus(Duration other) -> Duration`, `.minus(Duration other) -> Duration` *(throw `NullReferenceError` on `null`)*
+- `.isNegative() -> bool`, `.isZero() -> bool`
+- `.compareTo(Duration other) -> int` *(throws `NullReferenceError` on `null`)*
+- `.toString() -> String` *(formats as `"<ms>ms"`)*
+
+### `Stopwatch` (Elapsed Wall-Clock Timer)
+
+Construct via `new Stopwatch()`:
+- `.start() -> void`, `.stop() -> void`, `.reset() -> void`
+- `.elapsedMillis() -> long`, `.isRunning() -> bool`
+
 ---
 
-## 10. Pure-ERA Python-Library & AI Ecosystem Roadmap (Cosmos, Nebula & Star)
+## 10. `Errors` — OOP Error Hierarchy (`use Errors`)
+
+Source: `stdlib/errors/errors.era` (also `edk/modules/era.base/errors.era`; auto-imported when error type names or `try`/`catch`/`throw`/`throws`/`fail` appear).
+
+Base type `Error` exposes fields `String message`, `String kind`, `String stackTrace`, constructor `Error using String message`, and methods `.getMessage() -> String`, `.getKind() -> String`, `.getStackTrace() -> String`, and `.toString() -> String` (`kind + ": " + message`, or `kind` when `message` is empty/null).
+
+Every built-in error subtype inherits via `extends` and delegates to `super using message`:
+
+- `Error`
+  - `Exception extends Error`
+    - `RuntimeError extends Exception`
+      - `InvalidArgumentError extends RuntimeError`
+      - `NullReferenceError extends RuntimeError`
+      - `IndexOutOfBoundsError extends RuntimeError`
+      - `ArithmeticError extends RuntimeError`
+      - `StateError extends RuntimeError`
+    - `IOError extends Exception`
+    - `NotFoundError extends Exception`
+    - `TimeoutError extends Exception`
+    - `ParseError extends Exception`
+    - `NebulaError extends Exception`
+    - `SpaceError extends Exception`
+
+---
+
+## 11. `Types` — `Fraction`, `Complex` & Extended Numeric Types (`use Types`)
+
+Source: `stdlib/types/types.era` (auto-imported when referencing `Number`, `BigInt`, `BigDecimal`, `Fraction`, or `Complex`).
+
+### `Fraction` (Exact Rational Number)
+
+Construct via `new Fraction(long numerator, long denominator)`. Values are always normalized to lowest terms with a positive denominator; zero denominator throws `ArithmeticError`.
+
+| Method | Parameters | Return Type | Notes |
+|---|---|---|---|
+| `Fraction.gcdLong` | `long a, long b` | `long` | Non-negative GCD helper (returns `1L` if both are `0L`). |
+| `.getNumerator` / `.getDenominator` | — | `long` | Reduced numerator / positive denominator. |
+| `.add` / `.subtract` | `Fraction other` | `Fraction` | Throws `NullReferenceError` on `null`. |
+| `.multiply` / `.divide` | `Fraction other` | `Fraction` | Throws `NullReferenceError` on `null`; `divide` throws `ArithmeticError` on zero. |
+| `.negate` / `.abs` | — | `Fraction` | Returns negated or non-negative `Fraction`. |
+| `.toDouble` | — | `double` | Floating-point approximation. |
+| `.equals` | `Fraction other` | `bool` | Returns `false` for `null`. |
+| `.compareTo` | `Fraction other` | `int` | `-1`, `0`, or `1`; throws `NullReferenceError` on `null`. |
+| `.toString` | — | `String` | `"n"` when denominator is `1L`, otherwise `"n/d"`. |
+
+### `Complex` (Double-Precision Complex Number)
+
+Construct via `new Complex(double realPart, double imagPart)`.
+
+| Method | Parameters | Return Type | Notes |
+|---|---|---|---|
+| `.getReal` / `.getImag` | — | `double` | Real and imaginary components. |
+| `.add` / `.subtract` / `.multiply` | `Complex other` | `Complex` | Throws `NullReferenceError` on `null`. |
+| `.divide` | `Complex other` | `Complex` | Throws `NullReferenceError` on `null`; throws `ArithmeticError` when divisor is `0 + 0i`. |
+| `.conjugate` | — | `Complex` | `(real, -imag)`. |
+| `.magnitudeSquared` / `.magnitude` | — | `double` | `real^2 + imag^2` and `sqrt(real^2 + imag^2)`. |
+| `.toString` | — | `String` | Formats as `"a"`, `"a + bi"`, or `"a - bi"`. |
+
+*(Also in `stdlib/types/types.era`: `Number`, `BigInt`, and `BigDecimal`.)*
+
+---
+
+## 12. `Stats` (`use Stats`)
+
+Source: `stdlib/stats/stats.era` — Pure-ERA descriptive statistics on `List of double`. Invalid, `null`, or under-sized inputs throw `InvalidArgumentError`.
+
+| Method | Parameters | Return Type | Notes |
+|---|---|---|---|
+| `Stats.sortCopy` | `List of double values` | `List of double` | Returns a sorted copy without mutating input. |
+| `Stats.mean` | `List of double values` | `double` | Arithmetic mean (`n >= 1`). |
+| `Stats.median` | `List of double values` | `double` | Middle element or average of two middle elements (`n >= 1`). |
+| `Stats.variance` | `List of double values` | `double` | Sample variance (`n - 1` denominator; `n >= 2`). |
+| `Stats.stdev` | `List of double values` | `double` | Sample standard deviation (`n >= 2`). |
+| `Stats.minVal` / `maxVal` / `rangeVal` | `List of double values` | `double` | Minimum, maximum, and `max - min` (`n >= 1`). |
+| `Stats.percentile` | `List of double values, double p` | `double` | Linear interpolation for `0.0 <= p <= 100.0` (`n >= 1`). |
+| `Stats.covariance` | `List of double xs, List of double ys` | `double` | Sample covariance (`n - 1`; equal length `>= 2`). |
+| `Stats.correlation` | `List of double xs, List of double ys` | `double` | Pearson correlation; throws on zero variance. |
+
+---
+
+## 13. `Text` (`use Text`)
+
+Source: `stdlib/text/text.era` — Pure-ERA formatting, inspection, splitting, and edit distance helpers.
+
+| Method | Parameters | Return Type | Notes |
+|---|---|---|---|
+| `Text.isSpaceCode` | `int code` | `bool` | Checks ASCII whitespace (`32, 9, 10, 13, 11, 12`). |
+| `Text.isBlank` | `String text` | `bool` | `true` for `null`, empty, or whitespace-only text. |
+| `Text.capitalize` | `String text` | `String` | Uppercases first byte, lowercases the remainder. |
+| `Text.titleCase` | `String text` | `String` | Capitalizes each whitespace-delimited word. |
+| `Text.padLeft` / `padRight` | `String text, int width, String fill` | `String` | Pads to `width` using `fill` (defaults to `" "` if empty/null). |
+| `Text.repeat` | `String text, int count` | `String` | Repeats `text` `count` times; throws `InvalidArgumentError` if `count < 0`. |
+| `Text.countOccurrences` | `String text, String sub` | `int` | Non-overlapping occurrence count. |
+| `Text.truncate` | `String text, int maxLength, String ellipsis` | `String` | Truncates to `maxLength` including `ellipsis`. |
+| `Text.lines` | `String text` | `List of String` | Splits lines handling `\n` and `\r\n`. |
+| `Text.words` | `String text` | `List of String` | Splits on runs of ASCII whitespace. |
+| `Text.levenshtein` | `String a, String b` | `int` | Byte-level Levenshtein edit distance. |
+
+---
+
+## 14. `Paths` (`use Path`)
+
+Source: `stdlib/path/path.era`
+
+> **Import note:** Import this module with `use Path` *(singular, matching `stdlib/path/path.era`)*, NOT `use Paths`. The static type declared inside the module is named `Paths`.
+
+| Method | Parameters | Return Type | Notes |
+|---|---|---|---|
+| `Paths.isAlphaCode` | `int code` | `bool` | ASCII `A-Z` or `a-z`. |
+| `Paths.hasDrivePrefix` | `String raw` | `bool` | Detects Windows drive prefix (e.g. `C:`). |
+| `Paths.isAbsolute` | `String raw` | `bool` | Leading `/` or `\`, or drive prefix followed by `/` or `\`. |
+| `Paths.toSlashes` | `String raw` | `String` | Replaces `\` with `/`. |
+| `Paths.normalize` | `String raw` | `String` | Unifies slashes and collapses `.` / `..` segments; empty becomes `"."`. |
+| `Paths.join` | `String left, String right` | `String` | Joins and normalizes; returns normalized `right` if absolute. |
+| `Paths.stripTrailingSlash` | `String normalized` | `String` | Strips trailing `/` while preserving roots (`/` or `C:/`). |
+| `Paths.findLastSlash` | `String text` | `int` | Index of last `/` or `-1`. |
+| `Paths.basename` | `String raw` | `String` | Final path segment (or root). |
+| `Paths.dirname` | `String raw` | `String` | Parent directory (or `.` / root). |
+| `Paths.findExtDot` | `String name` | `int` | Index of extension dot (ignoring leading dot) or `-1`. |
+| `Paths.stem` | `String raw` | `String` | Basename without extension. |
+| `Paths.extension` | `String raw` | `String` | Extension including leading `.`, or `""` if none. |
+
+---
+
+## 15. `IterTools` (`use IterTools`)
+
+Source: `stdlib/itertools/itertools.era`
+
+| Method | Parameters | Return Type | Notes |
+|---|---|---|---|
+| `IterTools.rangeStep` | `int start, int stop, int step` | `List of int` | Supports positive or negative `step`; throws `InvalidArgumentError` if `step == 0`. |
+| `IterTools.chunkedInts` | `List of int items, int size` | `List of List of int` | Splits into chunks of at most `size`; throws `InvalidArgumentError` if `size <= 0`. |
+| `IterTools.takeInts` | `List of int items, int count` | `List of int` | First `count` elements (or empty if `count <= 0`). |
+| `IterTools.dropInts` | `List of int items, int count` | `List of int` | Drops first `count` elements (negative `count` treated as `0`). |
+| `IterTools.accumulateInts` | `List of int items` | `List of int` | Running prefix sums. |
+| `IterTools.reverseInts` | `List of int items` | `List of int` | Returns a reversed copy. |
+| `IterTools.zipPairsStr` | `List of String left, List of String right` | `List of List of String` | Pairs elements up to the shorter list length. |
+
+---
+
+## 16. `Test` — `TestReport` & `Assertions` (`use Test`)
+
+Source: `stdlib/test/test.era`
+
+### `TestReport`
+
+Construct via `new TestReport()`:
+- `.recordPass() -> void`, `.recordFail(String message) -> void`
+- `.passedCount() -> int`, `.failedCount() -> int`, `.totalCount() -> int`
+- `.allPassed() -> bool`, `.getFailures() -> List of String`, `.reset() -> void`
+- `.summary() -> String` (`"Passed: <p>, Failed: <f>"`)
+
+### `Assertions`
+
+| Method | Parameters | Return Type |
+|---|---|---|
+| `Assertions.assertEqualInt` | `TestReport report, int expected, int actual, String label` | `bool` |
+| `Assertions.assertEqualStr` | `TestReport report, String expected, String actual, String label` | `bool` |
+| `Assertions.assertTrue` | `TestReport report, bool condition, String label` | `bool` |
+| `Assertions.assertFalse` | `TestReport report, bool condition, String label` | `bool` |
+| `Assertions.assertApprox` | `TestReport report, double expected, double actual, double tolerance, String label` | `bool` |
+
+---
+
+## 17. `Graph` & `DiGraph` (`use Graph`)
+
+Source: `stdlib/graph/graph.era` — Undirected (`Graph`) and directed (`DiGraph`) graphs with integer vertices `0..count-1`. Negative vertex counts throw `InvalidArgumentError`; out-of-range vertex IDs throw `IndexOutOfBoundsError`.
+
+| Method | Parameters | Return Type | Availability | Notes |
+|---|---|---|---|---|
+| `new Graph` / `new DiGraph` | `int count` | `Graph` / `DiGraph` | Both | Initializes `count` vertices. |
+| `.size` / `.edgeCount` | — | `int` | Both | Vertex count / edge count. |
+| `.addEdge` | `int u, int v` | `void` | Both | Adds unweighted edge (weight `1.0`). |
+| `.addWeightedEdge` | `int u, int v, double w` | `void` | Both | Adds weighted edge (`Graph` mirrors `v -> u` when `u != v`). |
+| `.hasEdge` | `int u, int v` | `bool` | Both | Checks direct edge `u -> v`. |
+| `.neighbors` | `int u` | `List of int` | Both | Copy of adjacent vertex IDs. |
+| `.bfs` / `.dfs` | `int start` | `List of int` | Both | Traversal order from `start`. |
+| `.shortestDistances` | `int start` | `List of double` | Both | Dijkstra distances (`-1.0` if unreachable; throws `InvalidArgumentError` on negative weight). |
+| `.hasCycle` | — | `bool` | Both | Cycle detection (parent-aware DFS for `Graph`, 3-color DFS for `DiGraph`). |
+| `.topoSort` | — | `List of int` | `DiGraph` only | Kahn's topological sort; throws `StateError` if graph contains a cycle. |
+
+---
+
+## 18. `Cli` — `CliParser` & `CliArgs` (`use Cli`)
+
+Source: `stdlib/cli/cli.era` (uses `Collections`)
+
+### `CliParser`
+
+Construct via `new CliParser(String name)`. Supports `--flag`, `--flag=true|false`, `--opt val`, `--opt=val`, and `--` end-of-options separator. Unknown flags/options or missing values throw `InvalidArgumentError`.
+
+- `.setDescription(String desc) -> CliParser`
+- `.addFlag(String name, String desc) -> CliParser`
+- `.addOption(String name, String defaultVal, String desc) -> CliParser`
+- `.parse(List of String args) -> CliArgs`
+- `.helpText() -> String`
+
+### `CliArgs`
+
+- `.hasFlag(String name) -> bool`
+- `.hasOption(String name) -> bool`
+- `.getOption(String name, String fallback) -> String`
+- `.getPositional() -> List of String`
+- `.positionalCount() -> int`
+- `.positionalAt(int index) -> String` *(throws `IndexOutOfBoundsError`)*
+
+---
+
+## 19. `Validate` (`use Validate`)
+
+Source: `stdlib/validate/validate.era` — Format predicates return `bool`; `require*` helpers throw `InvalidArgumentError` on failure.
+
+| Method | Parameters | Return Type | Notes |
+|---|---|---|---|
+| `Validate.isSpaceCode` / `isDigitCode` / `isAlphaCode` / `isAlphaNumCode` | `int code` | `bool` | ASCII character code predicates. |
+| `Validate.isBlank` | `String value` | `bool` | `true` for `null`, empty, or whitespace-only text. |
+| `Validate.requireNotBlank` | `String value, String fieldName` | `String` | Returns `value` or throws `InvalidArgumentError`. |
+| `Validate.requireRangeInt` | `int value, int minVal, int maxVal, String fieldName` | `int` | Inclusive range check. |
+| `Validate.requireRangeDouble` | `double value, double minVal, double maxVal, String fieldName` | `double` | Inclusive range check (also rejects `NaN`). |
+| `Validate.requireMinLength` | `String value, int minLen, String fieldName` | `String` | Checks `value != null && value.length >= minLen`. |
+| `Validate.isEmail` | `String value` | `bool` | Basic local@domain.tld validation (no whitespace, alpha TLD `>= 2`). |
+| `Validate.isUrl` | `String value` | `bool` | `http://` or `https://` with valid host and optional port `1..65535`. |
+| `Validate.isNumeric` | `String value` | `bool` | Signed integer/decimal with optional `e`/`E` exponent. |
+
+---
+
+## 20. EDK Data Formats: `Ini`, `Toml`, & `Xml` (`edk/modules/era.data/`)
+
+Sources: `edk/modules/era.data/ini.era`, `edk/modules/era.data/toml.era`, `edk/modules/era.data/xml.era` *(alongside existing `csv.era` and `json.era`)*. All parse errors throw `ParseError`.
+
+### `Ini` (`use Ini` or `use era.data.ini`)
+
+- `Ini.parse(String text) -> StringMap<String>` — keys stored as `"key"` (root) or `"section.key"`. Supports `;`/`#` comments, inline comments, and single/double-quoted values.
+- `Ini.hasKey(StringMap<String> data, String section, String key) -> bool`
+- `Ini.get(StringMap<String> data, String section, String key, String fallback) -> String`
+- Helpers: `Ini.makeKey(String section, String key) -> String`, `Ini.unquote(String raw) -> String`, `Ini.stripInlineComment(String raw) -> String`
+
+### `Toml` (`use Toml` or `use era.data.toml`)
+
+- `Toml.parse(String text) -> StringMap<String>` — minimal TOML supporting `[table]` headers, basic/literal strings (`\n`, `\r`, `\t`, `\"`, `\\`), booleans, ints/floats (with `_` stripping), and `#` comments.
+- `Toml.hasKey(StringMap<String> doc, String table, String key) -> bool`
+- `Toml.getString(StringMap<String> doc, String table, String key, String fallback) -> String`
+- `Toml.getInt(StringMap<String> doc, String table, String key, int fallback) -> int`
+- `Toml.getDouble(StringMap<String> doc, String table, String key, double fallback) -> double`
+- `Toml.getBool(StringMap<String> doc, String table, String key, bool fallback) -> bool`
+- Helpers: `Toml.makeKey(String table, String key) -> String`, `Toml.stripComment(String raw) -> String`, `Toml.parseBasicString(String raw, int lineNo) -> String`, `Toml.parseLiteralString(String raw, int lineNo) -> String`, `Toml.parseScalarValue(String raw, int lineNo) -> String`
+
+### `Xml` & `XmlNode` (`use Xml` or `use era.data.xml`)
+
+- `Xml.parse(String source) -> XmlNode` — recursive-descent parser supporting attributes, nested elements, self-closing tags, comments, processing instructions, and `&amp;`/`&lt;`/`&gt;`/`&quot;`/`&apos;` entities.
+- `Xml.escape(String raw) -> String`
+- `Xml.stringify(XmlNode node) -> String`
+- `XmlNode`:
+  - `new XmlNode(String tagName)`
+  - `.getTag() -> String`, `.getText() -> String`, `.setText(String value) -> XmlNode`
+  - `.hasAttr(String name) -> bool`, `.getAttr(String name, String fallback) -> String`, `.setAttr(String name, String value) -> XmlNode`, `.getAttrKeys() -> List of String`
+  - `.getChildren() -> List of XmlNode`, `.addChild(XmlNode child) -> XmlNode`, `.findChild(String childTag) -> XmlNode`, `.findChildren(String childTag) -> List of XmlNode`
+  - `.toString() -> String` *(delegates to `Xml.stringify`)*
+
+---
+
+## 21. Pure-ERA Python-Library & AI Ecosystem Roadmap (Cosmos, Nebula & Star)
 
 ERA keeps the core compiler (`erac`), runtime (`era`), and `stdlib/` lightweight and pure ERA, while optional data, science, and AI packages ship outside the core as **Nebulae** (packages) loaded into your project's **Cosmos** (environment) with `era load <name>` and imported as **Stars** (modules) via `use` — with **no required external Python process**.
 

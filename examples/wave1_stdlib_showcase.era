@@ -1,0 +1,166 @@
+// ERA Wave 1 Standard Library & EDK Data Showcase
+// Demonstrates: Stats, Text, Path (Paths), IterTools, Test, Graph/DiGraph,
+// Cli, Validate, Ini, Toml, Xml, Math additions, Fraction, Complex, Duration,
+// and the OOP error hierarchy.
+
+use System
+use Math
+use Time
+use Types
+use Errors
+use Collections
+use Stats
+use Text
+use Path
+use IterTools
+use Test
+use Graph
+use Cli
+use Validate
+use Ini
+use Toml
+use Xml
+
+function formatInts using List of int items returns String {
+    List of String parts = new List of String();
+    loop int i = 0; i < items.length; i++ {
+        parts.add(items.get(i).toString());
+    }
+    return "[" + _str_join(parts, ", ") + "]";
+}
+
+function formatDoubles using List of double items returns String {
+    List of String parts = new List of String();
+    loop int i = 0; i < items.length; i++ {
+        parts.add(items.get(i).toString());
+    }
+    return "[" + _str_join(parts, ", ") + "]";
+}
+
+type Wave1Showcase {
+    function main {
+        print "=== ERA Wave 1 Stdlib Showcase ===";
+
+        // 1. Math additions (comb, perm, isqrt, isPrime, lerp, clampInt, hyperbolic)
+        long choose = Math.comb(10, 3);
+        long perms = Math.perm(5, 3);
+        long rootInt = Math.isqrt(200L);
+        bool p97 = Math.isPrime(97L);
+        double blended = Math.lerp(10.0, 20.0, 0.25);
+        int clamped = Math.clampInt(120, 0, 100);
+        print "Math: comb(10,3)=" + choose.toString() + ", perm(5,3)=" + perms.toString() + ", isqrt(200)=" + rootInt.toString() + ", isPrime(97)=" + p97.toString() + ", lerp=" + blended.toString() + ", clampInt=" + clamped.toString();
+
+        // 2. Types: Fraction & Complex
+        Fraction f1 = new Fraction(1L, 3L);
+        Fraction f2 = new Fraction(1L, 6L);
+        Fraction fSum = f1.add(f2);
+        Fraction fProd = f1.multiply(f2);
+        print "Fraction: " + f1.toString() + " + " + f2.toString() + " = " + fSum.toString() + ", product = " + fProd.toString();
+
+        Complex c1 = new Complex(3.0, 4.0);
+        Complex c2 = new Complex(1.0, -2.0);
+        Complex cSum = c1.add(c2);
+        Complex cProd = c1.multiply(c2);
+        print "Complex: (" + c1.toString() + ") + (" + c2.toString() + ") = " + cSum.toString() + ", |c1|=" + c1.magnitude().toString() + ", prod=" + cProd.toString();
+
+        // 3. Time: Duration & Stopwatch
+        Duration d1 = Duration.ofMinutes(2L);
+        Duration d2 = Duration.ofSeconds(30L);
+        Duration total = d1.plus(d2);
+        Stopwatch sw = new Stopwatch();
+        sw.start();
+        int spin = 0;
+        loop int k = 0; k < 100; k++ {
+            spin = spin + k;
+        }
+        sw.stop();
+        print "Duration: " + d1.toString() + " + " + d2.toString() + " = " + total.toString() + " (" + total.toSeconds().toString() + "s), stopwatchRunning=" + sw.isRunning().toString();
+
+        // 4. Stats
+        List of double samples = [10.0, 20.0, 20.0, 40.0, 50.0];
+        double avg = Stats.mean(samples);
+        double med = Stats.median(samples);
+        double sd = Stats.stdev(samples);
+        double p75 = Stats.percentile(samples, 75.0);
+        print "Stats: mean=" + avg.toString() + ", median=" + med.toString() + ", stdev=" + sd.toString() + ", p75=" + p75.toString();
+
+        // 5. Text
+        String titled = Text.titleCase("hello era standard library");
+        String padded = Text.padLeft("42", 5, "0");
+        String shortText = Text.truncate("Independent toolchain", 14, "...");
+        int dist = Text.levenshtein("kitten", "sitting");
+        List of String tokens = Text.words("one   two\tthree");
+        print "Text: title='" + titled + "', pad='" + padded + "', trunc='" + shortText + "', dist=" + dist.toString() + ", words=" + tokens.length.toString();
+
+        // 6. Path (imported via `use Path`, static type name is `Paths`)
+        String joined = Paths.join("C:\\Era\\src", "..\\examples\\wave1_stdlib_showcase.era");
+        print "Paths: norm='" + joined + "', dir='" + Paths.dirname(joined) + "', base='" + Paths.basename(joined) + "', stem='" + Paths.stem(joined) + "', ext='" + Paths.extension(joined) + "'";
+
+        // 7. IterTools
+        List of int seq = IterTools.rangeStep(2, 12, 2);
+        List of int cum = IterTools.accumulateInts(seq);
+        List of List of int chunks = IterTools.chunkedInts(seq, 2);
+        List of String keys = ["a", "b", "c"];
+        List of String vals = ["1", "2"];
+        List of List of String zipped = IterTools.zipPairsStr(keys, vals);
+        print "IterTools: rangeStep=" + formatInts(seq) + ", accumulate=" + formatInts(cum) + ", chunks=" + chunks.length.toString() + ", zipped=" + zipped.length.toString();
+
+        // 8. Graph & DiGraph
+        Graph g = new Graph(4);
+        g.addWeightedEdge(0, 1, 2.0);
+        g.addWeightedEdge(1, 2, 3.0);
+        g.addWeightedEdge(0, 3, 1.0);
+        g.addWeightedEdge(3, 2, 1.0);
+        print "Graph: bfs(0)=" + formatInts(g.bfs(0)) + ", dist(0)=" + formatDoubles(g.shortestDistances(0));
+
+        DiGraph dg = new DiGraph(4);
+        dg.addEdge(0, 1);
+        dg.addEdge(0, 2);
+        dg.addEdge(1, 3);
+        dg.addEdge(2, 3);
+        print "DiGraph: hasCycle=" + dg.hasCycle().toString() + ", topo=" + formatInts(dg.topoSort());
+
+        // 9. Cli
+        CliParser parser = new CliParser("era-demo")
+            .setDescription("Wave 1 CLI demo")
+            .addFlag("verbose", "Enable verbose logs")
+            .addOption("format", "text", "Output format");
+        List of String argv = ["--verbose", "--format=json", "input.era"];
+        CliArgs parsed = parser.parse(argv);
+        print "Cli: verbose=" + parsed.hasFlag("verbose").toString() + ", format=" + parsed.getOption("format", "none") + ", target=" + parsed.positionalAt(0);
+
+        // 10. Validate & OOP error hierarchy
+        bool okEmail = Validate.isEmail("dev@aisdop.tech");
+        bool okUrl = Validate.isUrl("https://era.aisdop.tech/docs");
+        bool okNum = Validate.isNumeric("-3.14e2");
+        String caughtKind = "";
+        try {
+            Validate.requireRangeInt(150, 1, 100, "score");
+        } catch RuntimeError as err {
+            caughtKind = err.getKind() + " (" + err.getMessage() + ")";
+        }
+        print "Validate: email=" + okEmail.toString() + ", url=" + okUrl.toString() + ", num=" + okNum.toString() + ", caught=" + caughtKind;
+
+        // 11. EDK era.data: Ini, Toml, Xml
+        String iniSrc = "[server]\nhost = localhost ; default\nport = 8080\n";
+        StringMap<String> iniDoc = Ini.parse(iniSrc);
+        print "Ini: host=" + Ini.get(iniDoc, "server", "host", "") + ", port=" + Ini.get(iniDoc, "server", "port", "");
+
+        String tomlSrc = "[app]\nname = \"era\"\nversion = 3\nratio = 1.5\nactive = true\n";
+        StringMap<String> tomlDoc = Toml.parse(tomlSrc);
+        print "Toml: name=" + Toml.getString(tomlDoc, "app", "name", "") + ", ver=" + Toml.getInt(tomlDoc, "app", "version", 0).toString() + ", active=" + Toml.getBool(tomlDoc, "app", "active", false).toString();
+
+        XmlNode doc = Xml.parse("<project name=\"era\"><status>active</status></project>");
+        XmlNode statusNode = doc.findChild("status");
+        print "Xml: root=" + doc.getTag() + ", name=" + doc.getAttr("name", "") + ", status=" + statusNode.getText();
+
+        // 12. TestReport & Assertions
+        TestReport report = new TestReport();
+        Assertions.assertEqualInt(report, 120, choose.toInt(), "comb(10,3)");
+        Assertions.assertEqualStr(report, "1/2", fSum.toString(), "fraction sum");
+        Assertions.assertApprox(report, 5.0, c1.magnitude(), 0.0001, "complex magnitude");
+        print "Test: " + report.summary() + ", allPassed=" + report.allPassed().toString();
+
+        System.exit(0);
+    }
+}
