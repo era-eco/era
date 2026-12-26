@@ -152,7 +152,7 @@ namespace Era.M1.Compiler.Parser
                 {
                     int arity = 0;
                     k++;
-                    while (k < tokens.Count && tokens[k].Kind != TokenKind.Gt && tokens[k].Kind != TokenKind.LBrace && tokens[k].Kind != TokenKind.KwImplements)
+                    while (k < tokens.Count && tokens[k].Kind != TokenKind.Gt && tokens[k].Kind != TokenKind.LBrace && tokens[k].Kind != TokenKind.KwImplements && tokens[k].Kind != TokenKind.KwExtends)
                     {
                         if (tokens[k].Kind == TokenKind.Ident) arity++;
                         k++;
@@ -166,7 +166,7 @@ namespace Era.M1.Compiler.Parser
                 {
                     int arity = 0;
                     k++;
-                    while (k < tokens.Count && tokens[k].Kind != TokenKind.LBrace && tokens[k].Kind != TokenKind.KwImplements && tokens[k].Kind != TokenKind.Eof)
+                    while (k < tokens.Count && tokens[k].Kind != TokenKind.LBrace && tokens[k].Kind != TokenKind.KwImplements && tokens[k].Kind != TokenKind.KwExtends && tokens[k].Kind != TokenKind.Eof)
                     {
                         if (tokens[k].Kind == TokenKind.Ident) arity++;
                         k++;
@@ -324,9 +324,26 @@ namespace Era.M1.Compiler.Parser
                 {
                     enums.Add(ParseEnumDecl());
                 }
+                else if (Peek().Kind == TokenKind.KwAbstract || Peek().Kind == TokenKind.KwFinal)
+                {
+                    bool isAbstractType = false;
+                    bool isFinalType = false;
+                    while (Peek().Kind == TokenKind.KwAbstract || Peek().Kind == TokenKind.KwFinal)
+                    {
+                        Token mod = Advance();
+                        if (mod.Kind == TokenKind.KwAbstract) isAbstractType = true;
+                        else isFinalType = true;
+                        SkipNewlines();
+                    }
+                    if (isAbstractType && isFinalType)
+                    {
+                        throw new ParseException("A type cannot be both 'abstract' and 'final'", Peek().Span);
+                    }
+                    types.Add(ParseTypeDecl(isAbstractType, isFinalType));
+                }
                 else if (Peek().Kind == TokenKind.KwType)
                 {
-                    types.Add(ParseTypeDecl());
+                    types.Add(ParseTypeDecl(false, false));
                 }
                 else if (Peek().Kind == TokenKind.KwFunction)
                 {
@@ -628,12 +645,27 @@ namespace Era.M1.Compiler.Parser
 
         private TypeDeclNode ParseTypeDecl()
         {
+            return ParseTypeDecl(false, false);
+        }
+
+        private TypeDeclNode ParseTypeDecl(bool isAbstractType, bool isFinalType)
+        {
             Token typeTok = Expect(TokenKind.KwType, "Expected 'type'");
             SkipNewlines();
             Token nameTok = ExpectIdentDecl("Expected type name after 'type'");
             SkipNewlines();
             List<string> typeParams = ParseOptionalTypeParamNames(false);
             SkipNewlines();
+
+            string baseTypeName = null;
+            if (Peek().Kind == TokenKind.KwExtends)
+            {
+                Advance();
+                SkipNewlines();
+                Token baseTok = ExpectIdentDecl("Expected base type name after 'extends'");
+                baseTypeName = baseTok.Lexeme;
+                SkipNewlines();
+            }
 
             var implementedInterfaces = new List<TypeRefNode>();
             if (Peek().Kind == TokenKind.KwImplements)
@@ -671,6 +703,25 @@ namespace Era.M1.Compiler.Parser
                     }
 
                     MemberVisibility visibility = ParseOptionalVisibility();
+                    bool isOverride = false;
+                    bool isAbstractMethod = false;
+                    bool isFinalMethod = false;
+                    while (Peek().Kind == TokenKind.KwOverride ||
+                           Peek().Kind == TokenKind.KwAbstract ||
+                           Peek().Kind == TokenKind.KwFinal)
+                    {
+                        Token mod = Advance();
+                        if (mod.Kind == TokenKind.KwOverride) isOverride = true;
+                        else if (mod.Kind == TokenKind.KwAbstract) isAbstractMethod = true;
+                        else isFinalMethod = true;
+                        SkipNewlines();
+                        if (visibility == MemberVisibility.Public &&
+                            (Peek().Kind == TokenKind.KwPublic || Peek().Kind == TokenKind.KwProtected || Peek().Kind == TokenKind.KwPrivate))
+                        {
+                            visibility = ParseOptionalVisibility();
+                        }
+                    }
+
                     Token cur = Peek();
                     CheckNotReserved(cur);
                     if (cur.Kind == TokenKind.KwStatic)
@@ -679,7 +730,7 @@ namespace Era.M1.Compiler.Parser
                         SkipNewlines();
                         if (Peek().Kind == TokenKind.KwFunction)
                         {
-                            methods.Add(ParseFunctionDecl(true, true, visibility));
+                            methods.Add(ParseFunctionDecl(true, true, visibility, isOverride, isAbstractMethod, isFinalMethod));
                         }
                         else
                         {
@@ -694,7 +745,7 @@ namespace Era.M1.Compiler.Parser
                     }
                     else if (cur.Kind == TokenKind.KwFunction)
                     {
-                        methods.Add(ParseFunctionDecl(false, true, visibility));
+                        methods.Add(ParseFunctionDecl(false, true, visibility, isOverride, isAbstractMethod, isFinalMethod));
                     }
                     else if (cur.Kind == TokenKind.Ident &&
                              string.Equals(cur.Lexeme, nameTok.Lexeme, StringComparison.Ordinal) &&
@@ -729,7 +780,7 @@ namespace Era.M1.Compiler.Parser
                 _genericParamScopes.Pop();
             }
 
-            return new TypeDeclNode(nameTok.Lexeme, typeParams, implementedInterfaces, fields, staticFields, constructors, methods, typeTok.Span);
+            return new TypeDeclNode(nameTok.Lexeme, typeParams, implementedInterfaces, fields, staticFields, constructors, methods, baseTypeName, isAbstractType, isFinalType, typeTok.Span);
         }
 
         private StaticFieldDeclNode ParseStaticFieldDecl(SourceSpan startSpan)
@@ -859,6 +910,11 @@ namespace Era.M1.Compiler.Parser
 
         private FunctionDeclNode ParseFunctionDecl(bool isStatic, bool allowMemberKeywords, MemberVisibility visibility)
         {
+            return ParseFunctionDecl(isStatic, allowMemberKeywords, visibility, false, false, false);
+        }
+
+        private FunctionDeclNode ParseFunctionDecl(bool isStatic, bool allowMemberKeywords, MemberVisibility visibility, bool isOverride, bool isAbstractMethod, bool isFinalMethod)
+        {
             Token funcTok = Expect(TokenKind.KwFunction, "Expected 'function'");
             SkipNewlines();
 
@@ -904,7 +960,17 @@ namespace Era.M1.Compiler.Parser
                 List<StmtNode> body;
                 bool isBraced;
 
-                if (Peek().Kind == TokenKind.LBrace)
+                if (isAbstractMethod)
+                {
+                    if (isFinalMethod)
+                    {
+                        throw new ParseException("A function cannot be both 'abstract' and 'final'", funcTok.Span);
+                    }
+                    ConsumeStatementTerminator();
+                    body = new List<StmtNode>();
+                    isBraced = false;
+                }
+                else if (Peek().Kind == TokenKind.LBrace)
                 {
                     isBraced = true;
                     body = ParseBracedBody();
@@ -936,6 +1002,9 @@ namespace Era.M1.Compiler.Parser
                     isBraced,
                     isStatic,
                     visibility,
+                    isOverride,
+                    isAbstractMethod,
+                    isFinalMethod,
                     funcTok.Span);
             }
             finally
@@ -1453,6 +1522,39 @@ namespace Era.M1.Compiler.Parser
         {
             Token tok = Peek();
             CheckNotReserved(tok);
+
+            if (tok.Kind == TokenKind.KwSuper && PeekNonNewlineAtOffset(1) != TokenKind.Dot)
+            {
+                Advance(); // 'super'
+                SkipNewlines();
+                var args = new List<ExprNode>();
+                if (Peek().Kind == TokenKind.KwUsing)
+                {
+                    args = ParseUsingArgs();
+                }
+                else if (Peek().Kind == TokenKind.LParen)
+                {
+                    Advance();
+                    _parenDepth++;
+                    SkipNewlines();
+                    if (Peek().Kind != TokenKind.RParen)
+                    {
+                        args.Add(ParseExpr());
+                        SkipNewlines();
+                        while (Peek().Kind == TokenKind.Comma || Peek().Kind == TokenKind.KwAnd)
+                        {
+                            Advance();
+                            SkipNewlines();
+                            args.Add(ParseExpr());
+                            SkipNewlines();
+                        }
+                    }
+                    Expect(TokenKind.RParen, "Expected ')' after super constructor arguments");
+                    _parenDepth--;
+                }
+                ConsumeStatementTerminator();
+                return new SuperCtorCallStmt(args, tok.Span);
+            }
 
             if (tok.Kind == TokenKind.KwReturn)
             {
@@ -2908,6 +3010,42 @@ namespace Era.M1.Compiler.Parser
         {
             Token tok = Peek();
             CheckNotReserved(tok);
+
+            if (tok.Kind == TokenKind.KwSuper)
+            {
+                Advance(); // 'super'
+                SkipNewlines();
+                Expect(TokenKind.Dot, "Expected '.' after 'super' in expression");
+                SkipNewlines();
+                Token memberTok = ExpectIdentDeclAllowMembers("Expected method name after 'super.'");
+                SkipNewlines();
+                var args = new List<ExprNode>();
+                if (Peek().Kind == TokenKind.KwUsing)
+                {
+                    args = ParseUsingArgs();
+                }
+                else if (Peek().Kind == TokenKind.LParen)
+                {
+                    Advance();
+                    _parenDepth++;
+                    SkipNewlines();
+                    if (Peek().Kind != TokenKind.RParen)
+                    {
+                        args.Add(ParseExpr());
+                        SkipNewlines();
+                        while (Peek().Kind == TokenKind.Comma || Peek().Kind == TokenKind.KwAnd)
+                        {
+                            Advance();
+                            SkipNewlines();
+                            args.Add(ParseExpr());
+                            SkipNewlines();
+                        }
+                    }
+                    Expect(TokenKind.RParen, "Expected ')' after super method arguments");
+                    _parenDepth--;
+                }
+                return new SuperMethodCallExpr(memberTok.Lexeme, args, tok.Span);
+            }
 
             if (tok.Kind == TokenKind.IntLiteral)
             {

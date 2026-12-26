@@ -78,7 +78,8 @@ namespace Era.M1.Compiler.Sema
         {
             return EraType.AreAssignable(targetType, valueType)
                 || IsErrorSubtype(valueType, targetType)
-                || IsInterfaceImplementation(valueType, targetType);
+                || IsInterfaceImplementation(valueType, targetType)
+                || IsSubtypeEraType(valueType, targetType);
         }
 
         private List<EraType> ResolveThrowsTypes(List<TypeRefNode> rawThrows, Dictionary<string, EraType> typeSubst)

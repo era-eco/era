@@ -50,6 +50,11 @@ namespace Era.M1.Compiler.Lexer
         KwInterface,
         KwImplements,
         KwEnum,
+        KwExtends,
+        KwAbstract,
+        KwOverride,
+        KwSuper,
+        KwFinal,
         ReservedKeyword,
 
         // Identifiers & Literals

@@ -56,6 +56,9 @@ namespace Era.M1.Compiler.Sema
             public Dictionary<string, EraType> TypeSubst;
             public bool IsStatic;
             public MemberVisibility Visibility;
+            public bool IsOverride;
+            public bool IsAbstract;
+            public bool IsFinal;
             public ResolvedFunction PrebuiltLambda;
             public List<EraType> ThrowsTypes;
         }
@@ -76,6 +79,7 @@ namespace Era.M1.Compiler.Sema
             public string Name;
             public EraType Type;
             public MemberVisibility Visibility;
+            public TypeSignature OwnerType;
             public SourceSpan Span;
         }
 
@@ -96,8 +100,12 @@ namespace Era.M1.Compiler.Sema
             public EraType Type;
             public TypeDeclNode Decl;
             public InterfaceDeclNode InterfaceDecl;
+            public TypeSignature BaseType;
+            public bool IsAbstract;
+            public bool IsFinal;
             public bool IsInterface;
             public bool IsEnum;
+            public readonly HashSet<string> AbstractMethodNames = new HashSet<string>(StringComparer.Ordinal);
             public readonly List<string> EnumMembers = new List<string>();
             public readonly List<string> ImplementedInterfaces = new List<string>();
             public readonly Dictionary<string, FunctionSignature> InterfaceMethods = new Dictionary<string, FunctionSignature>(StringComparer.Ordinal);
@@ -351,6 +359,13 @@ namespace Era.M1.Compiler.Sema
             PreRegisterInterfacesAndEnums(program);
 
             // Pass 1a: register concrete types and generic type templates.
+            for (int i = 0; i < program.Types.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(program.Types[i].BaseTypeName))
+                {
+                    _extendedTypeNames.Add(program.Types[i].BaseTypeName);
+                }
+            }
             for (int i = 0; i < program.Types.Count; i++)
             {
                 TypeDeclNode td = program.Types[i];
@@ -618,6 +633,12 @@ namespace Era.M1.Compiler.Sema
         private void PopulateTypeMembers(TypeSignature ts)
         {
             if (ts.MembersPopulated) return;
+            if (!_populatingTypeNames.Add(ts.Name))
+            {
+                throw new SemanticException(string.Format("Circular inheritance involving type '{0}'", ts.Name), ts.Decl.Span);
+            }
+            try
+            {
             ts.MembersPopulated = true;
 
             TypeDeclNode td = ts.Decl;
@@ -625,6 +646,8 @@ namespace Era.M1.Compiler.Sema
             ts.HasInstanceState = td.Fields.Count > 0 || td.Constructors.Count > 0;
             bool hasInitializedField = false;
             var resolvedFields = new List<ResolvedFieldDecl>(td.Fields.Count);
+
+            PrepareInheritanceForType(ts, resolvedFields, ref hasInitializedField);
 
             for (int f = 0; f < td.Fields.Count; f++)
             {
@@ -647,6 +670,7 @@ namespace Era.M1.Compiler.Sema
                 fSig.Name = field.Name;
                 fSig.Type = fType;
                 fSig.Visibility = field.Visibility;
+                fSig.OwnerType = ts;
                 fSig.Span = field.Span;
                 ts.Fields.Add(field.Name, fSig);
                 ts.FieldList.Add(fSig);
@@ -700,7 +724,9 @@ namespace Era.M1.Compiler.Sema
                 bool isMainEntryCandidate = string.Equals(method.Name, "main", StringComparison.Ordinal)
                     && method.Params.Count == 0
                     && td.TypeParams.Count == 0;
-                bool effectiveStatic = method.IsStatic || (!ts.HasInstanceState && td.TypeParams.Count == 0) || isMainEntryCandidate;
+                bool effectiveStatic = method.IsStatic ||
+                    (!ts.HasInstanceState && td.TypeParams.Count == 0 && !ts.IsAbstract && !_extendedTypeNames.Contains(ts.Name) && ts.BaseType == null && !method.IsAbstract && !method.IsOverride) ||
+                    isMainEntryCandidate;
                 if (ts.Methods.ContainsKey(method.Name) || ts.StaticMethods.ContainsKey(method.Name) ||
                     ts.GenericMethods.ContainsKey(method.Name) || ts.GenericStaticMethods.ContainsKey(method.Name))
                 {
@@ -736,6 +762,7 @@ namespace Era.M1.Compiler.Sema
                     {
                         var mSig = RegisterConcreteFunction(ts.Name + "::" + method.Name, userParams, retType, method, ts, null, method.Params, subst, true);
                         mSig.Visibility = method.Visibility;
+                        mSig.IsFinal = method.IsFinal;
                         mSig.ThrowsTypes = ResolveThrowsTypes(method.ThrowsTypes, subst);
                         ts.StaticMethods.Add(method.Name, mSig);
                     }
@@ -744,12 +771,44 @@ namespace Era.M1.Compiler.Sema
                         var allParams = new List<EraType>(1 + userParams.Count);
                         allParams.Add(ts.Type);
                         allParams.AddRange(userParams);
-                        var mSig = RegisterConcreteFunction(ts.Name + "::" + method.Name, allParams, retType, method, ts, null, method.Params, subst, false);
-                        mSig.Visibility = method.Visibility;
-                        mSig.ThrowsTypes = ResolveThrowsTypes(method.ThrowsTypes, subst);
-                        ts.Methods.Add(method.Name, mSig);
+                        CheckMethodOverrideRules(ts, method, allParams, retType);
+                        if (method.IsAbstract)
+                        {
+                            var absSig = new FunctionSignature();
+                            absSig.Index = -1;
+                            absSig.Name = ts.Name + "::" + method.Name;
+                            absSig.Arity = allParams.Count;
+                            absSig.ParamTypes = allParams;
+                            absSig.ReturnType = retType;
+                            absSig.Decl = method;
+                            absSig.OwnerType = ts;
+                            absSig.RawParams = method.Params;
+                            absSig.TypeSubst = subst;
+                            absSig.IsStatic = false;
+                            absSig.Visibility = method.Visibility;
+                            absSig.IsOverride = method.IsOverride;
+                            absSig.IsAbstract = true;
+                            absSig.IsFinal = false;
+                            ts.Methods.Add(method.Name, absSig);
+                            ts.AbstractMethodNames.Add(method.Name);
+                        }
+                        else
+                        {
+                            var mSig = RegisterConcreteFunction(ts.Name + "::" + method.Name, allParams, retType, method, ts, null, method.Params, subst, false);
+                            mSig.Visibility = method.Visibility;
+                            mSig.IsOverride = method.IsOverride;
+                            mSig.IsFinal = method.IsFinal;
+                            mSig.ThrowsTypes = ResolveThrowsTypes(method.ThrowsTypes, subst);
+                            ts.Methods.Add(method.Name, mSig);
+                        }
                     }
                 }
+            }
+            InheritParentMethodsAndCheckAbstract(ts);
+            }
+            finally
+            {
+                _populatingTypeNames.Remove(ts.Name);
             }
         }
 
@@ -1262,6 +1321,11 @@ namespace Era.M1.Compiler.Sema
                 return new ResolvedReturnStmt(val, retStmt.Span);
             }
 
+            if (stmt is SuperCtorCallStmt)
+            {
+                return AnalyzeSuperCtorCall((SuperCtorCallStmt)stmt, scope, currentType, typeSubst);
+            }
+
             if (stmt is PrintStmt)
             {
                 var printStmt = (PrintStmt)stmt;
@@ -1317,7 +1381,7 @@ namespace Era.M1.Compiler.Sema
                 {
                     throw new SemanticException(string.Format("Type '{0}' has no field '{1}'", ts.Name, memAssign.MemberName), memAssign.Span);
                 }
-                CheckMemberVisibility(fieldSig.Visibility, ts, currentType, ts.Name + "." + fieldSig.Name, memAssign.Span);
+                CheckMemberVisibility(fieldSig.Visibility, fieldSig.OwnerType ?? ts, currentType, ts.Name + "." + fieldSig.Name, memAssign.Span);
                 ResolvedExpr val = AnalyzeTypedExpr(memAssign.Value, scope, fieldSig.Type, currentType, typeSubst);
                 return new ResolvedSetFieldStmt(target, fieldSig.Index, fieldSig.Name, fieldSig.Type, val, memAssign.Span);
             }
@@ -1622,8 +1686,9 @@ namespace Era.M1.Compiler.Sema
                         throw new SemanticException(string.Format("Method '{0}.{1}' expects {2} argument(s), got 0", currentType.Name, identExpr.Name, methodSig.Arity - 1), identExpr.Span);
                     }
                     var mArgs = new List<ResolvedExpr>(1);
-                    mArgs.Add(ResolveThisExpr(scope, currentType, identExpr.Span));
-                    return new ResolvedExprStmt(new ResolvedCallExpr(methodSig.Index, methodSig.Name, mArgs, methodSig.ReturnType, identExpr.Span), exprStmt.Span);
+                    var selfRef = ResolveThisExpr(scope, currentType, identExpr.Span);
+                    mArgs.Add(selfRef);
+                    return new ResolvedExprStmt(ResolveVirtualOrDirectMethodCall(currentType, methodSig, selfRef, mArgs, identExpr.Span), exprStmt.Span);
                 }
                 if (currentType != null && currentType.StaticMethods.TryGetValue(identExpr.Name, out methodSig))
                 {
@@ -2430,6 +2495,10 @@ namespace Era.M1.Compiler.Sema
                 var mc = (MethodCallExpr)expr;
                 return ContainsUnboundIt(mc.Target, scope) || ContainsUnboundItInList(mc.Arguments, scope);
             }
+            if (expr is SuperMethodCallExpr)
+            {
+                return ContainsUnboundItInList(((SuperMethodCallExpr)expr).Arguments, scope);
+            }
             if (expr is TypeCheckExpr)
             {
                 return ContainsUnboundIt(((TypeCheckExpr)expr).Target, scope);
@@ -2837,9 +2906,19 @@ namespace Era.M1.Compiler.Sema
                 return AnalyzeListLiteralExpr((ListLiteralExpr)expr, scope, currentType, typeSubst, expectedType);
             }
 
+            if (expr is SuperMethodCallExpr)
+            {
+                return AnalyzeSuperMethodCall((SuperMethodCallExpr)expr, scope, currentType, typeSubst);
+            }
+
             if (expr is TypeCheckExpr)
             {
                 return AnalyzeTypeCheckExpr((TypeCheckExpr)expr, scope, currentType, typeSubst);
+            }
+
+            if (expr is SuperMethodCallExpr)
+            {
+                return AnalyzeSuperMethodCall((SuperMethodCallExpr)expr, scope, currentType, typeSubst);
             }
 
             if (expr is TypeCheckExpr)
@@ -3121,6 +3200,10 @@ namespace Era.M1.Compiler.Sema
             if (ts.IsInterface)
             {
                 throw new SemanticException(string.Format("Cannot instantiate interface '{0}' with 'new'", ts.Name), no.Span);
+            }
+            if (ts.IsAbstract)
+            {
+                throw new SemanticException(string.Format("Cannot instantiate abstract type '{0}' with 'new'", ts.Name), no.Span);
             }
 
             int ctorIndex = -1;
@@ -3473,7 +3556,7 @@ namespace Era.M1.Compiler.Sema
                 FieldSignature fSig;
                 if (ts.Fields.TryGetValue(mem.MemberName, out fSig))
                 {
-                    CheckMemberVisibility(fSig.Visibility, ts, currentType, ts.Name + "." + fSig.Name, mem.Span);
+                    CheckMemberVisibility(fSig.Visibility, fSig.OwnerType ?? ts, currentType, ts.Name + "." + fSig.Name, mem.Span);
                     return new ResolvedGetFieldExpr(target, fSig.Index, fSig.Name, fSig.Type, mem.Span);
                 }
                 StaticFieldSignature sfSig;
@@ -3749,7 +3832,7 @@ namespace Era.M1.Compiler.Sema
                 FunctionSignature mSig;
                 if (ts.Methods.TryGetValue(mcall.MethodName, out mSig))
                 {
-                    CheckMemberVisibility(mSig.Visibility, ts, currentType, ts.Name + "." + mcall.MethodName, mcall.Span);
+                    CheckMemberVisibility(mSig.Visibility, mSig.OwnerType ?? ts, currentType, ts.Name + "." + mcall.MethodName, mcall.Span);
                     if (mcall.TypeArgs.Count != 0) throw new SemanticException(string.Format("Method '{0}.{1}' is not generic", ts.Name, mcall.MethodName), mcall.Span);
                     int userArity = mSig.Arity - 1;
                     if (mcall.Arguments.Count != userArity)
@@ -3762,7 +3845,7 @@ namespace Era.M1.Compiler.Sema
                     {
                         allArgs.Add(AnalyzeCallArg(mcall.Arguments[i], scope, mSig.ParamTypes[1 + i], currentType, typeSubst));
                     }
-                    return new ResolvedCallExpr(mSig.Index, mSig.Name, allArgs, mSig.ReturnType, mcall.Span);
+                    return ResolveVirtualOrDirectMethodCall(ts, mSig, target, allArgs, mcall.Span);
                 }
                 FieldSignature fSig;
                 if (ts.Fields.TryGetValue(mcall.MethodName, out fSig) && fSig.Type.Kind == EraTypeKind.Function)
@@ -3934,12 +4017,13 @@ namespace Era.M1.Compiler.Sema
                         throw new SemanticException(string.Format("Method '{0}.{1}' expects {2} argument(s), got {3}", currentType.Name, call.Callee, userArity, call.Arguments.Count), call.Span);
                     }
                     var allArgs = new List<ResolvedExpr>(mTarget.Arity);
-                    allArgs.Add(ResolveThisExpr(scope, currentType, call.Span));
+                    var selfRef = ResolveThisExpr(scope, currentType, call.Span);
+                    allArgs.Add(selfRef);
                     for (int i = 0; i < call.Arguments.Count; i++)
                     {
                         allArgs.Add(AnalyzeCallArg(call.Arguments[i], scope, mTarget.ParamTypes[1 + i], currentType, typeSubst));
                     }
-                    return new ResolvedCallExpr(mTarget.Index, mTarget.Name, allArgs, mTarget.ReturnType, call.Span);
+                    return ResolveVirtualOrDirectMethodCall(currentType, mTarget, selfRef, allArgs, call.Span);
                 }
 
                 FunctionSignature smTarget;

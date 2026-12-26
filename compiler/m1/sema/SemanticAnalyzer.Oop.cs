@@ -9,9 +9,82 @@ namespace Era.M1.Compiler.Sema
     {
         private readonly Dictionary<string, FunctionSignature> _interfaceDispatchers =
             new Dictionary<string, FunctionSignature>(StringComparer.Ordinal);
+        private readonly Dictionary<string, FunctionSignature> _virtualDispatchers =
+            new Dictionary<string, FunctionSignature>(StringComparer.Ordinal);
         private readonly Dictionary<string, InterfaceDeclNode> _interfacesByName =
             new Dictionary<string, InterfaceDeclNode>(StringComparer.Ordinal);
+        private readonly HashSet<string> _populatingTypeNames =
+            new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _extendedTypeNames =
+            new HashSet<string>(StringComparer.Ordinal);
         private TypeSignature _activeAccessType;
+
+        private bool IsSubclassOf(TypeSignature candidate, TypeSignature ancestor)
+        {
+            if (candidate == null || ancestor == null) return false;
+            TypeSignature cur = candidate.BaseType;
+            while (cur != null)
+            {
+                if (string.Equals(cur.Name, ancestor.Name, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+                cur = cur.BaseType;
+            }
+            return false;
+        }
+
+        private bool IsSameOrSubclassOf(TypeSignature candidate, TypeSignature ancestor)
+        {
+            if (candidate == null || ancestor == null) return false;
+            if (string.Equals(candidate.Name, ancestor.Name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+            return IsSubclassOf(candidate, ancestor);
+        }
+
+        private bool IsSubtypeEraType(EraType valueType, EraType targetType)
+        {
+            if (valueType == null || targetType == null) return false;
+            if (valueType.Kind != EraTypeKind.Object || targetType.Kind != EraTypeKind.Object) return false;
+            if (valueType.ObjectTypeId < 0 || valueType.ObjectTypeId >= _typeList.Count) return false;
+            if (targetType.ObjectTypeId < 0 || targetType.ObjectTypeId >= _typeList.Count) return false;
+            TypeSignature valueTs = _typeList[valueType.ObjectTypeId];
+            TypeSignature targetTs = _typeList[targetType.ObjectTypeId];
+            if (targetTs.IsInterface) return false;
+            return IsSubclassOf(valueTs, targetTs);
+        }
+
+        private int GetInheritanceDepth(TypeSignature ts)
+        {
+            int depth = 0;
+            TypeSignature cur = ts != null ? ts.BaseType : null;
+            while (cur != null)
+            {
+                depth++;
+                cur = cur.BaseType;
+            }
+            return depth;
+        }
+
+        private List<TypeSignature> GetConcreteSubclassesMostDerivedFirst(TypeSignature baseTs)
+        {
+            var subs = new List<TypeSignature>();
+            for (int i = 0; i < _typeList.Count; i++)
+            {
+                TypeSignature candidate = _typeList[i];
+                if (!candidate.IsInterface && IsSubclassOf(candidate, baseTs))
+                {
+                    subs.Add(candidate);
+                }
+            }
+            subs.Sort(delegate(TypeSignature a, TypeSignature b)
+            {
+                return GetInheritanceDepth(b).CompareTo(GetInheritanceDepth(a));
+            });
+            return subs;
+        }
 
         private bool CanAccessMember(MemberVisibility visibility, TypeSignature owner, TypeSignature currentType)
         {
@@ -24,7 +97,406 @@ namespace Era.M1.Compiler.Sema
             {
                 return false;
             }
-            return string.Equals(owner.Name, effective.Name, StringComparison.Ordinal);
+            if (string.Equals(owner.Name, effective.Name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+            if (visibility == MemberVisibility.Protected && IsSubclassOf(effective, owner))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private void PrepareInheritanceForType(TypeSignature ts, List<ResolvedFieldDecl> resolvedFields, ref bool hasInitializedField)
+        {
+            TypeDeclNode td = ts.Decl;
+            ts.IsAbstract = td.IsAbstract;
+            ts.IsFinal = td.IsFinal;
+            if (string.IsNullOrEmpty(td.BaseTypeName))
+            {
+                return;
+            }
+            TypeSignature baseTs;
+            if (!_typesByName.TryGetValue(td.BaseTypeName, out baseTs))
+            {
+                throw new SemanticException(
+                    string.Format("Type '{0}' cannot extend unknown type '{1}'", ts.Name, td.BaseTypeName),
+                    td.Span);
+            }
+            if (baseTs.IsInterface)
+            {
+                throw new SemanticException(
+                    string.Format("Type '{0}' cannot extend interface '{1}'; use 'implements' instead", ts.Name, baseTs.Name),
+                    td.Span);
+            }
+            if (baseTs.IsEnum)
+            {
+                throw new SemanticException(
+                    string.Format("Type '{0}' cannot extend enum '{1}'", ts.Name, baseTs.Name),
+                    td.Span);
+            }
+            if (baseTs.IsFinal)
+            {
+                throw new SemanticException(
+                    string.Format("Type '{0}' cannot extend final type '{1}'", ts.Name, baseTs.Name),
+                    td.Span);
+            }
+            if (_populatingTypeNames.Contains(baseTs.Name))
+            {
+                throw new SemanticException(
+                    string.Format("Circular inheritance detected involving '{0}' and '{1}'", ts.Name, baseTs.Name),
+                    td.Span);
+            }
+            PopulateTypeMembers(baseTs);
+            ts.BaseType = baseTs;
+            ts.HasInstanceState = ts.HasInstanceState || baseTs.HasInstanceState;
+
+            // Inherit parent fields first so subclass layout starts with parent layout.
+            for (int i = 0; i < baseTs.FieldList.Count; i++)
+            {
+                FieldSignature pf = baseTs.FieldList[i];
+                var copied = new FieldSignature();
+                copied.Index = pf.Index;
+                copied.Name = pf.Name;
+                copied.Type = pf.Type;
+                copied.Visibility = pf.Visibility;
+                copied.OwnerType = pf.OwnerType ?? baseTs;
+                copied.Span = pf.Span;
+                ts.Fields.Add(copied.Name, copied);
+                ts.FieldList.Add(copied);
+                resolvedFields.Add(new ResolvedFieldDecl(copied.Index, copied.Name, copied.Type, copied.Span));
+            }
+            for (int i = 0; i < baseTs.ImplementedInterfaces.Count; i++)
+            {
+                string ifaceName = baseTs.ImplementedInterfaces[i];
+                if (!ts.ImplementedInterfaces.Contains(ifaceName))
+                {
+                    ts.ImplementedInterfaces.Add(ifaceName);
+                }
+            }
+            if (baseTs.Decl != null && baseTs.Decl.Fields.Count > 0)
+            {
+                hasInitializedField = hasInitializedField || false;
+            }
+        }
+
+        private void CheckMethodOverrideRules(TypeSignature ts, FunctionDeclNode method, List<EraType> allParams, EraType retType)
+        {
+            FunctionSignature parentMethod = null;
+            bool hasParentMethod = ts.BaseType != null && ts.BaseType.Methods.TryGetValue(method.Name, out parentMethod);
+
+            if (method.IsAbstract && !ts.IsAbstract)
+            {
+                throw new SemanticException(
+                    string.Format("Abstract method '{0}.{1}' requires type '{0}' to be declared 'abstract'", ts.Name, method.Name),
+                    method.Span);
+            }
+            if (hasParentMethod)
+            {
+                if (parentMethod.IsFinal)
+                {
+                    throw new SemanticException(
+                        string.Format("Method '{0}.{1}' cannot override final method in '{2}'", ts.Name, method.Name, ts.BaseType.Name),
+                        method.Span);
+                }
+                if (!method.IsOverride)
+                {
+                    throw new SemanticException(
+                        string.Format("Method '{0}.{1}' replaces a method from '{2}'; add 'override' keyword", ts.Name, method.Name, ts.BaseType.Name),
+                        method.Span);
+                }
+                if (parentMethod.Arity != allParams.Count)
+                {
+                    throw new SemanticException(
+                        string.Format("Override method '{0}.{1}' parameter count does not match '{2}.{1}'", ts.Name, method.Name, ts.BaseType.Name),
+                        method.Span);
+                }
+                for (int p = 1; p < allParams.Count; p++)
+                {
+                    if (!EraType.AreAssignable(parentMethod.ParamTypes[p], allParams[p]) ||
+                        !EraType.AreAssignable(allParams[p], parentMethod.ParamTypes[p]))
+                    {
+                        throw new SemanticException(
+                            string.Format("Override method '{0}.{1}' parameter {2} type does not match '{2}.{1}'", ts.Name, method.Name, p),
+                            method.Span);
+                    }
+                }
+                if (!EraType.AreAssignable(parentMethod.ReturnType, retType) ||
+                    !EraType.AreAssignable(retType, parentMethod.ReturnType))
+                {
+                    throw new SemanticException(
+                        string.Format("Override method '{0}.{1}' return type '{2}' does not match '{3}.{1}' return type '{4}'",
+                            ts.Name, method.Name, FormatTypeName(retType), ts.BaseType.Name, FormatTypeName(parentMethod.ReturnType)),
+                        method.Span);
+                }
+            }
+            else if (method.IsOverride)
+            {
+                throw new SemanticException(
+                    string.Format("Method '{0}.{1}' is marked 'override' but no parent method named '{1}' exists", ts.Name, method.Name),
+                    method.Span);
+            }
+        }
+
+        private void InheritParentMethodsAndCheckAbstract(TypeSignature ts)
+        {
+            if (ts.BaseType != null)
+            {
+                foreach (KeyValuePair<string, FunctionSignature> kv in ts.BaseType.Methods)
+                {
+                    if (!ts.Methods.ContainsKey(kv.Key))
+                    {
+                        ts.Methods.Add(kv.Key, kv.Value);
+                    }
+                }
+                foreach (string absName in ts.BaseType.AbstractMethodNames)
+                {
+                    FunctionSignature impl;
+                    if (!ts.Methods.TryGetValue(absName, out impl) || impl.IsAbstract)
+                    {
+                        ts.AbstractMethodNames.Add(absName);
+                    }
+                }
+            }
+            if (!ts.IsAbstract && ts.AbstractMethodNames.Count > 0)
+            {
+                foreach (string missing in ts.AbstractMethodNames)
+                {
+                    throw new SemanticException(
+                        string.Format("Type '{0}' must implement abstract method '{1}' (or be declared 'abstract')", ts.Name, missing),
+                        ts.Decl.Span);
+                }
+            }
+        }
+
+        private ResolvedExpr ResolveVirtualOrDirectMethodCall(
+            TypeSignature ts,
+            FunctionSignature mSig,
+            ResolvedExpr target,
+            List<ResolvedExpr> resolvedArgs,
+            SourceSpan span)
+        {
+            // Check if any subclass overrides this method or if the method is abstract.
+            List<TypeSignature> subs = GetConcreteSubclassesMostDerivedFirst(ts);
+            bool needsVirtualDispatch = mSig.IsAbstract;
+            if (!needsVirtualDispatch)
+            {
+                for (int i = 0; i < subs.Count; i++)
+                {
+                    FunctionSignature subMethod;
+                    if (subs[i].Methods.TryGetValue(mSig.Decl != null ? mSig.Decl.Name : ExtractShortMethodName(mSig.Name), out subMethod) &&
+                        subMethod.Index != mSig.Index)
+                    {
+                        needsVirtualDispatch = true;
+                        break;
+                    }
+                }
+            }
+            if (!needsVirtualDispatch)
+            {
+                return new ResolvedCallExpr(mSig.Index, mSig.Name, resolvedArgs, mSig.ReturnType, span);
+            }
+
+            string shortName = mSig.Decl != null ? mSig.Decl.Name : ExtractShortMethodName(mSig.Name);
+            FunctionSignature dispatcher = GetOrCreateVirtualDispatcher(ts, shortName, mSig, subs, span);
+            return new ResolvedCallExpr(dispatcher.Index, dispatcher.Name, resolvedArgs, mSig.ReturnType, span);
+        }
+
+        private static string ExtractShortMethodName(string qualifiedName)
+        {
+            if (string.IsNullOrEmpty(qualifiedName)) return string.Empty;
+            int idx = qualifiedName.LastIndexOf("::", StringComparison.Ordinal);
+            return idx >= 0 ? qualifiedName.Substring(idx + 2) : qualifiedName;
+        }
+
+        private FunctionSignature GetOrCreateVirtualDispatcher(
+            TypeSignature baseTs,
+            string methodName,
+            FunctionSignature baseMethod,
+            List<TypeSignature> subsMostDerivedFirst,
+            SourceSpan span)
+        {
+            string key = baseTs.Name + "::" + methodName;
+            FunctionSignature existing;
+            if (_virtualDispatchers.TryGetValue(key, out existing))
+            {
+                return existing;
+            }
+
+            int funcIndex = _functionList.Count;
+            var paramNames = new List<string>(baseMethod.Arity);
+            paramNames.Add("self");
+            for (int p = 1; p < baseMethod.Arity; p++)
+            {
+                paramNames.Add("arg" + p);
+            }
+
+            var body = new List<ResolvedStmt>();
+            for (int i = 0; i < subsMostDerivedFirst.Count; i++)
+            {
+                TypeSignature subTs = subsMostDerivedFirst[i];
+                FunctionSignature subMethod;
+                if (!subTs.Methods.TryGetValue(methodName, out subMethod) || subMethod.IsAbstract)
+                {
+                    continue;
+                }
+                if (subMethod.Index == baseMethod.Index)
+                {
+                    continue;
+                }
+                var selfVar = new ResolvedVarExpr(0, "self", baseTs.Type, span);
+                var cond = new ResolvedTypeCheckExpr(selfVar, subTs.TypeId, subTs.Name, false, EraType.Boolean, span);
+                var castSelf = new ResolvedTypeCheckExpr(selfVar, subTs.TypeId, subTs.Name, true, subTs.Type, span);
+                var callArgs = new List<ResolvedExpr>(subMethod.Arity);
+                callArgs.Add(castSelf);
+                for (int p = 1; p < baseMethod.Arity; p++)
+                {
+                    callArgs.Add(new ResolvedVarExpr(p, "arg" + p, baseMethod.ParamTypes[p], span));
+                }
+                var callExpr = new ResolvedCallExpr(subMethod.Index, subMethod.Name, callArgs, subMethod.ReturnType, span);
+                var thenBody = new List<ResolvedStmt>();
+                if (baseMethod.ReturnType == EraType.Void)
+                {
+                    thenBody.Add(new ResolvedExprStmt(callExpr, span));
+                    thenBody.Add(new ResolvedReturnStmt(null, span));
+                }
+                else
+                {
+                    thenBody.Add(new ResolvedReturnStmt(callExpr, span));
+                }
+                body.Add(new ResolvedIfStmt(cond, thenBody, null, true, false, span));
+            }
+
+            if (!baseMethod.IsAbstract && baseMethod.Index >= 0)
+            {
+                var selfVar = new ResolvedVarExpr(0, "self", baseTs.Type, span);
+                var callArgs = new List<ResolvedExpr>(baseMethod.Arity);
+                callArgs.Add(selfVar);
+                for (int p = 1; p < baseMethod.Arity; p++)
+                {
+                    callArgs.Add(new ResolvedVarExpr(p, "arg" + p, baseMethod.ParamTypes[p], span));
+                }
+                var callExpr = new ResolvedCallExpr(baseMethod.Index, baseMethod.Name, callArgs, baseMethod.ReturnType, span);
+                if (baseMethod.ReturnType == EraType.Void)
+                {
+                    body.Add(new ResolvedExprStmt(callExpr, span));
+                    body.Add(new ResolvedReturnStmt(null, span));
+                }
+                else
+                {
+                    body.Add(new ResolvedReturnStmt(callExpr, span));
+                }
+            }
+            else
+            {
+                body.Add(new ResolvedThrowStmt(
+                    new ResolvedStringExpr(
+                        string.Format("Cannot call abstract method '{0}.{1}' on null or incompatible object", baseTs.Name, methodName),
+                        span),
+                    span));
+            }
+
+            var resolvedFn = new ResolvedFunction(
+                funcIndex,
+                "__vcall_" + baseTs.Name + "_" + methodName,
+                baseMethod.Arity,
+                new List<EraType>(baseMethod.ParamTypes),
+                baseMethod.ReturnType,
+                baseMethod.Arity,
+                paramNames,
+                body,
+                false,
+                span);
+
+            var sig = new FunctionSignature();
+            sig.Index = funcIndex;
+            sig.Name = resolvedFn.Name;
+            sig.Arity = resolvedFn.Arity;
+            sig.ParamTypes = resolvedFn.ParamTypes;
+            sig.ReturnType = resolvedFn.ReturnType;
+            sig.IsStatic = true;
+            sig.PrebuiltLambda = resolvedFn;
+            _functionList.Add(sig);
+            _virtualDispatchers.Add(key, sig);
+            return sig;
+        }
+
+        private ResolvedStmt AnalyzeSuperCtorCall(
+            SuperCtorCallStmt sup,
+            LocalScope scope,
+            TypeSignature currentType,
+            Dictionary<string, EraType> typeSubst)
+        {
+            if (currentType == null || currentType.BaseType == null)
+            {
+                throw new SemanticException("'super' constructor call is only valid inside a subclass constructor", sup.Span);
+            }
+            TypeSignature baseTs = currentType.BaseType;
+            if (baseTs.Constructor == null)
+            {
+                if (sup.Arguments.Count != 0)
+                {
+                    throw new SemanticException(
+                        string.Format("Base type '{0}' default constructor expects 0 arguments, got {1}", baseTs.Name, sup.Arguments.Count),
+                        sup.Span);
+                }
+                return null;
+            }
+            int expected = baseTs.Constructor.Arity - 1;
+            if (sup.Arguments.Count != expected)
+            {
+                throw new SemanticException(
+                    string.Format("Base constructor '{0}' expects {1} argument(s), got {2}", baseTs.Name, expected, sup.Arguments.Count),
+                    sup.Span);
+            }
+            var args = new List<ResolvedExpr>(baseTs.Constructor.Arity);
+            args.Add(new ResolvedRetagExpr(ResolveThisExpr(scope, currentType, sup.Span), baseTs.Type, sup.Span));
+            for (int i = 0; i < sup.Arguments.Count; i++)
+            {
+                args.Add(AnalyzeCallArg(sup.Arguments[i], scope, baseTs.Constructor.ParamTypes[1 + i], currentType, typeSubst));
+            }
+            return new ResolvedExprStmt(new ResolvedCallExpr(baseTs.Constructor.Index, baseTs.Constructor.Name, args, EraType.Void, sup.Span), sup.Span);
+        }
+
+        private ResolvedExpr AnalyzeSuperMethodCall(
+            SuperMethodCallExpr sup,
+            LocalScope scope,
+            TypeSignature currentType,
+            Dictionary<string, EraType> typeSubst)
+        {
+            if (currentType == null || currentType.BaseType == null)
+            {
+                throw new SemanticException("'super." + sup.MethodName + "' is only valid inside a subclass instance method", sup.Span);
+            }
+            TypeSignature baseTs = currentType.BaseType;
+            FunctionSignature mSig;
+            if (!baseTs.Methods.TryGetValue(sup.MethodName, out mSig))
+            {
+                throw new SemanticException(
+                    string.Format("Base type '{0}' has no method '{1}'", baseTs.Name, sup.MethodName),
+                    sup.Span);
+            }
+            if (mSig.IsAbstract || mSig.Index < 0)
+            {
+                throw new SemanticException(
+                    string.Format("Cannot call abstract base method '{0}.{1}' with 'super'", baseTs.Name, sup.MethodName),
+                    sup.Span);
+            }
+            int expected = mSig.Arity - 1;
+            if (sup.Arguments.Count != expected)
+            {
+                throw new SemanticException(
+                    string.Format("Base method '{0}.{1}' expects {2} argument(s), got {3}", baseTs.Name, sup.MethodName, expected, sup.Arguments.Count),
+                    sup.Span);
+            }
+            var args = new List<ResolvedExpr>(mSig.Arity);
+            args.Add(new ResolvedRetagExpr(ResolveThisExpr(scope, currentType, sup.Span), baseTs.Type, sup.Span));
+            for (int i = 0; i < sup.Arguments.Count; i++)
+            {
+                args.Add(AnalyzeCallArg(sup.Arguments[i], scope, mSig.ParamTypes[1 + i], currentType, typeSubst));
+            }
+            return new ResolvedCallExpr(mSig.Index, mSig.Name, args, mSig.ReturnType, sup.Span);
         }
 
         private void CheckMemberVisibility(
@@ -453,24 +925,37 @@ namespace Era.M1.Compiler.Sema
             {
                 if (!targetTs.IsInterface)
                 {
-                    return new ResolvedTypeCheckExpr(target, targetTs.TypeId, targetTs.Name, false, EraType.Boolean, tc.Span);
+                    List<TypeSignature> subs = GetConcreteSubclassesMostDerivedFirst(targetTs);
+                    ResolvedExpr combined = new ResolvedTypeCheckExpr(target, targetTs.TypeId, targetTs.Name, false, EraType.Boolean, tc.Span);
+                    for (int i = 0; i < subs.Count; i++)
+                    {
+                        var next = new ResolvedTypeCheckExpr(target, subs[i].TypeId, subs[i].Name, false, EraType.Boolean, tc.Span);
+                        combined = new ResolvedBinaryExpr(BinaryOp.Or, combined, next, EraType.Boolean, tc.Span);
+                    }
+                    return combined;
                 }
                 List<TypeSignature> impls = GetInterfaceImplementors(targetTs);
                 if (impls.Count == 0)
                 {
                     return new ResolvedBoolExpr(false, tc.Span);
                 }
-                ResolvedExpr combined = new ResolvedTypeCheckExpr(target, impls[0].TypeId, impls[0].Name, false, EraType.Boolean, tc.Span);
+                ResolvedExpr ifaceCombined = new ResolvedTypeCheckExpr(target, impls[0].TypeId, impls[0].Name, false, EraType.Boolean, tc.Span);
                 for (int i = 1; i < impls.Count; i++)
                 {
                     var next = new ResolvedTypeCheckExpr(target, impls[i].TypeId, impls[i].Name, false, EraType.Boolean, tc.Span);
-                    combined = new ResolvedBinaryExpr(BinaryOp.Or, combined, next, EraType.Boolean, tc.Span);
+                    ifaceCombined = new ResolvedBinaryExpr(BinaryOp.Or, ifaceCombined, next, EraType.Boolean, tc.Span);
                 }
-                return combined;
+                return ifaceCombined;
             }
 
             if (!targetTs.IsInterface)
             {
+                if (target.Type != EraType.Null &&
+                    target.Type.Kind == EraTypeKind.Object &&
+                    IsSameOrSubclassOf(_typeList[target.Type.ObjectTypeId], targetTs))
+                {
+                    return new ResolvedRetagExpr(target, targetTs.Type, tc.Span);
+                }
                 return new ResolvedTypeCheckExpr(target, targetTs.TypeId, targetTs.Name, true, targetTs.Type, tc.Span);
             }
             // Cast to interface: verify via synthesized checker if needed; if already statically assignable, return target directly.

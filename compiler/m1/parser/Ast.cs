@@ -362,6 +362,9 @@ namespace Era.M1.Compiler.Parser
     {
         public string Name { get; private set; }
         public List<string> TypeParams { get; private set; }
+        public string BaseTypeName { get; private set; }
+        public bool IsAbstract { get; private set; }
+        public bool IsFinal { get; private set; }
         public List<TypeRefNode> ImplementedInterfaces { get; private set; }
         public List<FieldDeclNode> Fields { get; private set; }
         public List<StaticFieldDeclNode> StaticFields { get; private set; }
@@ -375,7 +378,7 @@ namespace Era.M1.Compiler.Parser
             List<ConstructorDeclNode> constructors,
             List<FunctionDeclNode> methods,
             SourceSpan span)
-            : this(name, new List<string>(), new List<TypeRefNode>(), fields, new List<StaticFieldDeclNode>(), constructors, methods, span)
+            : this(name, new List<string>(), new List<TypeRefNode>(), fields, new List<StaticFieldDeclNode>(), constructors, methods, null, false, false, span)
         {
         }
 
@@ -387,7 +390,7 @@ namespace Era.M1.Compiler.Parser
             List<ConstructorDeclNode> constructors,
             List<FunctionDeclNode> methods,
             SourceSpan span)
-            : this(name, typeParams, new List<TypeRefNode>(), fields, staticFields, constructors, methods, span)
+            : this(name, typeParams, new List<TypeRefNode>(), fields, staticFields, constructors, methods, null, false, false, span)
         {
         }
 
@@ -400,9 +403,28 @@ namespace Era.M1.Compiler.Parser
             List<ConstructorDeclNode> constructors,
             List<FunctionDeclNode> methods,
             SourceSpan span)
+            : this(name, typeParams, implementedInterfaces, fields, staticFields, constructors, methods, null, false, false, span)
+        {
+        }
+
+        public TypeDeclNode(
+            string name,
+            List<string> typeParams,
+            List<TypeRefNode> implementedInterfaces,
+            List<FieldDeclNode> fields,
+            List<StaticFieldDeclNode> staticFields,
+            List<ConstructorDeclNode> constructors,
+            List<FunctionDeclNode> methods,
+            string baseTypeName,
+            bool isAbstract,
+            bool isFinal,
+            SourceSpan span)
         {
             Name = name;
             TypeParams = typeParams ?? new List<string>();
+            BaseTypeName = baseTypeName;
+            IsAbstract = isAbstract;
+            IsFinal = isFinal;
             ImplementedInterfaces = implementedInterfaces ?? new List<TypeRefNode>();
             Fields = fields ?? new List<FieldDeclNode>();
             StaticFields = staticFields ?? new List<StaticFieldDeclNode>();
@@ -448,6 +470,9 @@ namespace Era.M1.Compiler.Parser
         public bool IsBraced { get; private set; }
         public bool IsStatic { get; private set; }
         public MemberVisibility Visibility { get; private set; }
+        public bool IsOverride { get; private set; }
+        public bool IsAbstract { get; private set; }
+        public bool IsFinal { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public FunctionDeclNode(
@@ -503,6 +528,25 @@ namespace Era.M1.Compiler.Parser
             bool isStatic,
             MemberVisibility visibility,
             SourceSpan span)
+            : this(name, typeParams, parameters, returnTypeRef, hasExplicitReturnType, throwsTypes, body, isBraced, isStatic, visibility, false, false, false, span)
+        {
+        }
+
+        public FunctionDeclNode(
+            string name,
+            List<string> typeParams,
+            List<ParamDecl> parameters,
+            TypeRefNode returnTypeRef,
+            bool hasExplicitReturnType,
+            List<TypeRefNode> throwsTypes,
+            List<StmtNode> body,
+            bool isBraced,
+            bool isStatic,
+            MemberVisibility visibility,
+            bool isOverride,
+            bool isAbstract,
+            bool isFinal,
+            SourceSpan span)
         {
             Name = name;
             TypeParams = typeParams ?? new List<string>();
@@ -515,6 +559,9 @@ namespace Era.M1.Compiler.Parser
             IsBraced = isBraced;
             IsStatic = isStatic;
             Visibility = visibility;
+            IsOverride = isOverride;
+            IsAbstract = isAbstract;
+            IsFinal = isFinal;
             Span = span;
         }
     }
@@ -1053,6 +1100,30 @@ namespace Era.M1.Compiler.Parser
             Target = target;
             MethodName = methodName;
             TypeArgs = typeArgs ?? new List<TypeRefNode>();
+            Arguments = arguments ?? new List<ExprNode>();
+        }
+    }
+
+    public sealed class SuperCtorCallStmt : StmtNode
+    {
+        public List<ExprNode> Arguments { get; private set; }
+
+        public SuperCtorCallStmt(List<ExprNode> arguments, SourceSpan span)
+            : base(span)
+        {
+            Arguments = arguments ?? new List<ExprNode>();
+        }
+    }
+
+    public sealed class SuperMethodCallExpr : ExprNode
+    {
+        public string MethodName { get; private set; }
+        public List<ExprNode> Arguments { get; private set; }
+
+        public SuperMethodCallExpr(string methodName, List<ExprNode> arguments, SourceSpan span)
+            : base(span)
+        {
+            MethodName = methodName ?? string.Empty;
             Arguments = arguments ?? new List<ExprNode>();
         }
     }

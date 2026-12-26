@@ -59,23 +59,23 @@ namespace Era.M1.Compiler.Lexer
             { "protected", TokenKind.KwProtected },
             { "interface", TokenKind.KwInterface },
             { "implements", TokenKind.KwImplements },
-            { "enum", TokenKind.KwEnum }
+            { "enum", TokenKind.KwEnum },
+            { "extends", TokenKind.KwExtends },
+            { "abstract", TokenKind.KwAbstract },
+            { "override", TokenKind.KwOverride },
+            { "super", TokenKind.KwSuper },
+            { "final", TokenKind.KwFinal }
         };
 
         private static readonly HashSet<string> ReservedFutureKeywords = new HashSet<string>(StringComparer.Ordinal)
         {
             "class",
             "Class",
-            "extends",
-            "abstract",
-            "override",
-            "super",
             "match",
             "async",
             "await",
             "package",
             "import",
-            "final",
             "own",
             "move",
             "borrow",
