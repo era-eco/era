@@ -432,7 +432,7 @@ function main {
 
 ## 9. OOP Phase A & Checking Your Code with `era check`
 
-> **Coming in the next preview release (`preview-0.2`).** Visibility, interfaces, enums, `is`/`as`, custom `toString()`, inheritance (`extends`, `override`, `super`, `abstract`, `final`), and `era check`/`era watch` are implemented on `preview-0.2`. `match` is planned and not yet released.
+> **Coming in the next preview release (`preview-0.2`).** Visibility, interfaces, enums, `is`/`as`, custom `toString()`, inheritance (`extends`, `override`, `super`, `abstract`, `final`), `match` expressions, generic `where T is Constraint` bounds, and `era check`/`era watch` are implemented on `preview-0.2`.
 
 ### Visibility, Interfaces, Enums, `is`/`as`, and `toString()`
 

@@ -342,7 +342,7 @@ function main {
 
 ## 10. OOP Phase A (Visibility, Interfaces, Enums, `is`/`as`, Object Methods)
 
-> **Status:** Implemented on `preview-0.2` (`.erab` v1.7 bytecode). Inheritance (`extends`, `override`, `super`, `abstract`, `final`) is also implemented on `preview-0.2` (Phase B); `match` and generic constraints (Phase C) are **planned / not yet released**.
+> **Status:** Implemented on `preview-0.2` (`.erab` v1.7 bytecode). All OOP phases are now implemented on `preview-0.2`: Phase A (visibility, interfaces, enums, `is`/`as`, `toString`/`equals`/`hash`), Phase B (`extends`, `override`, `super`, `abstract`, `final`), and Phase C (`match` expressions with enum exhaustiveness/type-binding/literals, and `where T is Constraint` generic constraints).
 
 - **Visibility:** Fields, constructors, and methods accept `public`, `private`, or `protected`. Accessing a `private` or `protected` member outside its declaring `type` is a compile-time error.
 - **Interfaces:** Declare contracts with `interface Name { function foo ... returns Type; }`. A `type` adopts one or more interfaces with `type T implements I1, I2 { ... }`. Missing methods or mismatched signatures are compile-time errors, and interfaces cannot be instantiated directly.
@@ -453,6 +453,6 @@ function main {
 
 ## 12. Reserved Future Keywords
 
-The lexer reserves these 11 keywords for upcoming features (such as `match` in [OOP_PROPOSAL_2026-12-20.md](decisions/OOP_PROPOSAL_2026-12-20.md)) and rejects them as identifiers today:
+The lexer reserves these 10 keywords for upcoming features and rejects them as identifiers today:
 
-`class`, `Class`, `match`, `async`, `await`, `package`, `import`, `own`, `move`, `borrow`, `with`
+`class`, `Class`, `async`, `await`, `package`, `import`, `own`, `move`, `borrow`, `with`
