@@ -869,3 +869,279 @@ type Collections {
         return best;
     }
 }
+
+type OrderedMap<K, V> {
+    StringMap<int> indexByKey;
+    List of K keyList;
+    List of V valList;
+
+    OrderedMap {
+        set indexByKey = new StringMap<int>();
+        set keyList = new List of K();
+        set valList = new List of V();
+    }
+
+    function put using K key and V value returns void {
+        String keyStr = key + "";
+        if indexByKey.containsKey(keyStr) {
+            int idx = indexByKey.get(keyStr);
+            valList.set(idx, value);
+            return;
+        }
+        indexByKey.put(keyStr, keyList.length);
+        keyList.add(key);
+        valList.add(value);
+    }
+
+    function get using K key returns V {
+        String keyStr = key + "";
+        if !indexByKey.containsKey(keyStr) {
+            List of V trap = new List of V();
+            return trap.get(0);
+        }
+        return valList.get(indexByKey.get(keyStr));
+    }
+
+    function getOrDefault using K key and V fallback returns V {
+        String keyStr = key + "";
+        if indexByKey.containsKey(keyStr) {
+            return valList.get(indexByKey.get(keyStr));
+        }
+        return fallback;
+    }
+
+    function containsKey using K key returns bool {
+        return indexByKey.containsKey(key + "");
+    }
+
+    function remove using K key returns bool {
+        String keyStr = key + "";
+        if !indexByKey.containsKey(keyStr) {
+            return false;
+        }
+        int idx = indexByKey.get(keyStr);
+        keyList.removeAt(idx);
+        valList.removeAt(idx);
+        indexByKey.remove(keyStr);
+        loop int i = idx; i < keyList.length; i++ {
+            indexByKey.put(keyList.get(i) + "", i);
+        }
+        return true;
+    }
+
+    function keys returns List of K {
+        return Collections.copy(keyList);
+    }
+
+    function values returns List of V {
+        return Collections.copy(valList);
+    }
+
+    function size returns int {
+        return keyList.length;
+    }
+
+    function isEmpty returns bool {
+        return keyList.length == 0;
+    }
+
+    function clear returns void {
+        indexByKey.clear();
+        keyList.clear();
+        valList.clear();
+    }
+}
+
+type Counter<T> {
+    Map<T, int> counts;
+    int totalCount;
+
+    Counter {
+        set counts = new Map<T, int>();
+        set totalCount = 0;
+    }
+
+    function increment using T item returns void {
+        incrementBy(item, 1);
+    }
+
+    function incrementBy using T item and int delta returns void {
+        int prev = counts.getOrDefault(item, 0);
+        counts.put(item, prev + delta);
+        set totalCount = totalCount + delta;
+    }
+
+    function count using T item returns int {
+        return counts.getOrDefault(item, 0);
+    }
+
+    function contains using T item returns bool {
+        return counts.containsKey(item);
+    }
+
+    function total returns int {
+        return totalCount;
+    }
+
+    function keys returns List of T {
+        return counts.keys();
+    }
+
+    function mostCommon using int k returns List of T {
+        List of T result = new List of T();
+        if k <= 0 || counts.isEmpty() {
+            return result;
+        }
+        List of T allKeys = counts.keys();
+        int n = allKeys.length;
+        loop int i = 1; i < n; i++ {
+            T curKey = allKeys.get(i);
+            int curCount = counts.get(curKey);
+            int j = i - 1;
+            loop j >= 0 && counts.get(allKeys.get(j)) < curCount {
+                allKeys.set(j + 1, allKeys.get(j));
+                j = j - 1;
+            }
+            allKeys.set(j + 1, curKey);
+        }
+        int limit = k;
+        if limit > n {
+            limit = n;
+        }
+        loop int i = 0; i < limit; i++ {
+            result.add(allKeys.get(i));
+        }
+        return result;
+    }
+
+    function size returns int {
+        return counts.size();
+    }
+
+    function clear returns void {
+        counts.clear();
+        set totalCount = 0;
+    }
+}
+
+type PriorityQueue<T> {
+    List of int priorities;
+    List of T values;
+    bool isMinHeap;
+
+    PriorityQueue using bool minHeap {
+        set priorities = new List of int();
+        set values = new List of T();
+        set isMinHeap = minHeap;
+    }
+
+    static function minQueue<E> returns PriorityQueue<E> {
+        return new PriorityQueue<E>(true);
+    }
+
+    static function maxQueue<E> returns PriorityQueue<E> {
+        return new PriorityQueue<E>(false);
+    }
+
+    function hasHigherPriority using int left and int right returns bool {
+        if isMinHeap {
+            return left < right;
+        }
+        return left > right;
+    }
+
+    function swapEntries using int i and int j returns void {
+        int tp = priorities.get(i);
+        priorities.set(i, priorities.get(j));
+        priorities.set(j, tp);
+        T tv = values.get(i);
+        values.set(i, values.get(j));
+        values.set(j, tv);
+    }
+
+    function siftUp using int idx returns void {
+        int i = idx;
+        loop i > 0 {
+            int parent = (i - 1) / 2;
+            if hasHigherPriority(priorities.get(i), priorities.get(parent)) {
+                swapEntries(i, parent);
+                i = parent;
+            } else {
+                break;
+            }
+        }
+    }
+
+    function siftDown using int idx returns void {
+        int i = idx;
+        int n = priorities.length;
+        loop true {
+            int left = 2 * i + 1;
+            int right = 2 * i + 2;
+            int best = i;
+            if left < n && hasHigherPriority(priorities.get(left), priorities.get(best)) {
+                best = left;
+            }
+            if right < n && hasHigherPriority(priorities.get(right), priorities.get(best)) {
+                best = right;
+            }
+            if best == i {
+                break;
+            }
+            swapEntries(i, best);
+            i = best;
+        }
+    }
+
+    function push using T value and int priority returns void {
+        priorities.add(priority);
+        values.add(value);
+        siftUp(priorities.length - 1);
+    }
+
+    function pop returns T throws StateError {
+        if values.length == 0 {
+            throw new StateError("PriorityQueue is empty");
+        }
+        T top = values.get(0);
+        int lastIdx = values.length - 1;
+        if lastIdx == 0 {
+            priorities.removeAt(0);
+            values.removeAt(0);
+            return top;
+        }
+        priorities.set(0, priorities.get(lastIdx));
+        values.set(0, values.get(lastIdx));
+        priorities.removeAt(lastIdx);
+        values.removeAt(lastIdx);
+        siftDown(0);
+        return top;
+    }
+
+    function peek returns T throws StateError {
+        if values.length == 0 {
+            throw new StateError("PriorityQueue is empty");
+        }
+        return values.get(0);
+    }
+
+    function peekPriority returns int throws StateError {
+        if priorities.length == 0 {
+            throw new StateError("PriorityQueue is empty");
+        }
+        return priorities.get(0);
+    }
+
+    function size returns int {
+        return values.length;
+    }
+
+    function isEmpty returns bool {
+        return values.length == 0;
+    }
+
+    function clear returns void {
+        priorities.clear();
+        values.clear();
+    }
+}
