@@ -21,8 +21,25 @@ namespace Era.Ude.Core
         public int Line { get; private set; }
         public int Column { get; private set; }
         public int Length { get; private set; }
+        public bool IsWarning { get; private set; }
+        public string Code { get; private set; }
+        public string Hint { get; private set; }
 
         public UdeDiagnostic(string phase, string message, string file, int line, int column, int length)
+            : this(phase, message, file, line, column, length, false, string.Empty, string.Empty)
+        {
+        }
+
+        public UdeDiagnostic(
+            string phase,
+            string message,
+            string file,
+            int line,
+            int column,
+            int length,
+            bool isWarning,
+            string code,
+            string hint)
         {
             Phase = phase ?? "error";
             Message = message ?? string.Empty;
@@ -30,17 +47,21 @@ namespace Era.Ude.Core
             Line = line > 0 ? line : 1;
             Column = column > 0 ? column : 1;
             Length = length > 0 ? length : 1;
+            IsWarning = isWarning;
+            Code = code ?? string.Empty;
+            Hint = hint ?? string.Empty;
         }
 
         public override string ToString()
         {
             return string.Format(
                 CultureInfo.InvariantCulture,
-                "{0}:{1}:{2}: {3} error: {4}",
+                "{0}:{1}:{2}: {3} {4}: {5}",
                 File,
                 Line,
                 Column,
                 Phase,
+                IsWarning ? "warning" : "error",
                 Message);
         }
     }
@@ -148,6 +169,32 @@ namespace Era.Ude.Core
                 ExtractSymbols(ast, result.Symbols);
 
                 ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
+                List<Diagnostic> filteredDiags = GuardianAnalyzer.ApplySuppressions(resolved.Diagnostics, safePath, safeSource);
+                bool hasError = false;
+                for (int d = 0; d < filteredDiags.Count; d++)
+                {
+                    Diagnostic diag = filteredDiags[d];
+                    if (diag == null) continue;
+                    bool isWarn = diag.Severity == DiagnosticSeverity.Warning;
+                    if (!isWarn) hasError = true;
+                    string msg = string.IsNullOrEmpty(diag.Hint) ? diag.Message : (diag.Message + " Hint: " + diag.Hint);
+                    result.Diagnostics.Add(new UdeDiagnostic(
+                        diag.Phase,
+                        msg,
+                        diag.Span.File,
+                        diag.Span.Line,
+                        diag.Span.Column,
+                        1,
+                        isWarn,
+                        diag.Code,
+                        diag.Hint));
+                }
+                if (hasError)
+                {
+                    result.Success = false;
+                    return result;
+                }
+
                 ErabModule module = BytecodeEmitter.Emit(resolved);
                 ErabValidator.Validate(module);
 

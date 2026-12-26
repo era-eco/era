@@ -62,6 +62,16 @@ namespace Era.M1.Vm
                 return HandleBuild(args);
             }
 
+            if (string.Equals(args[0], "check", StringComparison.Ordinal))
+            {
+                return HandleCheck(args, false);
+            }
+
+            if (string.Equals(args[0], "watch", StringComparison.Ordinal))
+            {
+                return HandleCheck(args, true);
+            }
+
             if (string.Equals(args[0], "run", StringComparison.Ordinal))
             {
                 return HandleRun(args, 1, true);
@@ -167,6 +177,113 @@ namespace Era.M1.Vm
                 : new string[] { inputPath };
 
             return InvokeCompiler(compilerArgs);
+        }
+
+        private static int HandleCheck(string[] args, bool watchMode)
+        {
+            string cmdName = watchMode ? "era watch" : "era check";
+            string usage = watchMode
+                ? "Usage: era watch [--strict] [--once] <file.era>"
+                : "Usage: era check [--strict] <file.era>";
+
+            if (args.Length == 1)
+            {
+                Console.Error.WriteLine(cmdName + ": error: missing input file");
+                Console.Error.WriteLine(usage);
+                return 2;
+            }
+
+            string inputPath = null;
+            bool strict = false;
+            bool once = false;
+
+            for (int i = 1; i < args.Length; i++)
+            {
+                string arg = args[i];
+                if (string.Equals(arg, "--help", StringComparison.Ordinal) ||
+                    string.Equals(arg, "-h", StringComparison.Ordinal))
+                {
+                    PrintHelp(Console.Out);
+                    return 0;
+                }
+                if (string.Equals(arg, "--strict", StringComparison.Ordinal))
+                {
+                    strict = true;
+                }
+                else if (watchMode && string.Equals(arg, "--once", StringComparison.Ordinal))
+                {
+                    once = true;
+                }
+                else if (arg != null && arg.Length > 0 && arg[0] == '-')
+                {
+                    Console.Error.WriteLine(cmdName + ": unknown option: " + arg);
+                    Console.Error.WriteLine(usage);
+                    return 2;
+                }
+                else if (inputPath != null)
+                {
+                    Console.Error.WriteLine(cmdName + ": error: unexpected argument: " + arg);
+                    Console.Error.WriteLine(usage);
+                    return 2;
+                }
+                else
+                {
+                    inputPath = arg;
+                }
+            }
+
+            if (string.IsNullOrEmpty(inputPath))
+            {
+                Console.Error.WriteLine(cmdName + ": error: missing input file");
+                Console.Error.WriteLine(usage);
+                return 2;
+            }
+
+            if (!File.Exists(inputPath))
+            {
+                Console.Error.WriteLine(cmdName + ": error: input file not found: " + inputPath);
+                return 2;
+            }
+
+            string[] compilerArgs = strict
+                ? new string[] { "--check", "--strict", inputPath }
+                : new string[] { "--check", inputPath };
+
+            int exitCode = InvokeCompiler(compilerArgs);
+            if (!watchMode || once)
+            {
+                return exitCode;
+            }
+
+            Console.Error.WriteLine(string.Format("[era watch] Watching '{0}' (press Ctrl+C to stop)...", inputPath));
+            DateTime lastWrite = File.GetLastWriteTimeUtc(inputPath);
+            long lastLength = new FileInfo(inputPath).Length;
+
+            while (true)
+            {
+                Thread.Sleep(350);
+                try
+                {
+                    if (!File.Exists(inputPath))
+                    {
+                        continue;
+                    }
+                    DateTime currentWrite = File.GetLastWriteTimeUtc(inputPath);
+                    long currentLength = new FileInfo(inputPath).Length;
+                    if (currentWrite != lastWrite || currentLength != lastLength)
+                    {
+                        lastWrite = currentWrite;
+                        lastLength = currentLength;
+                        Console.Error.WriteLine(string.Format("[era watch] {0:HH:mm:ss} Checking '{1}'...", DateTime.Now, inputPath));
+                        int code = InvokeCompiler(compilerArgs);
+                        Console.Error.WriteLine(code == 0 ? "[era watch] OK" : "[era watch] Issues found.");
+                    }
+                }
+                catch (IOException)
+                {
+                    // File may still be mid-save by editor; retry on next poll.
+                }
+            }
         }
 
         private static int HandleRun(string[] args, int startIndex, bool isRunSubcommand)
@@ -1336,6 +1453,8 @@ namespace Era.M1.Vm
             writer.WriteLine("Usage:");
             writer.WriteLine("  era run [options] <file.era|file.erab>");
             writer.WriteLine("  era build <file.era> [-o <out.erab>]");
+            writer.WriteLine("  era check [--strict] <file.era>");
+            writer.WriteLine("  era watch [--strict] <file.era>");
             writer.WriteLine("  era load <name> [--from <path|url>] [--sha256 <hex>] [--global]");
             writer.WriteLine("  era unload <name> [--global]");
             writer.WriteLine("  era cosmos <list|search|info|update|sync|doctor|clean|init|migrate> [options]");
@@ -1347,6 +1466,8 @@ namespace Era.M1.Vm
             writer.WriteLine("Commands:");
             writer.WriteLine("  run             Compile (if .era) and execute a program on the ERA VM");
             writer.WriteLine("  build           Compile a .era source file to .erab bytecode");
+            writer.WriteLine("  check           Run compiler and Guardian checks without writing bytecode");
+            writer.WriteLine("  watch           Re-run Guardian checks whenever the source file changes");
             writer.WriteLine("  load            Load a Nebula (package) or bundle into Cosmos (your environment)");
             writer.WriteLine("  unload          Remove a Nebula (package) from Cosmos");
             writer.WriteLine("  cosmos          Manage Nebulae (packages), Stars (modules), lockfiles, and diagnostics");

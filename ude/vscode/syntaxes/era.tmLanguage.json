@@ -29,7 +29,7 @@
       "patterns": [
         {
           "name": "keyword.control.era",
-          "match": "\\b(function|using|and|returns|return|print|end|if|else|loop|for|while|break|continue|use|type|set|new|of|static|const|true|false|null)\\b"
+          "match": "\\b(function|using|and|returns|return|print|end|if|else|loop|for|while|break|continue|use|type|interface|implements|enum|public|private|protected|is|as|set|new|of|static|const|try|catch|finally|throw|throws|fail|true|false|null)\\b"
         }
       ]
     },
@@ -37,7 +37,7 @@
       "patterns": [
         {
           "name": "storage.type.era",
-          "match": "\\b(int|long|float|double|bool|void|String|Integer|Long|Float|Double|Boolean|List|Map|Set|Collections)\\b"
+          "match": "\\b(byte|short|char|int|long|float|double|bool|void|String|Integer|Long|Float|Double|Boolean|List|Map|Set|Collections)\\b"
         }
       ]
     },

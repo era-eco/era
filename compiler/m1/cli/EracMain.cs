@@ -202,7 +202,8 @@ namespace Era.M1.Compiler.Cli
                 ProgramNode ast = ModuleLoader.LoadSource(source, inputPath);
 
                 ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
-                if (EmitDiagnostics(resolved.Diagnostics, inputPath, source, strictMode, lineCache))
+                List<Diagnostic> filteredDiags = GuardianAnalyzer.ApplySuppressions(resolved.Diagnostics, inputPath, source);
+                if (EmitDiagnostics(filteredDiags, inputPath, source, strictMode, lineCache))
                 {
                     if (!checkOnly)
                     {

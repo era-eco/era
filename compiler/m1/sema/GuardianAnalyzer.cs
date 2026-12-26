@@ -13,6 +13,120 @@ namespace Era.M1.Compiler.Sema
         public const string CodeUnusedVariable = "unused-variable";
         public const string CodeDivisionByZero = "division-by-zero";
         public const string CodeNegativeListIndex = "negative-list-index";
+        public const string CodePossiblyNull = "possibly-null";
+        public const string CodePossibleDivisionByZero = "possible-division-by-zero";
+        public const string CodePossibleListOutOfRange = "possible-list-out-of-range";
+
+        private sealed class FlowFacts
+        {
+            public readonly HashSet<int> PossiblyNullSlots = new HashSet<int>();
+            public readonly HashSet<int> PossiblyZeroSlots = new HashSet<int>();
+            public readonly Dictionary<int, int> KnownListLengths = new Dictionary<int, int>();
+
+            public FlowFacts Clone()
+            {
+                var copy = new FlowFacts();
+                foreach (int s in PossiblyNullSlots) copy.PossiblyNullSlots.Add(s);
+                foreach (int s in PossiblyZeroSlots) copy.PossiblyZeroSlots.Add(s);
+                foreach (KeyValuePair<int, int> kv in KnownListLengths) copy.KnownListLengths[kv.Key] = kv.Value;
+                return copy;
+            }
+
+            public void MergeFrom(FlowFacts other)
+            {
+                foreach (int s in other.PossiblyNullSlots) PossiblyNullSlots.Add(s);
+                foreach (int s in other.PossiblyZeroSlots) PossiblyZeroSlots.Add(s);
+                var toRemove = new List<int>();
+                foreach (KeyValuePair<int, int> kv in KnownListLengths)
+                {
+                    int otherLen;
+                    if (!other.KnownListLengths.TryGetValue(kv.Key, out otherLen) || otherLen != kv.Value)
+                    {
+                        toRemove.Add(kv.Key);
+                    }
+                }
+                for (int i = 0; i < toRemove.Count; i++) KnownListLengths.Remove(toRemove[i]);
+            }
+
+            public void ClearSlot(int slot)
+            {
+                PossiblyNullSlots.Remove(slot);
+                PossiblyZeroSlots.Remove(slot);
+                KnownListLengths.Remove(slot);
+            }
+        }
+
+        public static List<Diagnostic> ApplySuppressions(List<Diagnostic> diagnostics, string filePath, string sourceText)
+        {
+            if (diagnostics == null || diagnostics.Count == 0 || string.IsNullOrEmpty(sourceText))
+            {
+                return diagnostics ?? new List<Diagnostic>();
+            }
+            string[] lines = sourceText.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
+            var result = new List<Diagnostic>(diagnostics.Count);
+            for (int i = 0; i < diagnostics.Count; i++)
+            {
+                Diagnostic d = diagnostics[i];
+                if (d != null &&
+                    d.Severity == DiagnosticSeverity.Warning &&
+                    !string.IsNullOrEmpty(d.Code) &&
+                    (string.IsNullOrEmpty(filePath) || string.IsNullOrEmpty(d.Span.File) ||
+                     string.Equals(d.Span.File, filePath, StringComparison.OrdinalIgnoreCase)) &&
+                    IsSuppressedByComment(lines, d.Span.Line, d.Code))
+                {
+                    continue;
+                }
+                result.Add(d);
+            }
+            return result;
+        }
+
+        private static bool IsSuppressedByComment(string[] lines, int oneBasedLine, string code)
+        {
+            if (oneBasedLine >= 1 && oneBasedLine <= lines.Length && LineSuppressesCode(lines[oneBasedLine - 1], code))
+            {
+                return true;
+            }
+            if (oneBasedLine >= 2 && oneBasedLine - 1 <= lines.Length)
+            {
+                string prev = lines[oneBasedLine - 2].TrimStart();
+                if (prev.StartsWith("//", StringComparison.Ordinal) && LineSuppressesCode(prev, code))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool LineSuppressesCode(string line, string code)
+        {
+            int commentIdx = line.IndexOf("//", StringComparison.Ordinal);
+            if (commentIdx < 0)
+            {
+                return false;
+            }
+            string comment = line.Substring(commentIdx + 2).Trim();
+            const string prefix = "guardian:";
+            if (!comment.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            string rest = comment.Substring(prefix.Length).Trim();
+            const string ignoreVerb = "ignore";
+            if (!rest.StartsWith(ignoreVerb, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            string target = rest.Substring(ignoreVerb.Length).Trim();
+            if (target.Length == 0)
+            {
+                return false;
+            }
+            int spaceIdx = target.IndexOfAny(new char[] { ' ', '\t', ',' });
+            string firstToken = spaceIdx > 0 ? target.Substring(0, spaceIdx).Trim() : target;
+            return string.Equals(firstToken, code, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(firstToken, "all", StringComparison.OrdinalIgnoreCase);
+        }
 
         private sealed class LocalDeclInfo
         {
@@ -110,7 +224,8 @@ namespace Era.M1.Compiler.Sema
             var declaredSlots = new HashSet<int>();
             var readSlots = new HashSet<int>();
 
-            VisitBlock(fn.Body, fn.Arity, true, declaredLocals, declaredSlots, readSlots, findings);
+            var facts = new FlowFacts();
+            VisitBlock(fn.Body, fn.Arity, true, declaredLocals, declaredSlots, readSlots, facts, findings);
 
             for (int i = 0; i < declaredLocals.Count; i++)
             {
@@ -135,6 +250,7 @@ namespace Era.M1.Compiler.Sema
             List<LocalDeclInfo> declaredLocals,
             HashSet<int> declaredSlots,
             HashSet<int> readSlots,
+            FlowFacts facts,
             List<Diagnostic> findings)
         {
             if (statements == null)
@@ -143,7 +259,7 @@ namespace Era.M1.Compiler.Sema
             }
             for (int i = 0; i < statements.Count; i++)
             {
-                VisitStmt(statements[i], arity, reachable, declaredLocals, declaredSlots, readSlots, findings);
+                VisitStmt(statements[i], arity, reachable, declaredLocals, declaredSlots, readSlots, facts, findings);
             }
         }
 
@@ -154,6 +270,7 @@ namespace Era.M1.Compiler.Sema
             List<LocalDeclInfo> declaredLocals,
             HashSet<int> declaredSlots,
             HashSet<int> readSlots,
+            FlowFacts facts,
             List<Diagnostic> findings)
         {
             if (stmt == null)
@@ -163,65 +280,123 @@ namespace Era.M1.Compiler.Sema
 
             if (stmt is ResolvedReturnStmt)
             {
-                VisitExpr(((ResolvedReturnStmt)stmt).Value, reachable, readSlots, findings);
+                VisitExpr(((ResolvedReturnStmt)stmt).Value, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (stmt is ResolvedPrintStmt)
             {
-                VisitExpr(((ResolvedPrintStmt)stmt).Expr, reachable, readSlots, findings);
+                VisitExpr(((ResolvedPrintStmt)stmt).Expr, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (stmt is ResolvedAssignStmt)
             {
                 var assign = (ResolvedAssignStmt)stmt;
-                VisitExpr(assign.Value, reachable, readSlots, findings);
+                VisitExpr(assign.Value, reachable, readSlots, facts, findings);
                 if (assign.TargetSlot >= arity &&
                     !IsIgnoredLocalName(assign.Name) &&
                     declaredSlots.Add(assign.TargetSlot))
                 {
                     declaredLocals.Add(new LocalDeclInfo(assign.TargetSlot, assign.Name, assign.Span));
                 }
+                if (reachable)
+                {
+                    facts.ClearSlot(assign.TargetSlot);
+                    if (assign.Value is ResolvedNullExpr)
+                    {
+                        facts.PossiblyNullSlots.Add(assign.TargetSlot);
+                    }
+                    else if (IsZeroLiteral(assign.Value))
+                    {
+                        facts.PossiblyZeroSlots.Add(assign.TargetSlot);
+                    }
+                    else if (assign.Value is ResolvedNewListExpr)
+                    {
+                        facts.KnownListLengths[assign.TargetSlot] = 0;
+                    }
+                    else if (assign.Value is ResolvedListLiteralExpr)
+                    {
+                        var lit = (ResolvedListLiteralExpr)assign.Value;
+                        facts.KnownListLengths[assign.TargetSlot] = lit.Elements != null ? lit.Elements.Count : 0;
+                    }
+                    else if (assign.Value is ResolvedVarExpr)
+                    {
+                        int srcSlot = ((ResolvedVarExpr)assign.Value).Slot;
+                        if (facts.PossiblyNullSlots.Contains(srcSlot)) facts.PossiblyNullSlots.Add(assign.TargetSlot);
+                        if (facts.PossiblyZeroSlots.Contains(srcSlot)) facts.PossiblyZeroSlots.Add(assign.TargetSlot);
+                        int srcLen;
+                        if (facts.KnownListLengths.TryGetValue(srcSlot, out srcLen)) facts.KnownListLengths[assign.TargetSlot] = srcLen;
+                    }
+                }
                 return;
             }
 
             if (stmt is ResolvedExprStmt)
             {
-                VisitExpr(((ResolvedExprStmt)stmt).Expr, reachable, readSlots, findings);
+                VisitExpr(((ResolvedExprStmt)stmt).Expr, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (stmt is ResolvedSetFieldStmt)
             {
                 var sf = (ResolvedSetFieldStmt)stmt;
-                VisitExpr(sf.TargetObject, reachable, readSlots, findings);
-                VisitExpr(sf.Value, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(sf.TargetObject, reachable, facts, findings, "set field '" + sf.FieldName + "'");
+                VisitExpr(sf.TargetObject, reachable, readSlots, facts, findings);
+                VisitExpr(sf.Value, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (stmt is ResolvedThrowStmt)
             {
-                VisitExpr(((ResolvedThrowStmt)stmt).Value, reachable, readSlots, findings);
+                VisitExpr(((ResolvedThrowStmt)stmt).Value, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (stmt is ResolvedIfStmt)
             {
                 var ifs = (ResolvedIfStmt)stmt;
-                VisitExpr(ifs.Condition, reachable, readSlots, findings);
+                VisitExpr(ifs.Condition, reachable, readSlots, facts, findings);
                 bool thenReachable = reachable && !IsLiteralBool(ifs.Condition, false);
                 bool elseReachable = reachable && !IsLiteralBool(ifs.Condition, true);
-                VisitBlock(ifs.ThenBody, arity, thenReachable, declaredLocals, declaredSlots, readSlots, findings);
-                VisitBlock(ifs.ElseBody, arity, elseReachable, declaredLocals, declaredSlots, readSlots, findings);
+                FlowFacts thenFacts = facts.Clone();
+                FlowFacts elseFacts = facts.Clone();
+                ApplyNullConditionNarrowing(ifs.Condition, thenFacts, elseFacts);
+                ApplyZeroConditionNarrowing(ifs.Condition, thenFacts, elseFacts);
+                VisitBlock(ifs.ThenBody, arity, thenReachable, declaredLocals, declaredSlots, readSlots, thenFacts, findings);
+                VisitBlock(ifs.ElseBody, arity, elseReachable, declaredLocals, declaredSlots, readSlots, elseFacts, findings);
+                if (thenReachable && elseReachable)
+                {
+                    if (!ifs.ThenTerminates && !ifs.ElseTerminates)
+                    {
+                        thenFacts.MergeFrom(elseFacts);
+                        ReplaceFacts(facts, thenFacts);
+                    }
+                    else if (ifs.ThenTerminates && !ifs.ElseTerminates)
+                    {
+                        ReplaceFacts(facts, elseFacts);
+                    }
+                    else if (!ifs.ThenTerminates && ifs.ElseTerminates)
+                    {
+                        ReplaceFacts(facts, thenFacts);
+                    }
+                }
+                else if (thenReachable && !ifs.ThenTerminates)
+                {
+                    ReplaceFacts(facts, thenFacts);
+                }
+                else if (elseReachable && !ifs.ElseTerminates)
+                {
+                    ReplaceFacts(facts, elseFacts);
+                }
                 return;
             }
 
             if (stmt is ResolvedLoopStmt)
             {
                 var ls = (ResolvedLoopStmt)stmt;
-                VisitStmt(ls.Init, arity, reachable, declaredLocals, declaredSlots, readSlots, findings);
-                VisitExpr(ls.Condition, reachable, readSlots, findings);
+                VisitStmt(ls.Init, arity, reachable, declaredLocals, declaredSlots, readSlots, facts, findings);
+                VisitExpr(ls.Condition, reachable, readSlots, facts, findings);
 
                 if (reachable &&
                     IsLiteralBool(ls.Condition, true) &&
@@ -236,25 +411,98 @@ namespace Era.M1.Compiler.Sema
                         CodeInfiniteLoop));
                 }
 
+                // Loop body may mutate list lengths or reassign locals across iterations.
+                facts.KnownListLengths.Clear();
                 bool bodyReachable = reachable && !IsLiteralBool(ls.Condition, false);
-                VisitBlock(ls.Body, arity, bodyReachable, declaredLocals, declaredSlots, readSlots, findings);
-                VisitStmt(ls.Update, arity, bodyReachable, declaredLocals, declaredSlots, readSlots, findings);
+                FlowFacts bodyFacts = facts.Clone();
+                VisitBlock(ls.Body, arity, bodyReachable, declaredLocals, declaredSlots, readSlots, bodyFacts, findings);
+                VisitStmt(ls.Update, arity, bodyReachable, declaredLocals, declaredSlots, readSlots, bodyFacts, findings);
+                facts.MergeFrom(bodyFacts);
                 return;
             }
 
             if (stmt is ResolvedTryStmt)
             {
                 var ts = (ResolvedTryStmt)stmt;
-                VisitBlock(ts.TryBody, arity, reachable, declaredLocals, declaredSlots, readSlots, findings);
+                VisitBlock(ts.TryBody, arity, reachable, declaredLocals, declaredSlots, readSlots, facts.Clone(), findings);
                 if (ts.Catches != null)
                 {
                     for (int c = 0; c < ts.Catches.Count; c++)
                     {
-                        VisitBlock(ts.Catches[c].Body, arity, reachable, declaredLocals, declaredSlots, readSlots, findings);
+                        VisitBlock(ts.Catches[c].Body, arity, reachable, declaredLocals, declaredSlots, readSlots, facts.Clone(), findings);
                     }
                 }
-                VisitBlock(ts.FinallyBody, arity, reachable, declaredLocals, declaredSlots, readSlots, findings);
+                VisitBlock(ts.FinallyBody, arity, reachable, declaredLocals, declaredSlots, readSlots, facts, findings);
                 return;
+            }
+        }
+
+        private static void ReplaceFacts(FlowFacts dest, FlowFacts src)
+        {
+            dest.PossiblyNullSlots.Clear();
+            dest.PossiblyZeroSlots.Clear();
+            dest.KnownListLengths.Clear();
+            foreach (int s in src.PossiblyNullSlots) dest.PossiblyNullSlots.Add(s);
+            foreach (int s in src.PossiblyZeroSlots) dest.PossiblyZeroSlots.Add(s);
+            foreach (KeyValuePair<int, int> kv in src.KnownListLengths) dest.KnownListLengths[kv.Key] = kv.Value;
+        }
+
+        private static void ApplyNullConditionNarrowing(ResolvedExpr cond, FlowFacts thenFacts, FlowFacts elseFacts)
+        {
+            var bin = cond as ResolvedBinaryExpr;
+            if (bin == null) return;
+            ResolvedVarExpr varExpr = null;
+            if (bin.Left is ResolvedVarExpr && bin.Right is ResolvedNullExpr) varExpr = (ResolvedVarExpr)bin.Left;
+            else if (bin.Right is ResolvedVarExpr && bin.Left is ResolvedNullExpr) varExpr = (ResolvedVarExpr)bin.Right;
+            if (varExpr == null) return;
+
+            if (bin.Op == BinaryOp.Ne)
+            {
+                thenFacts.PossiblyNullSlots.Remove(varExpr.Slot);
+            }
+            else if (bin.Op == BinaryOp.Eq)
+            {
+                elseFacts.PossiblyNullSlots.Remove(varExpr.Slot);
+            }
+        }
+
+        private static void ApplyZeroConditionNarrowing(ResolvedExpr cond, FlowFacts thenFacts, FlowFacts elseFacts)
+        {
+            var bin = cond as ResolvedBinaryExpr;
+            if (bin == null) return;
+            ResolvedVarExpr varExpr = null;
+            if (bin.Left is ResolvedVarExpr && IsZeroLiteral(bin.Right)) varExpr = (ResolvedVarExpr)bin.Left;
+            else if (bin.Right is ResolvedVarExpr && IsZeroLiteral(bin.Left)) varExpr = (ResolvedVarExpr)bin.Right;
+            if (varExpr == null) return;
+
+            if (bin.Op == BinaryOp.Ne)
+            {
+                thenFacts.PossiblyZeroSlots.Remove(varExpr.Slot);
+            }
+            else if (bin.Op == BinaryOp.Eq)
+            {
+                elseFacts.PossiblyZeroSlots.Remove(varExpr.Slot);
+            }
+        }
+
+        private static void CheckPossiblyNullTarget(
+            ResolvedExpr target,
+            bool reachable,
+            FlowFacts facts,
+            List<Diagnostic> findings,
+            string action)
+        {
+            if (!reachable || target == null || facts == null) return;
+            var v = target as ResolvedVarExpr;
+            if (v != null && facts.PossiblyNullSlots.Contains(v.Slot))
+            {
+                findings.Add(new Diagnostic(
+                    "guardian",
+                    DiagnosticSeverity.Warning,
+                    string.Format(CultureInfo.InvariantCulture, "'{0}' may be null here when trying to {1}.", v.Name, action),
+                    v.Span,
+                    string.Format(CultureInfo.InvariantCulture, "Check 'if {0} != null' before using it, or give '{0}' a non-null value first.", v.Name),
+                    CodePossiblyNull));
             }
         }
 
@@ -262,6 +510,7 @@ namespace Era.M1.Compiler.Sema
             ResolvedExpr expr,
             bool reachable,
             HashSet<int> readSlots,
+            FlowFacts facts,
             List<Diagnostic> findings)
         {
             if (expr == null)
@@ -278,7 +527,7 @@ namespace Era.M1.Compiler.Sema
             if (expr is ResolvedBinaryExpr)
             {
                 var bin = (ResolvedBinaryExpr)expr;
-                VisitExpr(bin.Left, reachable, readSlots, findings);
+                VisitExpr(bin.Left, reachable, readSlots, facts, findings);
 
                 bool rightReachable = reachable;
                 if (bin.Op == BinaryOp.And && IsLiteralBool(bin.Left, false))
@@ -290,30 +539,44 @@ namespace Era.M1.Compiler.Sema
                     rightReachable = false;
                 }
 
-                VisitExpr(bin.Right, rightReachable, readSlots, findings);
+                VisitExpr(bin.Right, rightReachable, readSlots, facts, findings);
 
-                if (reachable && (bin.Op == BinaryOp.Div || bin.Op == BinaryOp.Mod) && IsZeroLiteral(bin.Right))
+                if (reachable && (bin.Op == BinaryOp.Div || bin.Op == BinaryOp.Mod))
                 {
-                    SourceSpan errSpan = bin.Right.Span.Line > 0 ? bin.Right.Span : bin.Span;
-                    if (bin.Op == BinaryOp.Div)
+                    if (IsZeroLiteral(bin.Right))
                     {
-                        findings.Add(new Diagnostic(
-                            "guardian",
-                            DiagnosticSeverity.Error,
-                            "Division by zero is not allowed because the divisor is always 0.",
-                            errSpan,
-                            "Use a non-zero divisor, or check that the value is not 0 before dividing.",
-                            CodeDivisionByZero));
+                        SourceSpan errSpan = bin.Right.Span.Line > 0 ? bin.Right.Span : bin.Span;
+                        if (bin.Op == BinaryOp.Div)
+                        {
+                            findings.Add(new Diagnostic(
+                                "guardian",
+                                DiagnosticSeverity.Error,
+                                "Division by zero is not allowed because the divisor is always 0.",
+                                errSpan,
+                                "Use a non-zero divisor, or check that the value is not 0 before dividing.",
+                                CodeDivisionByZero));
+                        }
+                        else
+                        {
+                            findings.Add(new Diagnostic(
+                                "guardian",
+                                DiagnosticSeverity.Error,
+                                "Modulo by zero is not allowed because the divisor is always 0.",
+                                errSpan,
+                                "Use a non-zero divisor with '%', or check that the value is not 0 first.",
+                                CodeDivisionByZero));
+                        }
                     }
-                    else
+                    else if (bin.Right is ResolvedVarExpr && facts.PossiblyZeroSlots.Contains(((ResolvedVarExpr)bin.Right).Slot))
                     {
+                        var divVar = (ResolvedVarExpr)bin.Right;
                         findings.Add(new Diagnostic(
                             "guardian",
-                            DiagnosticSeverity.Error,
-                            "Modulo by zero is not allowed because the divisor is always 0.",
-                            errSpan,
-                            "Use a non-zero divisor with '%', or check that the value is not 0 first.",
-                            CodeDivisionByZero));
+                            DiagnosticSeverity.Warning,
+                            string.Format(CultureInfo.InvariantCulture, "'{0}' may be 0 here during {1}.", divVar.Name, bin.Op == BinaryOp.Div ? "division" : "modulo"),
+                            divVar.Span.Line > 0 ? divVar.Span : bin.Span,
+                            string.Format(CultureInfo.InvariantCulture, "Check 'if {0} != 0' before this operation.", divVar.Name),
+                            CodePossibleDivisionByZero));
                     }
                 }
                 return;
@@ -322,189 +585,241 @@ namespace Era.M1.Compiler.Sema
             if (expr is ResolvedListGetExpr)
             {
                 var lg = (ResolvedListGetExpr)expr;
-                VisitExpr(lg.Target, reachable, readSlots, findings);
-                VisitExpr(lg.Index, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(lg.Target, reachable, facts, findings, "read from list");
+                VisitExpr(lg.Target, reachable, readSlots, facts, findings);
+                VisitExpr(lg.Index, reachable, readSlots, facts, findings);
 
                 long literalIndex;
-                if (reachable && TryGetLiteralInt64(lg.Index, out literalIndex) && literalIndex < 0)
+                if (reachable && TryGetLiteralInt64(lg.Index, out literalIndex))
                 {
                     var targetVar = lg.Target as ResolvedVarExpr;
-                    string message = targetVar != null
-                        ? string.Format(
-                            CultureInfo.InvariantCulture,
-                            "List index {0} on '{1}' is negative and will always be out of range.",
-                            literalIndex,
-                            targetVar.Name)
-                        : string.Format(
-                            CultureInfo.InvariantCulture,
-                            "List index {0} is negative and will always be out of range.",
-                            literalIndex);
+                    if (literalIndex < 0)
+                    {
+                        string message = targetVar != null
+                            ? string.Format(
+                                CultureInfo.InvariantCulture,
+                                "List index {0} on '{1}' is negative and will always be out of range.",
+                                literalIndex,
+                                targetVar.Name)
+                            : string.Format(
+                                CultureInfo.InvariantCulture,
+                                "List index {0} is negative and will always be out of range.",
+                                literalIndex);
 
-                    findings.Add(new Diagnostic(
-                        "guardian",
-                        DiagnosticSeverity.Error,
-                        message,
-                        lg.Span,
-                        "Positions in a list start at 0. Use an index of 0 or greater.",
-                        CodeNegativeListIndex));
+                        findings.Add(new Diagnostic(
+                            "guardian",
+                            DiagnosticSeverity.Error,
+                            message,
+                            lg.Span,
+                            "Positions in a list start at 0. Use an index of 0 or greater.",
+                            CodeNegativeListIndex));
+                    }
+                    else if (targetVar != null)
+                    {
+                        int knownLen;
+                        if (facts.KnownListLengths.TryGetValue(targetVar.Slot, out knownLen) && literalIndex >= knownLen)
+                        {
+                            findings.Add(new Diagnostic(
+                                "guardian",
+                                DiagnosticSeverity.Warning,
+                                string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "'{0}' may have fewer than {1} item(s) here (known length: {2}).",
+                                    targetVar.Name,
+                                    literalIndex + 1,
+                                    knownLen),
+                                lg.Span,
+                                string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "Positions in a list start at 0. Check '{0}.size' first, or loop with 'loop each item in {0}'.",
+                                    targetVar.Name),
+                                CodePossibleListOutOfRange));
+                        }
+                    }
                 }
                 return;
             }
 
             if (expr is ResolvedUnaryExpr)
             {
-                VisitExpr(((ResolvedUnaryExpr)expr).Operand, reachable, readSlots, findings);
+                VisitExpr(((ResolvedUnaryExpr)expr).Operand, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedRetagExpr)
             {
-                VisitExpr(((ResolvedRetagExpr)expr).Operand, reachable, readSlots, findings);
+                VisitExpr(((ResolvedRetagExpr)expr).Operand, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedConvertExpr)
             {
-                VisitExpr(((ResolvedConvertExpr)expr).Operand, reachable, readSlots, findings);
+                VisitExpr(((ResolvedConvertExpr)expr).Operand, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedTernaryExpr)
             {
                 var tern = (ResolvedTernaryExpr)expr;
-                VisitExpr(tern.Condition, reachable, readSlots, findings);
-                VisitExpr(tern.ThenExpr, reachable && !IsLiteralBool(tern.Condition, false), readSlots, findings);
-                VisitExpr(tern.ElseExpr, reachable && !IsLiteralBool(tern.Condition, true), readSlots, findings);
+                VisitExpr(tern.Condition, reachable, readSlots, facts, findings);
+                VisitExpr(tern.ThenExpr, reachable && !IsLiteralBool(tern.Condition, false), readSlots, facts, findings);
+                VisitExpr(tern.ElseExpr, reachable && !IsLiteralBool(tern.Condition, true), readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedCallExpr)
             {
-                VisitExprList(((ResolvedCallExpr)expr).Arguments, reachable, readSlots, findings);
+                VisitExprList(((ResolvedCallExpr)expr).Arguments, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedSyscallExpr)
             {
-                VisitExprList(((ResolvedSyscallExpr)expr).Arguments, reachable, readSlots, findings);
+                VisitExprList(((ResolvedSyscallExpr)expr).Arguments, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedLambdaExpr)
             {
-                VisitExprList(((ResolvedLambdaExpr)expr).Captures, reachable, readSlots, findings);
+                VisitExprList(((ResolvedLambdaExpr)expr).Captures, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedInvokeExpr)
             {
                 var inv = (ResolvedInvokeExpr)expr;
-                VisitExpr(inv.Target, reachable, readSlots, findings);
-                VisitExprList(inv.Arguments, reachable, readSlots, findings);
+                VisitExpr(inv.Target, reachable, readSlots, facts, findings);
+                VisitExprList(inv.Arguments, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedListLiteralExpr)
             {
-                VisitExprList(((ResolvedListLiteralExpr)expr).Elements, reachable, readSlots, findings);
+                VisitExprList(((ResolvedListLiteralExpr)expr).Elements, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedTypeCheckExpr)
             {
-                VisitExpr(((ResolvedTypeCheckExpr)expr).Target, reachable, readSlots, findings);
+                VisitExpr(((ResolvedTypeCheckExpr)expr).Target, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedNewObjectExpr)
             {
-                VisitExprList(((ResolvedNewObjectExpr)expr).Arguments, reachable, readSlots, findings);
+                VisitExprList(((ResolvedNewObjectExpr)expr).Arguments, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedGetFieldExpr)
             {
-                VisitExpr(((ResolvedGetFieldExpr)expr).TargetObject, reachable, readSlots, findings);
+                var gf = (ResolvedGetFieldExpr)expr;
+                CheckPossiblyNullTarget(gf.TargetObject, reachable, facts, findings, "read field '" + gf.FieldName + "'");
+                VisitExpr(gf.TargetObject, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedStringLenExpr)
             {
-                VisitExpr(((ResolvedStringLenExpr)expr).Target, reachable, readSlots, findings);
+                var sl = (ResolvedStringLenExpr)expr;
+                CheckPossiblyNullTarget(sl.Target, reachable, facts, findings, "read '.length'");
+                VisitExpr(sl.Target, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedStringByteAtExpr)
             {
                 var sba = (ResolvedStringByteAtExpr)expr;
-                VisitExpr(sba.Target, reachable, readSlots, findings);
-                VisitExpr(sba.Index, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(sba.Target, reachable, facts, findings, "call '.byteAt'");
+                VisitExpr(sba.Target, reachable, readSlots, facts, findings);
+                VisitExpr(sba.Index, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedStringSliceExpr)
             {
                 var ss = (ResolvedStringSliceExpr)expr;
-                VisitExpr(ss.Target, reachable, readSlots, findings);
-                VisitExpr(ss.Start, reachable, readSlots, findings);
-                VisitExpr(ss.Length, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(ss.Target, reachable, facts, findings, "call '.slice'");
+                VisitExpr(ss.Target, reachable, readSlots, facts, findings);
+                VisitExpr(ss.Start, reachable, readSlots, facts, findings);
+                VisitExpr(ss.Length, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedStringSubstringExpr)
             {
                 var sub = (ResolvedStringSubstringExpr)expr;
-                VisitExpr(sub.Target, reachable, readSlots, findings);
-                VisitExpr(sub.Start, reachable, readSlots, findings);
-                VisitExpr(sub.End, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(sub.Target, reachable, facts, findings, "call '.substring'");
+                VisitExpr(sub.Target, reachable, readSlots, facts, findings);
+                VisitExpr(sub.Start, reachable, readSlots, facts, findings);
+                VisitExpr(sub.End, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedStringEndsWithExpr)
             {
                 var ew = (ResolvedStringEndsWithExpr)expr;
-                VisitExpr(ew.Target, reachable, readSlots, findings);
-                VisitExpr(ew.Suffix, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(ew.Target, reachable, facts, findings, "call '.endsWith'");
+                VisitExpr(ew.Target, reachable, readSlots, facts, findings);
+                VisitExpr(ew.Suffix, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedListLenExpr)
             {
-                VisitExpr(((ResolvedListLenExpr)expr).Target, reachable, readSlots, findings);
+                var ll = (ResolvedListLenExpr)expr;
+                CheckPossiblyNullTarget(ll.Target, reachable, facts, findings, "read '.size'");
+                VisitExpr(ll.Target, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedListAddExpr)
             {
                 var la = (ResolvedListAddExpr)expr;
-                VisitExpr(la.Target, reachable, readSlots, findings);
-                VisitExpr(la.Item, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(la.Target, reachable, facts, findings, "call '.add'");
+                VisitExpr(la.Target, reachable, readSlots, facts, findings);
+                VisitExpr(la.Item, reachable, readSlots, facts, findings);
+                var tv = la.Target as ResolvedVarExpr;
+                int knownLen;
+                if (reachable && tv != null && facts.KnownListLengths.TryGetValue(tv.Slot, out knownLen))
+                {
+                    facts.KnownListLengths[tv.Slot] = knownLen + 1;
+                }
                 return;
             }
 
             if (expr is ResolvedListSetExpr)
             {
                 var ls = (ResolvedListSetExpr)expr;
-                VisitExpr(ls.Target, reachable, readSlots, findings);
-                VisitExpr(ls.Index, reachable, readSlots, findings);
-                VisitExpr(ls.Value, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(ls.Target, reachable, facts, findings, "call '.set'");
+                VisitExpr(ls.Target, reachable, readSlots, facts, findings);
+                VisitExpr(ls.Index, reachable, readSlots, facts, findings);
+                VisitExpr(ls.Value, reachable, readSlots, facts, findings);
                 return;
             }
 
             if (expr is ResolvedListInsertExpr)
             {
                 var li = (ResolvedListInsertExpr)expr;
-                VisitExpr(li.Target, reachable, readSlots, findings);
-                VisitExpr(li.Index, reachable, readSlots, findings);
-                VisitExpr(li.Value, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(li.Target, reachable, facts, findings, "call '.insert'");
+                VisitExpr(li.Target, reachable, readSlots, facts, findings);
+                VisitExpr(li.Index, reachable, readSlots, facts, findings);
+                VisitExpr(li.Value, reachable, readSlots, facts, findings);
+                var tv = li.Target as ResolvedVarExpr;
+                int knownLen;
+                if (reachable && tv != null && facts.KnownListLengths.TryGetValue(tv.Slot, out knownLen))
+                {
+                    facts.KnownListLengths[tv.Slot] = knownLen + 1;
+                }
                 return;
             }
 
             if (expr is ResolvedListIndexOfExpr)
             {
                 var lio = (ResolvedListIndexOfExpr)expr;
-                VisitExpr(lio.Target, reachable, readSlots, findings);
-                VisitExpr(lio.Item, reachable, readSlots, findings);
+                CheckPossiblyNullTarget(lio.Target, reachable, facts, findings, "call '.indexOf'");
+                VisitExpr(lio.Target, reachable, readSlots, facts, findings);
+                VisitExpr(lio.Item, reachable, readSlots, facts, findings);
                 return;
             }
         }
@@ -513,6 +828,7 @@ namespace Era.M1.Compiler.Sema
             List<ResolvedExpr> exprs,
             bool reachable,
             HashSet<int> readSlots,
+            FlowFacts facts,
             List<Diagnostic> findings)
         {
             if (exprs == null)
@@ -521,7 +837,7 @@ namespace Era.M1.Compiler.Sema
             }
             for (int i = 0; i < exprs.Count; i++)
             {
-                VisitExpr(exprs[i], reachable, readSlots, findings);
+                VisitExpr(exprs[i], reachable, readSlots, facts, findings);
             }
         }
 

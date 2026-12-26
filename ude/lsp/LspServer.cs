@@ -310,8 +310,12 @@ namespace Era.Ude.Lsp
 
                 var item = new Dictionary<string, object>();
                 item["range"] = range;
-                item["severity"] = 1; // Error
-                item["source"] = "erac (" + d.Phase + ")";
+                item["severity"] = d.IsWarning ? 2 : 1; // 1 = Error, 2 = Warning
+                if (!string.IsNullOrEmpty(d.Code))
+                {
+                    item["code"] = d.Code;
+                }
+                item["source"] = d.IsWarning ? "guardian" : ("erac (" + d.Phase + ")");
                 item["message"] = d.Message;
                 diags.Add(item);
             }
