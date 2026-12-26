@@ -974,6 +974,7 @@ static void validate_and_step_instruction(
     bool                    is_v12,
     bool                    is_v13,
     bool                    is_v14,
+    bool                    is_v17,
     uint16_t                reg_count,
     RegValueKind           *reg_kinds,
     int32_t                *reg_types,
@@ -1028,6 +1029,18 @@ static void validate_and_step_instruction(
             f_idx,
             ip,
             "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": Opcode 0x%02X requires .erab v1.4.",
+            f_idx,
+            ip,
+            (unsigned int)ins.op);
+        return;
+    }
+    if (!is_v17 && ins.op > (uint8_t)ERA_OP_PRINT_CHAR) {
+        add_diagnostic(
+            dc,
+            "ERAB_UNKNOWN_OPCODE",
+            f_idx,
+            ip,
+            "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": Opcode 0x%02X requires .erab v1.7.",
             f_idx,
             ip,
             (unsigned int)ins.op);
@@ -2047,6 +2060,60 @@ static void validate_and_step_instruction(
             }
             break;
 
+        case ERA_OP_ISTYPE:
+            if (ins.aux != 0u) {
+                add_diagnostic(dc, "ERAB_NONZERO_UNUSED_OPERAND", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": ISTYPE must have zero Aux operand.", f_idx, ip);
+            }
+            if ((uint32_t)ins.c >= module->type_count) {
+                add_diagnostic(dc, "ERAB_BAD_TYPE", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": ISTYPE type index out of bounds.", f_idx, ip);
+            }
+            if (ins.a >= reg_count) {
+                add_diagnostic(dc, "ERAB_REG_OUT_OF_BOUNDS", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": ISTYPE destination register out of bounds.", f_idx, ip);
+            }
+            if (ins.b >= reg_count) {
+                add_diagnostic(dc, "ERAB_REG_OUT_OF_BOUNDS", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": ISTYPE source register out of bounds.", f_idx, ip);
+            } else if (!skip_def_before_use && reg_kinds[ins.b] != REG_OBJECT_REF) {
+                add_diagnostic(dc, "ERAB_UNINITIALIZED_REG", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": ISTYPE source register must hold an initialized ObjectRef.", f_idx, ip);
+            }
+            if (!skip_def_before_use && ins.a < reg_count) {
+                reg_kinds[ins.a] = REG_BOOL;
+                if (reg_types != NULL) reg_types[ins.a] = -1;
+            }
+            break;
+
+        case ERA_OP_CASTTYPE:
+            if (ins.aux != 0u) {
+                add_diagnostic(dc, "ERAB_NONZERO_UNUSED_OPERAND", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": CASTTYPE must have zero Aux operand.", f_idx, ip);
+            }
+            if ((uint32_t)ins.c >= module->type_count) {
+                add_diagnostic(dc, "ERAB_BAD_TYPE", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": CASTTYPE type index out of bounds.", f_idx, ip);
+            }
+            if (ins.a >= reg_count) {
+                add_diagnostic(dc, "ERAB_REG_OUT_OF_BOUNDS", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": CASTTYPE destination register out of bounds.", f_idx, ip);
+            }
+            if (ins.b >= reg_count) {
+                add_diagnostic(dc, "ERAB_REG_OUT_OF_BOUNDS", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": CASTTYPE source register out of bounds.", f_idx, ip);
+            } else if (!skip_def_before_use && reg_kinds[ins.b] != REG_OBJECT_REF) {
+                add_diagnostic(dc, "ERAB_UNINITIALIZED_REG", f_idx, ip,
+                    "Invalid instruction in function %" PRId32 " at ip %" PRId32 ": CASTTYPE source register must hold an initialized ObjectRef.", f_idx, ip);
+            }
+            if (!skip_def_before_use && ins.a < reg_count) {
+                reg_kinds[ins.a] = REG_OBJECT_REF;
+                if (reg_types != NULL) {
+                    reg_types[ins.a] = ((uint32_t)ins.c < module->type_count) ? (int32_t)ins.c : -1;
+                }
+            }
+            break;
+
         case ERA_OP_HALT:
             *out_has_fallthrough = false;
             if (ins.aux != 0u || ins.a != 0u || ins.b != 0u || ins.c != 0u) {
@@ -2167,6 +2234,7 @@ static void validate_function_cfg(
     bool                    is_v12,
     bool                    is_v13,
     bool                    is_v14,
+    bool                    is_v17,
     DiagCollector          *dc)
 {
     uint16_t reg_count = fn->register_count;
@@ -2332,6 +2400,7 @@ static void validate_function_cfg(
             is_v12,
             is_v13,
             is_v14,
+            is_v17,
             reg_count,
             next_kinds,
             next_types,
@@ -2395,6 +2464,7 @@ static void validate_function_cfg(
             is_v12,
             is_v13,
             is_v14,
+            is_v17,
             reg_count,
             next_kinds,
             next_types,
@@ -2471,8 +2541,9 @@ bool era_erab_validate(
     bool is_v13 = false;
     bool is_v14 = false;
     bool is_v16 = false;
+    bool is_v17 = false;
     if (module->major_version != ERA_ERAB_MAJOR_VERSION ||
-        module->minor_version > ERA_ERAB_V16_MINOR_VERSION) {
+        module->minor_version > ERA_ERAB_V17_MINOR_VERSION) {
         add_diagnostic(
             &dc,
             "ERAB_BAD_VERSION",
@@ -2487,6 +2558,7 @@ bool era_erab_validate(
         is_v13 = (module->minor_version >= ERA_ERAB_V13_MINOR_VERSION);
         is_v14 = (module->minor_version >= ERA_ERAB_V14_MINOR_VERSION);
         is_v16 = (module->minor_version >= ERA_ERAB_V16_MINOR_VERSION);
+        is_v17 = (module->minor_version >= ERA_ERAB_V17_MINOR_VERSION);
     }
 
     if (module->flags != 0u) {
@@ -2736,7 +2808,7 @@ bool era_erab_validate(
                 (uint32_t)fn->register_count > limits->max_registers_per_function) {
                 continue;
             }
-            validate_function_cfg(module, fn, (int32_t)f_u, is_v11, is_v12, is_v13, is_v14, &dc);
+            validate_function_cfg(module, fn, (int32_t)f_u, is_v11, is_v12, is_v13, is_v14, is_v17, &dc);
         }
     }
 

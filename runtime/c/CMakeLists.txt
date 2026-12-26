@@ -16,6 +16,8 @@ endif()
 add_library(era_erab STATIC
     src/erab_reader.c
     src/erab_validator.c
+    src/gc.c
+    src/vm.c
 )
 target_include_directories(era_erab
     PUBLIC
@@ -25,6 +27,9 @@ target_include_directories(era_erab
 )
 target_compile_options(era_erab PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
 target_link_options(era_erab PUBLIC ${ERA_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(era_erab PUBLIC m)
+endif()
 
 add_executable(era-c
     src/era_c.c
@@ -56,4 +61,11 @@ if(BUILD_TESTING)
     target_compile_options(test_cli PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
     target_link_options(test_cli PRIVATE ${ERA_SANITIZE_FLAGS})
     add_test(NAME era_c_cli COMMAND test_cli $<TARGET_FILE:era-c>)
+
+    add_executable(test_vm_gc tests/test_vm_gc.c)
+    target_link_libraries(test_vm_gc PRIVATE era_erab)
+    target_include_directories(test_vm_gc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_vm_gc PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+    target_link_options(test_vm_gc PRIVATE ${ERA_SANITIZE_FLAGS})
+    add_test(NAME vm_gc COMMAND test_vm_gc)
 endif()

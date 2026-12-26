@@ -332,7 +332,7 @@ bool era_erab_deserialize(
     uint16_t major_version = read_u16_le(data, &offset);
     uint16_t minor_version = read_u16_le(data, &offset);
     if (major_version != ERA_ERAB_MAJOR_VERSION ||
-        minor_version > ERA_ERAB_V16_MINOR_VERSION) {
+        minor_version > ERA_ERAB_V17_MINOR_VERSION) {
         set_error(
             err_buf,
             err_cap,

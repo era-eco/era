@@ -1,6 +1,8 @@
 #include "era/erab.h"
+#include "era/vm.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void print_error_line(const char *msg) {
@@ -44,19 +46,48 @@ static bool load_and_validate(const char *path, EraErabModule *mod, char *err_bu
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        print_error_line("usage: era-c <validate|dump> <file.erab>");
+    if (argc < 3) {
+        print_error_line("usage: era-c <validate|dump|run> [options] <file.erab>");
         return 1;
     }
 
     const char *cmd = argv[1];
-    const char *path = argv[2];
     bool is_validate = (strcmp(cmd, "validate") == 0);
     bool is_dump = (strcmp(cmd, "dump") == 0);
+    bool is_run = (strcmp(cmd, "run") == 0);
 
-    if (!is_validate && !is_dump) {
-        print_error_line("unknown command (expected 'validate' or 'dump')");
+    if (!is_validate && !is_dump && !is_run) {
+        print_error_line("unknown command (expected 'validate', 'dump', or 'run')");
         return 1;
+    }
+
+    EraVmOptions vm_opts = era_vm_options_default();
+    const char *path = NULL;
+    if (is_run) {
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--gc-stress") == 0) {
+                vm_opts.gc_stress = true;
+            } else if (strcmp(argv[i], "--verify-heap") == 0) {
+                vm_opts.verify_heap = true;
+            } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
+                vm_opts.max_steps = (uint64_t)strtoull(argv[++i], NULL, 10);
+            } else if (path == NULL) {
+                path = argv[i];
+            } else {
+                print_error_line("unexpected argument to 'era-c run'");
+                return 1;
+            }
+        }
+        if (path == NULL) {
+            print_error_line("missing .erab file for 'era-c run'");
+            return 1;
+        }
+    } else {
+        if (argc != 3) {
+            print_error_line("usage: era-c <validate|dump> <file.erab>");
+            return 1;
+        }
+        path = argv[2];
     }
 
     EraErabModule mod;
@@ -75,6 +106,15 @@ int main(int argc, char **argv) {
             print_error_line("failed to write dump output");
             return 1;
         }
+    } else if (is_run) {
+        EraVmResult res;
+        bool ok = era_vm_execute(&mod, &vm_opts, &res);
+        era_erab_module_free(&mod);
+        if (!ok) {
+            print_error_line(res.error_message);
+            return 1;
+        }
+        return res.exit_code;
     }
 
     era_erab_module_free(&mod);

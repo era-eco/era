@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-/* Format versions supported by the C# loader (v1.0 through v1.6). */
+/* Format versions supported by the C# loader (v1.0 through v1.7). */
 #define ERA_ERAB_MAJOR_VERSION      1u
 #define ERA_ERAB_V10_MINOR_VERSION  0u
 #define ERA_ERAB_V11_MINOR_VERSION  1u
@@ -19,6 +19,7 @@ extern "C" {
 #define ERA_ERAB_V14_MINOR_VERSION  4u
 #define ERA_ERAB_V15_MINOR_VERSION  5u
 #define ERA_ERAB_V16_MINOR_VERSION  6u
+#define ERA_ERAB_V17_MINOR_VERSION  7u
 
 #define ERA_ERAB_HEADER_SIZE        32u
 #define ERA_ERAB_MAX_FILE_BYTES_CAP (16u * 1024u * 1024u)
@@ -122,7 +123,11 @@ typedef enum EraOpcode {
 
     /* v1.4 exception handling and char output */
     ERA_OP_THROW         = 0x57,
-    ERA_OP_PRINT_CHAR    = 0x58
+    ERA_OP_PRINT_CHAR    = 0x58,
+
+    /* v1.7 OOP Phase A runtime type check and checked cast */
+    ERA_OP_ISTYPE        = 0x59,
+    ERA_OP_CASTTYPE      = 0x5A
 } EraOpcode;
 
 typedef enum EraConstTag {

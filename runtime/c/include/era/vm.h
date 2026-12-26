@@ -1,0 +1,45 @@
+#ifndef ERA_VM_H
+#define ERA_VM_H
+
+#include "era/erab.h"
+#include "era/gc.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define ERA_VM_DEFAULT_MAX_STEPS    10000000ULL
+#define ERA_VM_MAX_STACK_DEPTH      1024u
+
+typedef struct EraVmOptions {
+    uint64_t max_steps;
+    size_t   max_heap_bytes;
+    bool     gc_stress;
+    bool     verify_heap;
+    FILE    *stdout_file;
+    FILE    *stderr_file;
+    int      argc;
+    char   **argv;
+} EraVmOptions;
+
+typedef struct EraVmResult {
+    bool     ok;
+    bool     exited_explicitly;
+    int      exit_code;
+    uint64_t steps_executed;
+    char     error_message[512];
+} EraVmResult;
+
+EraVmOptions era_vm_options_default(void);
+bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, EraVmResult *out_result);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ERA_VM_H */
