@@ -1,3 +1,5 @@
+param([switch]$InMemory)
+
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -40,14 +42,26 @@ foreach ($glob in $SourceGlobs) {
     }
 }
 
-& $CscPath /nologo /optimize+ /warn:4 /warnaserror+ /utf8output "/out:$TestExe" $SourceFiles
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to compile $TestExe (exit code $LASTEXITCODE)"
-    exit $LASTEXITCODE
-}
+if ($InMemory) {
+    # Focused Windows PowerShell runs only need the assembly that runs the tests.
+    # Avoid rebuilding the shared m1_tests.exe, which can be locked between runs.
+    $options = New-Object System.CodeDom.Compiler.CompilerParameters
+    $options.ReferencedAssemblies.AddRange([string[]]@('System.dll', 'System.Core.dll'))
+    $options.GenerateInMemory = $true
+    $options.WarningLevel = 4
+    $options.TreatWarningsAsErrors = $true
+    $options.CompilerOptions = '/optimize+ /langversion:5'
+    Add-Type -Path $SourceFiles -CompilerParameters $options -ErrorAction Stop
+} else {
+    & $CscPath /nologo /optimize+ /warn:4 /warnaserror+ /utf8output "/out:$TestExe" $SourceFiles
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to compile $TestExe (exit code $LASTEXITCODE)"
+        exit $LASTEXITCODE
+    }
 
-if (-not ('Era.M1.Tests.TestRunner' -as [type])) {
-    Add-Type -Path $SourceFiles -ErrorAction Stop
+    if (-not ('Era.M1.Tests.TestRunner' -as [type])) {
+        Add-Type -Path $SourceFiles -ErrorAction Stop
+    }
 }
 
 $testArgs = [string[]]$args

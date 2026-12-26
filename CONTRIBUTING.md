@@ -52,6 +52,8 @@ The WPF desktop UDE (`ude/desktop/`) is Windows-only and excluded on Linux CI (s
 
 ### Windows (PowerShell)
 
+For quick feedback, run `.\check.cmd list` from the repository root, then use a class name (`.\check.cmd LoopSyntaxTests`) or part of a method name (`.\check.cmd CountingLoops`). The core runner reports a failure if no tests match. See the [solo workflow](project-management/SOLO_WORKFLOW.md) for an example.
+
 Run the suites **one at a time**:
 
 ```powershell
