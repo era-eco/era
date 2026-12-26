@@ -1,6 +1,11 @@
+#if !defined(_POSIX_C_SOURCE) && (defined(__unix__) || defined(__APPLE__))
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "era/vm.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <math.h>
@@ -8,6 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/stat.h>
+#endif
 
 typedef struct CallFrame {
     uint32_t  func_index;
@@ -330,6 +339,164 @@ static bool unwind_exception(VmState *vm, EraValue thrown) {
     return false;
 }
 
+static const EraStringObj *require_string(VmState *vm, EraValue v, const char *err_msg) {
+    if (v.kind != (uint8_t)ERA_VAL_OBJECT_REF ||
+        v.as.obj == NULL ||
+        v.as.obj->kind != (uint8_t)ERA_OBJ_STRING) {
+        vm_set_error(vm, err_msg);
+        return NULL;
+    }
+    return (const EraStringObj *)v.as.obj;
+}
+
+static EraListObj *require_list(VmState *vm, EraValue v, const char *err_msg) {
+    if (v.kind != (uint8_t)ERA_VAL_OBJECT_REF ||
+        v.as.obj == NULL ||
+        v.as.obj->kind != (uint8_t)ERA_OBJ_LIST) {
+        vm_set_error(vm, err_msg);
+        return NULL;
+    }
+    return (EraListObj *)v.as.obj;
+}
+
+static bool is_ascii_space(unsigned char ch) {
+    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\v' || ch == '\f';
+}
+
+static uint32_t utf8_seq_len(const char *data, uint32_t len, uint32_t pos) {
+    unsigned char b = (unsigned char)data[pos];
+    uint32_t step = 1u;
+    if ((b & 0xE0u) == 0xC0u) step = 2u;
+    else if ((b & 0xF0u) == 0xE0u) step = 3u;
+    else if ((b & 0xF8u) == 0xF0u) step = 4u;
+    if (step > len - pos) step = 1u;
+    for (uint32_t k = 1u; k < step; k++) {
+        if (((unsigned char)data[pos + k] & 0xC0u) != 0x80u) {
+            return 1u;
+        }
+    }
+    return step;
+}
+
+static bool parse_strict_i64(const EraStringObj *s, int64_t *out_val) {
+    if (s == NULL) return false;
+    uint32_t start = 0u;
+    uint32_t end = s->byte_len;
+    while (start < end && is_ascii_space((unsigned char)s->data[start])) start++;
+    while (end > start && is_ascii_space((unsigned char)s->data[end - 1u])) end--;
+    if (start == end) return false;
+
+    uint32_t idx = start;
+    bool neg = false;
+    if (s->data[idx] == '+') {
+        idx++;
+    } else if (s->data[idx] == '-') {
+        neg = true;
+        idx++;
+    }
+    if (idx == end) return false;
+
+    uint64_t limit = neg ? ((uint64_t)INT64_MAX + 1ULL) : (uint64_t)INT64_MAX;
+    uint64_t acc = 0ULL;
+    while (idx < end) {
+        unsigned char ch = (unsigned char)s->data[idx++];
+        if (ch < '0' || ch > '9') return false;
+        uint64_t digit = (uint64_t)(ch - '0');
+        if (acc > (limit - digit) / 10ULL) return false;
+        acc = acc * 10ULL + digit;
+    }
+    if (neg) {
+        *out_val = (acc == ((uint64_t)INT64_MAX + 1ULL)) ? INT64_MIN : -(int64_t)acc;
+    } else {
+        *out_val = (int64_t)acc;
+    }
+    return true;
+}
+
+static bool parse_strict_f64(const EraStringObj *s, double *out_val) {
+    if (s == NULL) return false;
+    uint32_t start = 0u;
+    uint32_t end = s->byte_len;
+    while (start < end && is_ascii_space((unsigned char)s->data[start])) start++;
+    while (end > start && is_ascii_space((unsigned char)s->data[end - 1u])) end--;
+    if (start == end) return false;
+
+    uint32_t idx = start;
+    if (s->data[idx] == '+' || s->data[idx] == '-') {
+        idx++;
+    }
+    bool has_digits = false;
+    while (idx < end && s->data[idx] >= '0' && s->data[idx] <= '9') {
+        has_digits = true;
+        idx++;
+    }
+    if (idx < end && s->data[idx] == '.') {
+        idx++;
+        while (idx < end && s->data[idx] >= '0' && s->data[idx] <= '9') {
+            has_digits = true;
+            idx++;
+        }
+    }
+    if (!has_digits) return false;
+    if (idx < end && (s->data[idx] == 'e' || s->data[idx] == 'E')) {
+        idx++;
+        if (idx < end && (s->data[idx] == '+' || s->data[idx] == '-')) {
+            idx++;
+        }
+        bool has_exp_digits = false;
+        while (idx < end && s->data[idx] >= '0' && s->data[idx] <= '9') {
+            has_exp_digits = true;
+            idx++;
+        }
+        if (!has_exp_digits) return false;
+    }
+    if (idx != end) return false;
+
+    uint32_t len = end - start;
+    char stack_buf[128];
+    char *buf = stack_buf;
+    if (len >= sizeof(stack_buf)) {
+        buf = (char *)malloc((size_t)len + 1u);
+        if (buf == NULL) return false;
+    }
+    memcpy(buf, s->data + start, len);
+    buf[len] = '\0';
+
+    errno = 0;
+    char *endp = NULL;
+    double parsed = strtod(buf, &endp);
+    bool ok = (endp == buf + len) && isfinite(parsed);
+    if (buf != stack_buf) {
+        free(buf);
+    }
+    if (!ok) return false;
+    *out_val = parsed;
+    return true;
+}
+
+static bool split_epoch_ms_to_utc(int64_t epoch_ms, struct tm *out_tm, int32_t *out_ms) {
+    int64_t sec = epoch_ms / 1000;
+    int64_t rem = epoch_ms % 1000;
+    if (rem < 0) {
+        if (sec == INT64_MIN) return false;
+        sec -= 1;
+        rem += 1000;
+    }
+    time_t tt = (time_t)sec;
+    if ((int64_t)tt != sec) return false;
+#if defined(__unix__) || defined(__APPLE__)
+    if (gmtime_r(&tt, out_tm) == NULL) return false;
+#else
+    struct tm *tmp = gmtime(&tt);
+    if (tmp == NULL) return false;
+    *out_tm = *tmp;
+#endif
+    int64_t year = (int64_t)out_tm->tm_year + 1900;
+    if (year < 1 || year > 9999) return false;
+    *out_ms = (int32_t)rem;
+    return true;
+}
+
 static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
     EraValue *regs = cf->regs;
     uint16_t id = ins.b;
@@ -380,6 +547,172 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             return true;
         }
+        case 10: { /* _file_exists */
+            const EraStringObj *path = require_string(vm, regs[c], "file_exists requires non-null path.");
+            if (path == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                regs[ins.a] = era_val_bool(false);
+                return true;
+            }
+#if defined(__unix__) || defined(__APPLE__)
+            struct stat st;
+            bool exists = (stat(path->data, &st) == 0 && S_ISREG(st.st_mode));
+#else
+            FILE *fp = fopen(path->data, "rb");
+            bool exists = (fp != NULL);
+            if (fp != NULL) fclose(fp);
+#endif
+            regs[ins.a] = era_val_bool(exists);
+            return true;
+        }
+        case 11: { /* _file_read_text */
+            const EraStringObj *path = require_string(vm, regs[c], "file_read_text requires non-null path.");
+            if (path == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                vm_set_error(vm, "File I/O error: path contains NUL byte.");
+                return false;
+            }
+            FILE *fp = fopen(path->data, "rb");
+            if (fp == NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "File I/O error: %s", strerror(errno));
+                vm_set_error(vm, msg);
+                return false;
+            }
+            size_t cap = 4096u;
+            size_t len = 0u;
+            char *buf = (char *)malloc(cap);
+            if (buf == NULL) {
+                fclose(fp);
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            for (;;) {
+                if (len == cap) {
+                    if (cap >= (size_t)UINT32_MAX) {
+                        free(buf);
+                        fclose(fp);
+                        vm_set_error(vm, "File I/O error: file is too large.");
+                        return false;
+                    }
+                    size_t new_cap = (cap > (size_t)UINT32_MAX / 2u) ? (size_t)UINT32_MAX : cap * 2u;
+                    char *nbuf = (char *)realloc(buf, new_cap);
+                    if (nbuf == NULL) {
+                        free(buf);
+                        fclose(fp);
+                        vm_set_error(vm, "Out of memory.");
+                        return false;
+                    }
+                    buf = nbuf;
+                    cap = new_cap;
+                }
+                size_t n = fread(buf + len, 1u, cap - len, fp);
+                len += n;
+                if (n == 0u) break;
+            }
+            int read_err = ferror(fp);
+            fclose(fp);
+            if (read_err) {
+                free(buf);
+                vm_set_error(vm, "File I/O error: failed to read file.");
+                return false;
+            }
+            const char *payload = buf;
+            size_t payload_len = len;
+            if (payload_len >= 3u &&
+                (unsigned char)payload[0] == 0xEFu &&
+                (unsigned char)payload[1] == 0xBBu &&
+                (unsigned char)payload[2] == 0xBFu) {
+                payload += 3u;
+                payload_len -= 3u;
+            }
+            if (payload_len > (size_t)UINT32_MAX) {
+                free(buf);
+                vm_set_error(vm, "File I/O error: file is too large.");
+                return false;
+            }
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, payload, (uint32_t)payload_len, vm_scan_roots, vm);
+            free(buf);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 12: /* _file_write_text */
+        case 13: { /* _file_append_text */
+            const char *mode = (id == 12) ? "wb" : "ab";
+            const EraStringObj *path = require_string(
+                vm,
+                regs[c],
+                (id == 12) ? "file_write_text requires non-null path." : "file_append_text requires non-null path.");
+            if (path == NULL) return false;
+            const EraStringObj *content = require_string(
+                vm,
+                regs[c + 1u],
+                (id == 12) ? "file_write_text requires non-null content." : "file_append_text requires non-null content.");
+            if (content == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                vm_set_error(vm, "File I/O error: path contains NUL byte.");
+                return false;
+            }
+            FILE *fp = fopen(path->data, mode);
+            if (fp == NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "File I/O error: %s", strerror(errno));
+                vm_set_error(vm, msg);
+                return false;
+            }
+            bool ok = true;
+            if (content->byte_len > 0u) {
+                size_t written = fwrite(content->data, 1u, content->byte_len, fp);
+                if (written != content->byte_len) ok = false;
+            }
+            if (ok && fflush(fp) != 0) ok = false;
+            if (fclose(fp) != 0) ok = false;
+            if (!ok) {
+                vm_set_error(vm, "File I/O error: failed to write file.");
+                return false;
+            }
+            return true;
+        }
+        case 14: { /* _file_delete */
+            const EraStringObj *path = require_string(vm, regs[c], "file_delete requires non-null path.");
+            if (path == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                vm_set_error(vm, "File I/O error: path contains NUL byte.");
+                return false;
+            }
+#if defined(__unix__) || defined(__APPLE__)
+            struct stat st;
+            if (stat(path->data, &st) != 0) {
+                if (errno == ENOENT || errno == ENOTDIR) {
+                    regs[ins.a] = era_val_bool(false);
+                    return true;
+                }
+                char msg[256];
+                snprintf(msg, sizeof(msg), "File I/O error: %s", strerror(errno));
+                vm_set_error(vm, msg);
+                return false;
+            }
+            if (S_ISDIR(st.st_mode)) {
+                regs[ins.a] = era_val_bool(false);
+                return true;
+            }
+#endif
+            if (remove(path->data) == 0) {
+                regs[ins.a] = era_val_bool(true);
+                return true;
+            }
+            if (errno == ENOENT) {
+                regs[ins.a] = era_val_bool(false);
+                return true;
+            }
+            {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "File I/O error: %s", strerror(errno));
+                vm_set_error(vm, msg);
+                return false;
+            }
+        }
         case 17: regs[ins.a] = era_val_number(sqrt(regs[c].as.number)); return true;
         case 18: regs[ins.a] = era_val_number(pow(regs[c].as.number, regs[c + 1u].as.number)); return true;
         case 19: regs[ins.a] = era_val_number(sin(regs[c].as.number)); return true;
@@ -407,6 +740,49 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
         case 30: { /* _str_from_byte */
             char ch = (char)((uint8_t)regs[c].as.number);
             EraStringObj *s = era_gc_alloc_string(&vm->heap, &ch, 1u, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 31: { /* _str_join */
+            const EraListObj *list = require_list(vm, regs[c], "str_join requires non-null List<string>.");
+            if (list == NULL) return false;
+            const EraStringObj *sep = require_string(vm, regs[c + 1u], "str_join requires non-null separator string.");
+            if (sep == NULL) return false;
+            size_t total = 0u;
+            for (uint32_t i = 0u; i < list->len; i++) {
+                const EraStringObj *part = require_string(vm, list->items[i], "str_join elements must be non-null strings.");
+                if (part == NULL) return false;
+                if (i > 0u) {
+                    if (sep->byte_len > SIZE_MAX - total) { vm_set_error(vm, "Out of memory."); return false; }
+                    total += (size_t)sep->byte_len;
+                }
+                if (part->byte_len > SIZE_MAX - total) { vm_set_error(vm, "Out of memory."); return false; }
+                total += (size_t)part->byte_len;
+            }
+            if (total > (size_t)UINT32_MAX) { vm_set_error(vm, "Out of memory."); return false; }
+            if (total == 0u) {
+                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&empty->header);
+                return true;
+            }
+            char *tmp = (char *)malloc(total);
+            if (tmp == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            size_t pos = 0u;
+            for (uint32_t i = 0u; i < list->len; i++) {
+                if (i > 0u && sep->byte_len > 0u) {
+                    memcpy(tmp + pos, sep->data, sep->byte_len);
+                    pos += (size_t)sep->byte_len;
+                }
+                const EraStringObj *part = (const EraStringObj *)list->items[i].as.obj;
+                if (part->byte_len > 0u) {
+                    memcpy(tmp + pos, part->data, part->byte_len);
+                    pos += (size_t)part->byte_len;
+                }
+            }
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, tmp, (uint32_t)total, vm_scan_roots, vm);
+            free(tmp);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
             regs[ins.a] = era_val_obj(&s->header);
             return true;
@@ -445,6 +821,329 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             regs[ins.a] = era_val_obj(&s->header);
             return true;
         }
+        case 36: { /* _str_upper */
+            const EraStringObj *src = require_string(vm, regs[c], "str_upper requires non-null string.");
+            if (src == NULL) return false;
+            if (src->byte_len == 0u) {
+                EraStringObj *s = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&s->header);
+                return true;
+            }
+            char *tmp = (char *)malloc(src->byte_len);
+            if (tmp == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            for (uint32_t i = 0u; i < src->byte_len; i++) {
+                unsigned char ch = (unsigned char)src->data[i];
+                tmp[i] = (ch >= 'a' && ch <= 'z') ? (char)(ch - ('a' - 'A')) : (char)ch;
+            }
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, tmp, src->byte_len, vm_scan_roots, vm);
+            free(tmp);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 37: { /* _str_lower */
+            const EraStringObj *src = require_string(vm, regs[c], "str_lower requires non-null string.");
+            if (src == NULL) return false;
+            if (src->byte_len == 0u) {
+                EraStringObj *s = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&s->header);
+                return true;
+            }
+            char *tmp = (char *)malloc(src->byte_len);
+            if (tmp == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            for (uint32_t i = 0u; i < src->byte_len; i++) {
+                unsigned char ch = (unsigned char)src->data[i];
+                tmp[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch + ('a' - 'A')) : (char)ch;
+            }
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, tmp, src->byte_len, vm_scan_roots, vm);
+            free(tmp);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 38: { /* _str_trim */
+            const EraStringObj *src = require_string(vm, regs[c], "str_trim requires non-null string.");
+            if (src == NULL) return false;
+            uint32_t start = 0u;
+            uint32_t end = src->byte_len;
+            while (start < end && is_ascii_space((unsigned char)src->data[start])) start++;
+            while (end > start && is_ascii_space((unsigned char)src->data[end - 1u])) end--;
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, src->data + start, end - start, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 39: { /* _str_replace */
+            const EraStringObj *src = require_string(vm, regs[c], "str_replace requires non-null string.");
+            if (src == NULL) return false;
+            const EraStringObj *old_s = require_string(vm, regs[c + 1u], "str_replace requires non-null target string.");
+            if (old_s == NULL) return false;
+            const EraStringObj *new_s = require_string(vm, regs[c + 2u], "str_replace requires non-null replacement string.");
+            if (new_s == NULL) return false;
+            if (old_s->byte_len == 0u || old_s->byte_len > src->byte_len) {
+                EraStringObj *copy = era_gc_alloc_string(&vm->heap, src->data, src->byte_len, vm_scan_roots, vm);
+                if (copy == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&copy->header);
+                return true;
+            }
+            size_t matches = 0u;
+            uint32_t i = 0u;
+            uint32_t max_start = src->byte_len - old_s->byte_len;
+            while (i <= max_start) {
+                if (memcmp(src->data + i, old_s->data, old_s->byte_len) == 0) {
+                    matches++;
+                    if (old_s->byte_len > src->byte_len - i) break;
+                    i += old_s->byte_len;
+                } else {
+                    i++;
+                }
+            }
+            if (matches == 0u) {
+                EraStringObj *copy = era_gc_alloc_string(&vm->heap, src->data, src->byte_len, vm_scan_roots, vm);
+                if (copy == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&copy->header);
+                return true;
+            }
+            size_t kept = (size_t)src->byte_len - matches * (size_t)old_s->byte_len;
+            if (new_s->byte_len > 0u && matches > (SIZE_MAX - kept) / (size_t)new_s->byte_len) {
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            size_t total = kept + matches * (size_t)new_s->byte_len;
+            if (total > (size_t)UINT32_MAX) {
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            if (total == 0u) {
+                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&empty->header);
+                return true;
+            }
+            char *tmp = (char *)malloc(total);
+            if (tmp == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            size_t dst = 0u;
+            i = 0u;
+            while (i <= max_start) {
+                if (memcmp(src->data + i, old_s->data, old_s->byte_len) == 0) {
+                    if (new_s->byte_len > 0u) {
+                        memcpy(tmp + dst, new_s->data, new_s->byte_len);
+                        dst += (size_t)new_s->byte_len;
+                    }
+                    if (old_s->byte_len > src->byte_len - i) {
+                        i = src->byte_len;
+                        break;
+                    }
+                    i += old_s->byte_len;
+                } else {
+                    tmp[dst++] = src->data[i++];
+                }
+            }
+            if (i < src->byte_len) {
+                size_t tail = (size_t)(src->byte_len - i);
+                memcpy(tmp + dst, src->data + i, tail);
+                dst += tail;
+            }
+            EraStringObj *res = era_gc_alloc_string(&vm->heap, tmp, (uint32_t)dst, vm_scan_roots, vm);
+            free(tmp);
+            if (res == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&res->header);
+            return true;
+        }
+        case 40: { /* _str_index_of */
+            const EraStringObj *src = require_string(vm, regs[c], "str_index_of requires non-null string.");
+            if (src == NULL) return false;
+            const EraStringObj *needle = require_string(vm, regs[c + 1u], "str_index_of requires non-null search string.");
+            if (needle == NULL) return false;
+            if (needle->byte_len == 0u) {
+                regs[ins.a] = era_val_i32(0);
+                return true;
+            }
+            if (needle->byte_len > src->byte_len) {
+                regs[ins.a] = era_val_i32(-1);
+                return true;
+            }
+            uint32_t max_start = src->byte_len - needle->byte_len;
+            for (uint32_t i = 0u; i <= max_start; i++) {
+                if (memcmp(src->data + i, needle->data, needle->byte_len) == 0) {
+                    if (i > (uint32_t)INT32_MAX) {
+                        vm_set_error(vm, "String index exceeds 32-bit range.");
+                        return false;
+                    }
+                    regs[ins.a] = era_val_i32((int32_t)i);
+                    return true;
+                }
+            }
+            regs[ins.a] = era_val_i32(-1);
+            return true;
+        }
+        case 41: { /* _str_last_index_of */
+            const EraStringObj *src = require_string(vm, regs[c], "str_last_index_of requires non-null string.");
+            if (src == NULL) return false;
+            const EraStringObj *needle = require_string(vm, regs[c + 1u], "str_last_index_of requires non-null search string.");
+            if (needle == NULL) return false;
+            if (needle->byte_len == 0u) {
+                if (src->byte_len > (uint32_t)INT32_MAX) {
+                    vm_set_error(vm, "String index exceeds 32-bit range.");
+                    return false;
+                }
+                regs[ins.a] = era_val_i32((int32_t)src->byte_len);
+                return true;
+            }
+            if (needle->byte_len > src->byte_len) {
+                regs[ins.a] = era_val_i32(-1);
+                return true;
+            }
+            uint32_t pos = src->byte_len - needle->byte_len;
+            for (;;) {
+                if (memcmp(src->data + pos, needle->data, needle->byte_len) == 0) {
+                    if (pos > (uint32_t)INT32_MAX) {
+                        vm_set_error(vm, "String index exceeds 32-bit range.");
+                        return false;
+                    }
+                    regs[ins.a] = era_val_i32((int32_t)pos);
+                    return true;
+                }
+                if (pos == 0u) break;
+                pos--;
+            }
+            regs[ins.a] = era_val_i32(-1);
+            return true;
+        }
+        case 42: { /* _str_split */
+            const EraStringObj *src = require_string(vm, regs[c], "str_split requires non-null string.");
+            if (src == NULL) return false;
+            const EraStringObj *sep = require_string(vm, regs[c + 1u], "str_split requires non-null separator string.");
+            if (sep == NULL) return false;
+
+            /* Copy inputs off the GC heap so allocating the result list and parts is
+               safe even under GC stress and when ins.a aliases c or c + 1. */
+            uint32_t src_len = src->byte_len;
+            uint32_t sep_len = sep->byte_len;
+            char *src_copy = NULL;
+            char *sep_copy = NULL;
+            if (src_len > 0u) {
+                src_copy = (char *)malloc(src_len);
+                if (src_copy == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                memcpy(src_copy, src->data, src_len);
+            }
+            if (sep_len > 0u) {
+                sep_copy = (char *)malloc(sep_len);
+                if (sep_copy == NULL) {
+                    free(src_copy);
+                    vm_set_error(vm, "Out of memory.");
+                    return false;
+                }
+                memcpy(sep_copy, sep->data, sep_len);
+            }
+
+            EraListObj *list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_OBJECT_REF, vm_scan_roots, vm);
+            if (list == NULL) {
+                free(src_copy);
+                free(sep_copy);
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            regs[ins.a] = era_val_obj(&list->header);
+
+            if (sep_len == 0u) {
+                uint32_t pos = 0u;
+                while (pos < src_len) {
+                    uint32_t step = utf8_seq_len(src_copy, src_len, pos);
+                    EraStringObj *part = era_gc_alloc_string(&vm->heap, src_copy + pos, step, vm_scan_roots, vm);
+                    if (part == NULL || !era_list_push(&vm->heap, list, era_val_obj(&part->header))) {
+                        free(src_copy);
+                        free(sep_copy);
+                        vm_set_error(vm, "Out of memory.");
+                        return false;
+                    }
+                    pos += step;
+                }
+            } else {
+                uint32_t part_start = 0u;
+                uint32_t pos = 0u;
+                while (sep_len <= src_len && pos <= src_len - sep_len) {
+                    if (memcmp(src_copy + pos, sep_copy, sep_len) == 0) {
+                        uint32_t part_len = pos - part_start;
+                        const char *part_ptr = (part_len > 0u) ? (src_copy + part_start) : "";
+                        EraStringObj *part = era_gc_alloc_string(&vm->heap, part_ptr, part_len, vm_scan_roots, vm);
+                        if (part == NULL || !era_list_push(&vm->heap, list, era_val_obj(&part->header))) {
+                            free(src_copy);
+                            free(sep_copy);
+                            vm_set_error(vm, "Out of memory.");
+                            return false;
+                        }
+                        pos += sep_len;
+                        part_start = pos;
+                    } else {
+                        pos++;
+                    }
+                }
+                {
+                    uint32_t part_len = src_len - part_start;
+                    const char *part_ptr = (part_len > 0u) ? (src_copy + part_start) : "";
+                    EraStringObj *part = era_gc_alloc_string(&vm->heap, part_ptr, part_len, vm_scan_roots, vm);
+                    if (part == NULL || !era_list_push(&vm->heap, list, era_val_obj(&part->header))) {
+                        free(src_copy);
+                        free(sep_copy);
+                        vm_set_error(vm, "Out of memory.");
+                        return false;
+                    }
+                }
+            }
+
+            free(src_copy);
+            free(sep_copy);
+            return true;
+        }
+        case 43: { /* _str_to_i64 */
+            const EraStringObj *src = require_string(vm, regs[c], "str_to_i64 requires non-null string.");
+            if (src == NULL) return false;
+            int64_t parsed = 0;
+            if (!parse_strict_i64(src, &parsed)) {
+                vm_set_error(vm, "Invalid integer string.");
+                return false;
+            }
+            regs[ins.a] = era_val_i64(parsed);
+            return true;
+        }
+        case 44: { /* _str_is_f64 */
+            EraValue v = regs[c];
+            if (v.kind == (uint8_t)ERA_VAL_OBJECT_REF && v.as.obj == NULL) {
+                regs[ins.a] = era_val_bool(false);
+                return true;
+            }
+            const EraStringObj *src = require_string(vm, v, "str_is_f64 requires string.");
+            if (src == NULL) return false;
+            double parsed = 0.0;
+            regs[ins.a] = era_val_bool(parse_strict_f64(src, &parsed));
+            return true;
+        }
+        case 45: { /* _str_to_f64 */
+            const EraStringObj *src = require_string(vm, regs[c], "str_to_f64 requires non-null string.");
+            if (src == NULL) return false;
+            double parsed = 0.0;
+            if (!parse_strict_f64(src, &parsed)) {
+                vm_set_error(vm, "Invalid floating-point string.");
+                return false;
+            }
+            regs[ins.a] = era_val_number(parsed);
+            return true;
+        }
+        case 46: { /* _str_is_i64 */
+            EraValue v = regs[c];
+            if (v.kind == (uint8_t)ERA_VAL_OBJECT_REF && v.as.obj == NULL) {
+                regs[ins.a] = era_val_bool(false);
+                return true;
+            }
+            const EraStringObj *src = require_string(vm, v, "str_is_i64 requires string.");
+            if (src == NULL) return false;
+            int64_t parsed = 0;
+            regs[ins.a] = era_val_bool(parse_strict_i64(src, &parsed));
+            return true;
+        }
         case 47: { /* _list_remove_at */
             EraListObj *list = (EraListObj *)regs[c].as.obj;
             int32_t idx = regs[c + 1u].as.i32;
@@ -464,6 +1163,95 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             era_list_clear(&vm->heap, list);
             return true;
         }
+        case 49: { /* _sys_sleep_ms */
+            int64_t ms = regs[c].as.i64;
+            if (ms < 0) {
+                vm_set_error(vm, "Sleep duration must be non-negative.");
+                return false;
+            }
+            if (ms == 0) {
+                return true;
+            }
+#if defined(__unix__) || defined(__APPLE__)
+            struct timespec req;
+            struct timespec rem;
+            req.tv_sec = (time_t)(ms / 1000);
+            req.tv_nsec = (long)((ms % 1000) * 1000000LL);
+            while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
+                req = rem;
+            }
+            return true;
+#else
+            vm_set_error(vm, "sys_sleep_ms is not supported on this platform.");
+            return false;
+#endif
+        }
+        case 50: { /* _time_format_iso */
+            struct tm tm_utc;
+            int32_t ms = 0;
+            if (!split_epoch_ms_to_utc(regs[c].as.i64, &tm_utc, &ms)) {
+                vm_set_error(vm, "Timestamp out of supported range.");
+                return false;
+            }
+            char buf[128];
+            snprintf(
+                buf,
+                sizeof(buf),
+                "%04d-%02d-%02dT%02d:%02d:%02d.%03" PRId32 "Z",
+                tm_utc.tm_year + 1900,
+                tm_utc.tm_mon + 1,
+                tm_utc.tm_mday,
+                tm_utc.tm_hour,
+                tm_utc.tm_min,
+                tm_utc.tm_sec,
+                ms);
+            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 51: { /* _time_utc_part */
+            struct tm tm_utc;
+            int32_t ms = 0;
+            if (!split_epoch_ms_to_utc(regs[c].as.i64, &tm_utc, &ms)) {
+                vm_set_error(vm, "Timestamp out of supported range.");
+                return false;
+            }
+            int32_t part = regs[c + 1u].as.i32;
+            int32_t val = 0;
+            switch (part) {
+                case 0: val = (int32_t)(tm_utc.tm_year + 1900); break;
+                case 1: val = (int32_t)(tm_utc.tm_mon + 1); break;
+                case 2: val = (int32_t)tm_utc.tm_mday; break;
+                case 3: val = (int32_t)tm_utc.tm_hour; break;
+                case 4: val = (int32_t)tm_utc.tm_min; break;
+                case 5: val = (int32_t)tm_utc.tm_sec; break;
+                case 6: val = ms; break;
+                case 7: val = (int32_t)tm_utc.tm_wday; break;
+                case 8: val = (int32_t)(tm_utc.tm_yday + 1); break;
+                default:
+                    vm_set_error(vm, "Invalid UTC time part index.");
+                    return false;
+            }
+            regs[ins.a] = era_val_i32(val);
+            return true;
+        }
+        case 52: { /* _file_is_dir */
+            const EraStringObj *path = require_string(vm, regs[c], "file_is_dir requires non-null path.");
+            if (path == NULL) return false;
+            if (memchr(path->data, '\0', path->byte_len) != NULL) {
+                regs[ins.a] = era_val_bool(false);
+                return true;
+            }
+#if defined(__unix__) || defined(__APPLE__)
+            struct stat st;
+            bool is_dir = (stat(path->data, &st) == 0 && S_ISDIR(st.st_mode));
+#else
+            bool is_dir = false;
+#endif
+            regs[ins.a] = era_val_bool(is_dir);
+            return true;
+        }
         case 55: regs[ins.a] = era_val_number(cbrt(regs[c].as.number)); return true;
         case 56: regs[ins.a] = era_val_number(hypot(regs[c].as.number, regs[c + 1u].as.number)); return true;
         case 57: regs[ins.a] = era_val_number(asin(regs[c].as.number)); return true;
@@ -474,6 +1262,14 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
         case 62: { /* _str_hash_code */
             const EraStringObj *s = (const EraStringObj *)regs[c].as.obj;
             regs[ins.a] = era_val_i32(s != NULL ? (int32_t)s->hash : 0);
+            return true;
+        }
+        case 63: { /* _str_to_hex */
+            char buf[32];
+            snprintf(buf, sizeof(buf), "%" PRIx64, (uint64_t)regs[c].as.i64);
+            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
             return true;
         }
         case 78: { /* _str_from_char */
