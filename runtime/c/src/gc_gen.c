@@ -27,8 +27,8 @@ static size_t gen_refs_offset(void) {
 
 static size_t gen_data_offset(uint32_t ref_count) {
     size_t hdr = gen_header_size();
-    if ((size_t)ref_count > SIZE_MAX / sizeof(EraGenObj *)) return 0u;
     size_t raw_refs = (size_t)ref_count * sizeof(EraGenObj *);
+    if (ref_count != 0u && raw_refs / sizeof(EraGenObj *) != (size_t)ref_count) return 0u;
     size_t aligned_refs = align_up(raw_refs, ERA_GEN_ALIGN);
     if (raw_refs > 0u && aligned_refs == 0u) return 0u;
     if (hdr > SIZE_MAX - aligned_refs) return 0u;
