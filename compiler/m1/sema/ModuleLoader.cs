@@ -367,7 +367,9 @@ namespace Era.M1.Compiler.Sema
                 if (tok.Kind != TokenKind.Ident) continue;
                 if ((string.Equals(tok.Lexeme, "BigInt", StringComparison.Ordinal) ||
                      string.Equals(tok.Lexeme, "BigDecimal", StringComparison.Ordinal) ||
-                     string.Equals(tok.Lexeme, "Number", StringComparison.Ordinal)) &&
+                     string.Equals(tok.Lexeme, "Number", StringComparison.Ordinal) ||
+                     string.Equals(tok.Lexeme, "Fraction", StringComparison.Ordinal) ||
+                     string.Equals(tok.Lexeme, "Complex", StringComparison.Ordinal)) &&
                     !locallyDeclaredTypes.Contains(tok.Lexeme))
                 {
                     return true;
@@ -1165,7 +1167,7 @@ namespace Era.M1.Compiler.Sema
                     return true;
                 }
             }
-            if (lower == "bigint" || lower == "bigdecimal" || lower == "number")
+            if (lower == "bigint" || lower == "bigdecimal" || lower == "number" || lower == "fraction" || lower == "complex")
             {
                 string typeCandidate = Path.Combine(Path.Combine(dir, "types"), "types.era");
                 if (File.Exists(typeCandidate))

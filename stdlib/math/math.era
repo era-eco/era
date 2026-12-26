@@ -161,4 +161,191 @@ type Math {
     static function toDegrees using double radians returns double {
         return radians * 180.0 / Math.PI;
     }
+
+    static function comb using int n and int k returns long {
+        if n < 0 || k < 0 {
+            throw new InvalidArgumentError("Math.comb requires non-negative n and k");
+        }
+        if k > n {
+            return 0L;
+        }
+        if k == 0 || k == n {
+            return 1L;
+        }
+        int r = k;
+        if n - k < r {
+            r = n - k;
+        }
+        long result = 1L;
+        loop int i = 1; i <= r; i++ {
+            long factor = (n - r + i).toLong();
+            long d = i.toLong();
+            long g = factor;
+            long t = d;
+            loop t != 0L {
+                long rem = g % t;
+                g = t;
+                t = rem;
+            }
+            factor = factor / g;
+            d = d / g;
+            result = (result / d) * factor;
+        }
+        return result;
+    }
+
+    static function perm using int n and int k returns long {
+        if n < 0 || k < 0 {
+            throw new InvalidArgumentError("Math.perm requires non-negative n and k");
+        }
+        if k > n {
+            return 0L;
+        }
+        long result = 1L;
+        loop int i = 0; i < k; i++ {
+            result = result * (n - i).toLong();
+        }
+        return result;
+    }
+
+    static function isqrt using long n returns long {
+        if n < 0L {
+            throw new InvalidArgumentError("Math.isqrt requires a non-negative argument");
+        }
+        if n < 2L {
+            return n;
+        }
+        long x = _math_sqrt(n.toDouble()).toLong();
+        if x < 1L {
+            x = 1L;
+        }
+        loop x > n / x {
+            x = (x + n / x) / 2L;
+        }
+        loop x + 1L <= n / (x + 1L) {
+            x = x + 1L;
+        }
+        return x;
+    }
+
+    static function isPrime using long n returns bool {
+        if n < 2L {
+            return false;
+        }
+        if n == 2L || n == 3L {
+            return true;
+        }
+        if n % 2L == 0L || n % 3L == 0L {
+            return false;
+        }
+        long limit = Math.isqrt(n);
+        loop long i = 5L; i <= limit; i = i + 6L {
+            if n % i == 0L || n % (i + 2L) == 0L {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static function expm1 using double x returns double {
+        if x == 0.0 {
+            return 0.0;
+        }
+        if Math.abs(x) < 0.1 {
+            double term = x;
+            double sum = x;
+            loop int k = 2; k <= 16; k++ {
+                term = term * x / k.toDouble();
+                sum = sum + term;
+            }
+            return sum;
+        }
+        return _math_exp(x) - 1.0;
+    }
+
+    static function log1p using double x returns double {
+        if x == 0.0 {
+            return 0.0;
+        }
+        if x < -1.0 {
+            return _math_log(x);
+        }
+        if x == -1.0 {
+            return _math_log(0.0);
+        }
+        if Math.abs(x) < 0.1 {
+            double power = x;
+            double sum = x;
+            loop int k = 2; k <= 20; k++ {
+                power = (0.0 - power) * x;
+                sum = sum + power / k.toDouble();
+            }
+            return sum;
+        }
+        return _math_log(1.0 + x);
+    }
+
+    static function lerp using double a, double b and double t returns double {
+        return a + (b - a) * t;
+    }
+
+    static function clampInt using int value, int minVal and int maxVal returns int {
+        if minVal > maxVal {
+            throw new InvalidArgumentError("Math.clampInt minVal cannot exceed maxVal");
+        }
+        if value < minVal {
+            return minVal;
+        }
+        if value > maxVal {
+            return maxVal;
+        }
+        return value;
+    }
+
+    static function clampDouble using double value, double minVal and double maxVal returns double {
+        if minVal > maxVal {
+            throw new InvalidArgumentError("Math.clampDouble minVal cannot exceed maxVal");
+        }
+        if value < minVal {
+            return minVal;
+        }
+        if value > maxVal {
+            return maxVal;
+        }
+        return value;
+    }
+
+    static function sinh using double x returns double {
+        if x == 0.0 {
+            return 0.0;
+        }
+        if Math.abs(x) < 0.01 {
+            double em = Math.expm1(x);
+            return 0.5 * (em + em / (em + 1.0));
+        }
+        return (_math_exp(x) - _math_exp(0.0 - x)) * 0.5;
+    }
+
+    static function cosh using double x returns double {
+        return (_math_exp(x) + _math_exp(0.0 - x)) * 0.5;
+    }
+
+    static function tanh using double x returns double {
+        if x == 0.0 {
+            return 0.0;
+        }
+        if x > 20.0 {
+            return 1.0;
+        }
+        if x < -20.0 {
+            return -1.0;
+        }
+        if Math.abs(x) < 0.01 {
+            double em2 = Math.expm1(2.0 * x);
+            return em2 / (em2 + 2.0);
+        }
+        double ep = _math_exp(x);
+        double en = _math_exp(0.0 - x);
+        return (ep - en) / (ep + en);
+    }
 }
