@@ -1206,6 +1206,81 @@ namespace Era.M1.Tests
         }
 
         [Test]
+        public void Validator_LargestFunction_StillChecksRegisters()
+        {
+            // At the instruction and register limits, the control-flow step guard does not fit in 32 bits.
+            // The rest of the function is unreachable, so only two instructions need register state.
+            ErabModule mod = new ErabModule();
+            uint mainSym = mod.InternSymbol("main");
+            ushort k = mod.AddNumberConstant(1.0);
+            int len = LoaderLimits.DefaultMaxInstructions;
+            mod.Functions.Add(new FunctionEntry(mainSym, 0, ReturnKind.Void, (ushort)LoaderLimits.DefaultMaxRegistersPerFunction, 0, (uint)len));
+            mod.Instructions.Capacity = len;
+            mod.Instructions.Add(new Instruction(Opcode.ADD, 0, 1, 2));
+            mod.Instructions.Add(new Instruction(Opcode.HALT));
+            Instruction nop = new Instruction(Opcode.NOP);
+            for (int i = 2; i < len; i++)
+            {
+                mod.Instructions.Add(nop);
+            }
+            mod.EntryFuncIndex = 0;
+
+            List<ValidationDiagnostic> diags;
+            Assert.False(ErabValidator.TryValidate(mod, out diags), "Uninitialized ADD in the largest function is rejected");
+            Assert.Equal(1, diags.Count, "Largest function 1 diagnostic");
+            Assert.Equal(0, diags[0].InstructionIp, "Largest function diagnostic ip");
+
+            // The same function with a valid first instruction is accepted.
+            mod.Instructions[0] = new Instruction(Opcode.LOADK, 0, k);
+            Assert.True(ErabValidator.TryValidate(mod, out diags), "Valid largest function is accepted");
+        }
+
+        [Test]
+        public void Validator_SyscallWithTooFewArguments_AtLastRegister()
+        {
+            // The syscall needs two or more arguments, but the call passes one, in the function's last register.
+            int checkedCount = 0;
+            for (int id = 0; id < 65536; id++)
+            {
+                NativeSyscallDesc desc;
+                if (!NativeSyscalls.TryGet((ushort)id, out desc) || desc.ParamKinds.Length < 2)
+                {
+                    continue;
+                }
+
+                ErabModule mod = new ErabModule();
+                uint mainSym = mod.InternSymbol("main");
+                mod.MinorVersion = ErabModule.V15MinorVersion;
+                mod.Functions.Add(new FunctionEntry(mainSym, 0, ReturnKind.Void, 1, 0, 3));
+                switch (desc.ParamKinds[0])
+                {
+                    case ErabValueKind.ObjectRef:
+                        mod.Instructions.Add(new Instruction(Opcode.LOADNULL, 0));
+                        break;
+                    case ErabValueKind.Int64:
+                        mod.Constants.Add(ConstantEntry.FromInt64(1));
+                        mod.Instructions.Add(new Instruction(Opcode.LOADI64, 0, 0));
+                        break;
+                    default:
+                        mod.Instructions.Add(new Instruction(Opcode.LOADK, 0, mod.AddNumberConstant(1.0)));
+                        break;
+                }
+                mod.Instructions.Add(new Instruction(Opcode.SYSCALL, 1, 0, (ushort)id, 0));
+                mod.Instructions.Add(new Instruction(Opcode.HALT));
+                mod.EntryFuncIndex = 0;
+
+                string label = "SYSCALL " + id + " with one argument";
+                List<ValidationDiagnostic> diags;
+                Assert.False(ErabValidator.TryValidate(mod, out diags), label + " is rejected");
+                Assert.True(HasDiagnosticCode(diags, "ERAB_CALL_ARITY_MISMATCH"), label + " reports the argument count");
+                Assert.True(HasDiagnosticCode(diags, "ERAB_REG_OUT_OF_BOUNDS"), label + " reports the register range");
+                Assert.Throws<ErabLoadException>(delegate() { ErabValidator.Validate(mod); }, label + " is a load error");
+                checkedCount++;
+            }
+            Assert.True(checkedCount > 10, "Syscalls with two or more parameters were checked");
+        }
+
+        [Test]
         public void VirtualMachine_ExecuteUnvalidated_ReturnKindAndCallTraps()
         {
             // 1. Top-level ReturnKind.Number RET 1: valid Number succeeds; Void or OOB register traps

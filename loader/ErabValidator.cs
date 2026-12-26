@@ -1150,8 +1150,8 @@ namespace Era.M1.Loader
             inQueue[0] = true;
             queue.Enqueue(0);
 
-            int maxStepGuard = (len + 1) * (regCount * 2 + 8);
-            int guardSteps = 0;
+            ulong maxStepGuard = ((ulong)len + 1UL) * ((ulong)regCount * 2UL + 8UL);
+            ulong guardSteps = 0UL;
 
             while (queue.Count > 0 && diagnostics.Count < MaxDiagnostics && guardSteps < maxStepGuard)
             {
@@ -2127,6 +2127,11 @@ namespace Era.M1.Loader
                             {
                                 for (int k = 0; k < sysDesc.ParamKinds.Length; k++)
                                 {
+                                    if ((uint)ins.C + (uint)k >= (uint)regCount)
+                                    {
+                                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "SYSCALL argument register range out of bounds."), fIdx, ip);
+                                        break;
+                                    }
                                     RegValueKind expectedKind;
                                     TryMapErabValueKind((byte)sysDesc.ParamKinds[k], isV13, out expectedKind);
                                     if (regKinds[ins.C + k] != expectedKind)
