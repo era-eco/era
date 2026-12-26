@@ -646,44 +646,293 @@ static void sha256_transform(uint32_t state[8], const uint8_t block[64]) {
     state[7] += h;
 }
 
-static void sha256_hex_digest(const uint8_t *data, size_t len, char out_hex[65]) {
+static void bytes_to_lower_hex(const uint8_t *bytes, size_t len, char *out_hex) {
     static const char hex_digits[] = "0123456789abcdef";
-    uint32_t state[8] = {
-        0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
-        0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u
-    };
+    for (size_t i = 0u; i < len; i++) {
+        uint8_t b = bytes[i];
+        out_hex[i * 2u] = hex_digits[(b >> 4) & 0x0Fu];
+        out_hex[i * 2u + 1u] = hex_digits[b & 0x0Fu];
+    }
+    out_hex[len * 2u] = '\0';
+}
+
+typedef struct Sha256Ctx {
+    uint32_t state[8];
+    uint8_t  block[64];
+    size_t   block_len;
+    uint64_t total_len;
+} Sha256Ctx;
+
+static void sha256_init(Sha256Ctx *ctx) {
+    ctx->state[0] = 0x6a09e667u;
+    ctx->state[1] = 0xbb67ae85u;
+    ctx->state[2] = 0x3c6ef372u;
+    ctx->state[3] = 0xa54ff53au;
+    ctx->state[4] = 0x510e527fu;
+    ctx->state[5] = 0x9b05688cu;
+    ctx->state[6] = 0x1f83d9abu;
+    ctx->state[7] = 0x5be0cd19u;
+    ctx->block_len = 0u;
+    ctx->total_len = 0ULL;
+}
+
+static void sha256_update(Sha256Ctx *ctx, const uint8_t *data, size_t len) {
+    if (len == 0u) {
+        return;
+    }
+    ctx->total_len += (uint64_t)len;
     size_t offset = 0u;
+    if (ctx->block_len > 0u) {
+        size_t need = 64u - ctx->block_len;
+        if (len < need) {
+            memcpy(ctx->block + ctx->block_len, data, len);
+            ctx->block_len += len;
+            return;
+        }
+        memcpy(ctx->block + ctx->block_len, data, need);
+        sha256_transform(ctx->state, ctx->block);
+        ctx->block_len = 0u;
+        offset = need;
+    }
     while (len - offset >= 64u) {
-        sha256_transform(state, data + offset);
+        sha256_transform(ctx->state, data + offset);
         offset += 64u;
     }
+    size_t rem = len - offset;
+    if (rem > 0u) {
+        memcpy(ctx->block, data + offset, rem);
+        ctx->block_len = rem;
+    }
+}
 
-    uint8_t tail[64];
+static void sha256_final(Sha256Ctx *ctx, uint8_t out_digest[32]) {
+    size_t rem = ctx->block_len;
+    ctx->block[rem++] = 0x80u;
+    if (rem > 56u) {
+        if (rem < 64u) {
+            memset(ctx->block + rem, 0, 64u - rem);
+        }
+        sha256_transform(ctx->state, ctx->block);
+        rem = 0u;
+    }
+    if (rem < 56u) {
+        memset(ctx->block + rem, 0, 56u - rem);
+    }
+    uint64_t bit_len = ctx->total_len << 3;
+    for (size_t i = 0u; i < 8u; i++) {
+        ctx->block[56u + i] = (uint8_t)((bit_len >> (56u - i * 8u)) & 0xFFULL);
+    }
+    sha256_transform(ctx->state, ctx->block);
+
+    for (size_t i = 0u; i < 8u; i++) {
+        out_digest[i * 4u]      = (uint8_t)((ctx->state[i] >> 24) & 0xFFu);
+        out_digest[i * 4u + 1u] = (uint8_t)((ctx->state[i] >> 16) & 0xFFu);
+        out_digest[i * 4u + 2u] = (uint8_t)((ctx->state[i] >> 8) & 0xFFu);
+        out_digest[i * 4u + 3u] = (uint8_t)(ctx->state[i] & 0xFFu);
+    }
+}
+
+static void sha256_hex_digest(const uint8_t *data, size_t len, char out_hex[65]) {
+    Sha256Ctx ctx;
+    uint8_t digest[32];
+    sha256_init(&ctx);
+    sha256_update(&ctx, data, len);
+    sha256_final(&ctx, digest);
+    bytes_to_lower_hex(digest, sizeof(digest), out_hex);
+}
+
+static void hmac_sha256_hex_digest(
+    const uint8_t *key,
+    size_t key_len,
+    const uint8_t *msg,
+    size_t msg_len,
+    char out_hex[65])
+{
+    uint8_t k_block[64];
+    uint8_t ipad[64];
+    uint8_t opad[64];
+    memset(k_block, 0, sizeof(k_block));
+    if (key_len > 64u) {
+        Sha256Ctx kctx;
+        sha256_init(&kctx);
+        sha256_update(&kctx, key, key_len);
+        sha256_final(&kctx, k_block);
+    } else if (key_len > 0u) {
+        memcpy(k_block, key, key_len);
+    }
+    for (size_t i = 0u; i < 64u; i++) {
+        ipad[i] = (uint8_t)(k_block[i] ^ 0x36u);
+        opad[i] = (uint8_t)(k_block[i] ^ 0x5cu);
+    }
+
+    Sha256Ctx ctx;
+    uint8_t inner[32];
+    uint8_t outer[32];
+    sha256_init(&ctx);
+    sha256_update(&ctx, ipad, sizeof(ipad));
+    sha256_update(&ctx, msg, msg_len);
+    sha256_final(&ctx, inner);
+
+    sha256_init(&ctx);
+    sha256_update(&ctx, opad, sizeof(opad));
+    sha256_update(&ctx, inner, sizeof(inner));
+    sha256_final(&ctx, outer);
+
+    bytes_to_lower_hex(outer, sizeof(outer), out_hex);
+}
+
+static uint64_t sha512_rotr(uint64_t x, uint32_t n) {
+    return (x >> n) | (x << (64u - n));
+}
+
+static void sha512_transform(uint64_t state[8], const uint8_t block[128]) {
+    static const uint64_t k[80] = {
+        0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL,
+        0x3956c25bf348b538ULL, 0x59f111f1b605d019ULL, 0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL,
+        0xd807aa98a3030242ULL, 0x12835b0145706fbeULL, 0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL,
+        0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL, 0x9bdc06a725c71235ULL, 0xc19bf174cf692694ULL,
+        0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL, 0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,
+        0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL, 0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL,
+        0x983e5152ee66dfabULL, 0xa831c66d2db43210ULL, 0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL,
+        0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL, 0x06ca6351e003826fULL, 0x142929670a0e6e70ULL,
+        0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL, 0x4d2c6dfc5ac42aedULL, 0x53380d139d95b3dfULL,
+        0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL, 0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,
+        0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL, 0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL,
+        0xd192e819d6ef5218ULL, 0xd69906245565a910ULL, 0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL,
+        0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL, 0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL,
+        0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL, 0x5b9cca4f7763e373ULL, 0x682e6ff3d6b2b8a3ULL,
+        0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL, 0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,
+        0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL, 0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL,
+        0xca273eceea26619cULL, 0xd186b8c721c0c207ULL, 0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL,
+        0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL, 0x113f9804bef90daeULL, 0x1b710b35131c471bULL,
+        0x28db77f523047d84ULL, 0x32caab7b40c72493ULL, 0x3c9ebe0a15c9bebcULL, 0x431d67c49c100d4cULL,
+        0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL, 0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL
+    };
+    uint64_t w[80];
+    for (size_t i = 0u; i < 16u; i++) {
+        w[i] = ((uint64_t)block[i * 8u] << 56) |
+               ((uint64_t)block[i * 8u + 1u] << 48) |
+               ((uint64_t)block[i * 8u + 2u] << 40) |
+               ((uint64_t)block[i * 8u + 3u] << 32) |
+               ((uint64_t)block[i * 8u + 4u] << 24) |
+               ((uint64_t)block[i * 8u + 5u] << 16) |
+               ((uint64_t)block[i * 8u + 6u] << 8) |
+               ((uint64_t)block[i * 8u + 7u]);
+    }
+    for (size_t i = 16u; i < 80u; i++) {
+        uint64_t s0 = sha512_rotr(w[i - 15u], 1u) ^ sha512_rotr(w[i - 15u], 8u) ^ (w[i - 15u] >> 7);
+        uint64_t s1 = sha512_rotr(w[i - 2u], 19u) ^ sha512_rotr(w[i - 2u], 61u) ^ (w[i - 2u] >> 6);
+        w[i] = w[i - 16u] + s0 + w[i - 7u] + s1;
+    }
+
+    uint64_t a = state[0];
+    uint64_t b = state[1];
+    uint64_t c = state[2];
+    uint64_t d = state[3];
+    uint64_t e = state[4];
+    uint64_t f = state[5];
+    uint64_t g = state[6];
+    uint64_t h = state[7];
+
+    for (size_t i = 0u; i < 80u; i++) {
+        uint64_t s1 = sha512_rotr(e, 14u) ^ sha512_rotr(e, 18u) ^ sha512_rotr(e, 41u);
+        uint64_t ch = (e & f) ^ ((~e) & g);
+        uint64_t temp1 = h + s1 + ch + k[i] + w[i];
+        uint64_t s0 = sha512_rotr(a, 28u) ^ sha512_rotr(a, 34u) ^ sha512_rotr(a, 39u);
+        uint64_t maj = (a & b) ^ (a & c) ^ (b & c);
+        uint64_t temp2 = s0 + maj;
+
+        h = g;
+        g = f;
+        f = e;
+        e = d + temp1;
+        d = c;
+        c = b;
+        b = a;
+        a = temp1 + temp2;
+    }
+
+    state[0] += a;
+    state[1] += b;
+    state[2] += c;
+    state[3] += d;
+    state[4] += e;
+    state[5] += f;
+    state[6] += g;
+    state[7] += h;
+}
+
+static void sha512_hex_digest(const uint8_t *data, size_t len, char out_hex[129]) {
+    uint64_t state[8] = {
+        0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL,
+        0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL,
+        0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL,
+        0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL
+    };
+    size_t offset = 0u;
+    while (len - offset >= 128u) {
+        sha512_transform(state, data + offset);
+        offset += 128u;
+    }
+
+    uint8_t tail[128];
     memset(tail, 0, sizeof(tail));
     size_t rem = len - offset;
     if (rem > 0u) {
         memcpy(tail, data + offset, rem);
     }
     tail[rem] = 0x80u;
-    if (rem >= 56u) {
-        sha256_transform(state, tail);
+    if (rem >= 112u) {
+        sha512_transform(state, tail);
         memset(tail, 0, sizeof(tail));
     }
 
-    uint64_t bit_len = (uint64_t)len * 8ULL;
+    uint64_t bit_len_hi = ((uint64_t)len) >> 61;
+    uint64_t bit_len_lo = ((uint64_t)len) << 3;
     for (size_t i = 0u; i < 8u; i++) {
-        tail[56u + i] = (uint8_t)((bit_len >> (56u - i * 8u)) & 0xFFULL);
+        tail[112u + i] = (uint8_t)((bit_len_hi >> (56u - i * 8u)) & 0xFFULL);
+        tail[120u + i] = (uint8_t)((bit_len_lo >> (56u - i * 8u)) & 0xFFULL);
     }
-    sha256_transform(state, tail);
+    sha512_transform(state, tail);
 
+    uint8_t digest[64];
     for (size_t i = 0u; i < 8u; i++) {
-        for (size_t j = 0u; j < 4u; j++) {
-            uint8_t byte_val = (uint8_t)((state[i] >> (24u - j * 8u)) & 0xFFu);
-            out_hex[i * 8u + j * 2u] = hex_digits[(byte_val >> 4) & 0x0Fu];
-            out_hex[i * 8u + j * 2u + 1u] = hex_digits[byte_val & 0x0Fu];
+        for (size_t j = 0u; j < 8u; j++) {
+            digest[i * 8u + j] = (uint8_t)((state[i] >> (56u - j * 8u)) & 0xFFULL);
         }
     }
-    out_hex[64] = '\0';
+    bytes_to_lower_hex(digest, sizeof(digest), out_hex);
+}
+
+static bool read_csprng_bytes(uint8_t *buf, size_t len) {
+    if (len == 0u) {
+        return true;
+    }
+#if defined(__unix__) || defined(__APPLE__)
+    FILE *fp = fopen("/dev/urandom", "rb");
+    if (fp == NULL) {
+        return false;
+    }
+    size_t offset = 0u;
+    while (offset < len) {
+        errno = 0;
+        size_t n = fread(buf + offset, 1u, len - offset, fp);
+        if (n == 0u) {
+            if (ferror(fp) && errno == EINTR) {
+                clearerr(fp);
+                continue;
+            }
+            fclose(fp);
+            return false;
+        }
+        offset += n;
+    }
+    fclose(fp);
+    return true;
+#else
+    (void)buf;
+    return false;
+#endif
 }
 
 static bool is_b64_space(unsigned char ch) {
@@ -778,6 +1027,87 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             const EraStringObj *s = (const EraStringObj *)regs[c].as.obj;
             if (s != NULL && s->byte_len > 0u) {
                 fwrite(s->data, 1u, s->byte_len, out);
+            }
+            return true;
+        }
+        case 7: { /* _io_read_line */
+            char *buf = NULL;
+            size_t cap = 0u;
+            size_t len = 0u;
+            bool saw_any = false;
+            for (;;) {
+                int ch = fgetc(stdin);
+                if (ch == EOF) {
+                    if (ferror(stdin)) {
+                        free(buf);
+                        vm_set_error(vm, "I/O error reading from stdin.");
+                        return false;
+                    }
+                    break;
+                }
+                saw_any = true;
+                if (ch == '\n') {
+                    break;
+                }
+                if (ch == '\r') {
+                    int next = fgetc(stdin);
+                    if (next != '\n' && next != EOF) {
+                        ungetc(next, stdin);
+                    } else if (next == EOF && ferror(stdin)) {
+                        free(buf);
+                        vm_set_error(vm, "I/O error reading from stdin.");
+                        return false;
+                    }
+                    break;
+                }
+                if (len >= (size_t)UINT32_MAX) {
+                    free(buf);
+                    vm_set_error(vm, "Input line exceeds maximum string length.");
+                    return false;
+                }
+                if (len == cap) {
+                    size_t new_cap = (cap == 0u) ? 256u : ((cap > (size_t)UINT32_MAX / 2u) ? (size_t)UINT32_MAX : cap * 2u);
+                    char *nbuf = (char *)realloc(buf, new_cap);
+                    if (nbuf == NULL) {
+                        free(buf);
+                        vm_set_error(vm, "Out of memory.");
+                        return false;
+                    }
+                    buf = nbuf;
+                    cap = new_cap;
+                }
+                buf[len++] = (char)ch;
+            }
+            if (!saw_any) {
+                free(buf);
+                regs[ins.a] = era_val_null();
+                return true;
+            }
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, (len > 0u) ? buf : "", (uint32_t)len, vm_scan_roots, vm);
+            free(buf);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 8: { /* _io_read_byte */
+            int ch = fgetc(stdin);
+            if (ch == EOF && ferror(stdin)) {
+                vm_set_error(vm, "I/O error reading from stdin.");
+                return false;
+            }
+            regs[ins.a] = era_val_number((double)(ch == EOF ? -1 : ch));
+            return true;
+        }
+        case 9: { /* _io_write_byte */
+            double raw = regs[c].as.number;
+            unsigned char byte_val = 0u;
+            if (isfinite(raw)) {
+                double mod_val = fmod(trunc(raw), 256.0);
+                byte_val = (unsigned char)((int)mod_val & 0xFF);
+            }
+            if (fputc((int)byte_val, out) == EOF || fflush(out) != 0) {
+                vm_set_error(vm, "I/O error writing byte.");
+                return false;
             }
             return true;
         }
@@ -1792,6 +2122,33 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             regs[ins.a] = era_val_obj(&s->header);
             return true;
         }
+        case 69: { /* _sec_sha512 */
+            const EraStringObj *src = require_string(vm, regs[c], "sec_sha512 requires non-null input.");
+            if (src == NULL) return false;
+            char hex[129];
+            sha512_hex_digest((const uint8_t *)src->data, (size_t)src->byte_len, hex);
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, hex, 128u, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 70: { /* _sec_hmac_sha256 */
+            const EraStringObj *key = require_string(vm, regs[c], "sec_hmac_sha256 requires non-null key.");
+            if (key == NULL) return false;
+            const EraStringObj *msg = require_string(vm, regs[c + 1u], "sec_hmac_sha256 requires non-null message.");
+            if (msg == NULL) return false;
+            char hex[65];
+            hmac_sha256_hex_digest(
+                (const uint8_t *)key->data,
+                (size_t)key->byte_len,
+                (const uint8_t *)msg->data,
+                (size_t)msg->byte_len,
+                hex);
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, hex, 64u, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
         case 71: { /* _sec_base64_encode */
             const EraStringObj *src = require_string(vm, regs[c], "sec_base64_encode requires non-null input.");
             if (src == NULL) return false;
@@ -1898,6 +2255,71 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             EraStringObj *s = era_gc_alloc_string(&vm->heap, (const char *)decoded, (uint32_t)out_len, vm_scan_roots, vm);
             free(decoded);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 73: { /* _sec_uuid_v4 */
+            static const char hex_digits[] = "0123456789abcdef";
+            uint8_t raw[16];
+            if (!read_csprng_bytes(raw, sizeof(raw))) {
+                vm_set_error(vm, "CSPRNG unavailable: failed to read random bytes.");
+                return false;
+            }
+            raw[6] = (uint8_t)((raw[6] & 0x0Fu) | 0x40u);
+            raw[8] = (uint8_t)((raw[8] & 0x3Fu) | 0x80u);
+            char uuid[37];
+            size_t pos = 0u;
+            for (size_t i = 0u; i < 16u; i++) {
+                if (i == 4u || i == 6u || i == 8u || i == 10u) {
+                    uuid[pos++] = '-';
+                }
+                uuid[pos++] = hex_digits[(raw[i] >> 4) & 0x0Fu];
+                uuid[pos++] = hex_digits[raw[i] & 0x0Fu];
+            }
+            uuid[pos] = '\0';
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, uuid, 36u, vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 74: { /* _sec_random_hex */
+            int32_t count = regs[c].as.i32;
+            if (count < 0 || count > 4096) {
+                char msg[96];
+                if (vm->module->minor_version >= ERA_ERAB_V16_MINOR_VERSION && vm->module->line_table_count > 0u) {
+                    snprintf(msg, sizeof(msg), "sec_random_hex byte count must be between 0 and 4096: got %" PRId32 ".", count);
+                } else {
+                    snprintf(msg, sizeof(msg), "sec_random_hex byte count must be between 0 and 4096.");
+                }
+                vm_set_error(vm, msg);
+                return false;
+            }
+            if (count == 0) {
+                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+                regs[ins.a] = era_val_obj(&empty->header);
+                return true;
+            }
+            size_t byte_len = (size_t)count;
+            uint8_t *raw = (uint8_t *)malloc(byte_len);
+            if (raw == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            if (!read_csprng_bytes(raw, byte_len)) {
+                free(raw);
+                vm_set_error(vm, "CSPRNG unavailable: failed to read random bytes.");
+                return false;
+            }
+            size_t hex_len = byte_len * 2u;
+            char *hex = (char *)malloc(hex_len + 1u);
+            if (hex == NULL) {
+                free(raw);
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            bytes_to_lower_hex(raw, byte_len, hex);
+            free(raw);
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, hex, (uint32_t)hex_len, vm_scan_roots, vm);
+            free(hex);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
             regs[ins.a] = era_val_obj(&s->header);
             return true;
