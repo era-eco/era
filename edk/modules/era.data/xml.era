@@ -1,0 +1,465 @@
+// EDK Module: era.data.xml
+// Pure-ERA recursive-descent XML parser and serializer.
+
+type XmlNode {
+    String tag;
+    String text;
+    List of String attrKeys;
+    List of String attrValues;
+    List of XmlNode children;
+
+    XmlNode using String tagName {
+        if tagName == null || tagName.length == 0 {
+            throw new ParseError("XML tag name cannot be empty");
+        }
+        set tag = tagName;
+        set text = "";
+        set attrKeys = new List of String();
+        set attrValues = new List of String();
+        set children = new List of XmlNode();
+    }
+
+    function getTag returns String {
+        return tag;
+    }
+
+    function getText returns String {
+        return text;
+    }
+
+    function setText using String value returns XmlNode {
+        if value == null {
+            set text = "";
+        } else {
+            set text = value;
+        }
+        return this;
+    }
+
+    function hasAttr using String name returns bool {
+        if name == null {
+            return false;
+        }
+        loop int i = 0; i < attrKeys.length; i++ {
+            if attrKeys.get(i) == name {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function getAttr using String name and String fallback returns String {
+        if name == null {
+            return fallback;
+        }
+        loop int i = 0; i < attrKeys.length; i++ {
+            if attrKeys.get(i) == name {
+                return attrValues.get(i);
+            }
+        }
+        return fallback;
+    }
+
+    function setAttr using String name and String value returns XmlNode {
+        String safeVal = "";
+        if value != null {
+            safeVal = value;
+        }
+        loop int i = 0; i < attrKeys.length; i++ {
+            if attrKeys.get(i) == name {
+                attrValues.set(i, safeVal);
+                return this;
+            }
+        }
+        attrKeys.add(name);
+        attrValues.add(safeVal);
+        return this;
+    }
+
+    function getAttrKeys returns List of String {
+        List of String copy = new List of String();
+        loop int i = 0; i < attrKeys.length; i++ {
+            copy.add(attrKeys.get(i));
+        }
+        return copy;
+    }
+
+    function getChildren returns List of XmlNode {
+        return children;
+    }
+
+    function addChild using XmlNode child returns XmlNode {
+        if child != null {
+            children.add(child);
+        }
+        return this;
+    }
+
+    function findChild using String childTag returns XmlNode {
+        if childTag == null {
+            return null;
+        }
+        loop int i = 0; i < children.length; i++ {
+            XmlNode c = children.get(i);
+            if c.getTag() == childTag {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    function findChildren using String childTag returns List of XmlNode {
+        List of XmlNode matches = new List of XmlNode();
+        if childTag == null {
+            return matches;
+        }
+        loop int i = 0; i < children.length; i++ {
+            XmlNode c = children.get(i);
+            if c.getTag() == childTag {
+                matches.add(c);
+            }
+        }
+        return matches;
+    }
+
+    function toString returns String {
+        return Xml.stringify(this);
+    }
+}
+
+type XmlCursor {
+    String source;
+    int pos;
+    int len;
+
+    XmlCursor using String input {
+        set source = input;
+        set pos = 0;
+        if input == null {
+            set len = 0;
+        } else {
+            set len = input.length;
+        }
+    }
+
+    static function isSpaceCode using int code returns bool {
+        return code == 32 || code == 9 || code == 10 || code == 13;
+    }
+
+    static function isNameStart using int code returns bool {
+        return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 58;
+    }
+
+    static function isNameChar using int code returns bool {
+        return XmlCursor.isNameStart(code) || (code >= 48 && code <= 57) || code == 45 || code == 46;
+    }
+
+    static function isBlank using String text returns bool {
+        if text == null || text.length == 0 {
+            return true;
+        }
+        loop int i = 0; i < text.length; i++ {
+            if !XmlCursor.isSpaceCode(text.byteAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function startsWithAt using int idx and String prefix returns bool {
+        if idx < 0 || idx + prefix.length > len {
+            return false;
+        }
+        return source.slice(idx, prefix.length) == prefix;
+    }
+
+    function skipWs returns bool {
+        int start = pos;
+        loop pos < len && XmlCursor.isSpaceCode(source.byteAt(pos)) {
+            set pos = pos + 1;
+        }
+        return pos > start;
+    }
+
+    function skipComment returns void {
+        set pos = pos + 4; // skip "<!--"
+        loop pos < len {
+            if startsWithAt(pos, "-->") {
+                set pos = pos + 3;
+                return;
+            }
+            set pos = pos + 1;
+        }
+        throw new ParseError("Unterminated XML comment");
+    }
+
+    function skipProcessingInstruction returns void {
+        set pos = pos + 2; // skip "<?"
+        loop pos < len {
+            if startsWithAt(pos, "?>") {
+                set pos = pos + 2;
+                return;
+            }
+            set pos = pos + 1;
+        }
+        throw new ParseError("Unterminated XML processing instruction");
+    }
+
+    function skipMisc returns void {
+        loop pos < len {
+            skipWs();
+            if startsWithAt(pos, "<!--") {
+                skipComment();
+            } else if startsWithAt(pos, "<?") {
+                skipProcessingInstruction();
+            } else {
+                break;
+            }
+        }
+    }
+
+    function parseName returns String {
+        if pos >= len || !XmlCursor.isNameStart(source.byteAt(pos)) {
+            throw new ParseError("Expected XML name at position " + _str_from_int(pos));
+        }
+        int start = pos;
+        loop pos < len && XmlCursor.isNameChar(source.byteAt(pos)) {
+            set pos = pos + 1;
+        }
+        return source.slice(start, pos - start);
+    }
+
+    static function decodeEntities using String raw returns String {
+        if raw == null || raw.length == 0 {
+            return "";
+        }
+        List of String parts = new List of String();
+        int rlen = raw.length;
+        int i = 0;
+        loop i < rlen {
+            if raw.byteAt(i) == 38 {
+                int semi = -1;
+                loop int j = i + 1; j < rlen; j++ {
+                    if raw.byteAt(j) == 59 {
+                        semi = j;
+                        break;
+                    }
+                    if raw.byteAt(j) == 38 {
+                        break;
+                    }
+                }
+                if semi < 0 {
+                    throw new ParseError("Unterminated XML entity reference");
+                }
+                String ent = raw.slice(i + 1, semi - i - 1);
+                if ent == "amp" {
+                    parts.add("&");
+                } else if ent == "lt" {
+                    parts.add("<");
+                } else if ent == "gt" {
+                    parts.add(">");
+                } else if ent == "quot" {
+                    parts.add("\"");
+                } else if ent == "apos" {
+                    parts.add("'");
+                } else {
+                    throw new ParseError("Unknown XML entity reference: &" + ent + ";");
+                }
+                i = semi + 1;
+            } else {
+                parts.add(raw.charAt(i));
+                i = i + 1;
+            }
+        }
+        return _str_join(parts, "");
+    }
+
+    function parseAttrValue returns String {
+        if pos >= len {
+            throw new ParseError("Expected attribute quote at end of XML input");
+        }
+        int quote = source.byteAt(pos);
+        if quote != 34 && quote != 39 {
+            throw new ParseError("Expected quoted XML attribute value at position " + _str_from_int(pos));
+        }
+        set pos = pos + 1;
+        int start = pos;
+        loop pos < len {
+            int code = source.byteAt(pos);
+            if code == quote {
+                String rawVal = source.slice(start, pos - start);
+                set pos = pos + 1;
+                return XmlCursor.decodeEntities(rawVal);
+            }
+            if code == 60 {
+                throw new ParseError("Unescaped '<' inside XML attribute value");
+            }
+            set pos = pos + 1;
+        }
+        throw new ParseError("Unterminated XML attribute value");
+    }
+
+    function parseElement returns XmlNode {
+        if pos >= len || source.byteAt(pos) != 60 {
+            throw new ParseError("Expected '<' at position " + _str_from_int(pos));
+        }
+        set pos = pos + 1;
+        if startsWithAt(pos, "/") {
+            throw new ParseError("Unexpected closing tag at position " + _str_from_int(pos - 1));
+        }
+        String tagName = parseName();
+        XmlNode node = new XmlNode(tagName);
+
+        // Parse attributes until '>' or '/>'
+        loop pos < len {
+            bool hadWs = skipWs();
+            if pos >= len {
+                throw new ParseError("Unclosed start tag <" + tagName + ">");
+            }
+            if startsWithAt(pos, "/>") {
+                set pos = pos + 2;
+                return node;
+            }
+            if source.byteAt(pos) == 62 {
+                set pos = pos + 1;
+                break;
+            }
+            if !hadWs {
+                throw new ParseError("Expected whitespace before attribute in <" + tagName + ">");
+            }
+            String attrName = parseName();
+            if node.hasAttr(attrName) {
+                throw new ParseError("Duplicate XML attribute '" + attrName + "' on <" + tagName + ">");
+            }
+            skipWs();
+            if pos >= len || source.byteAt(pos) != 61 {
+                throw new ParseError("Expected '=' after attribute '" + attrName + "'");
+            }
+            set pos = pos + 1;
+            skipWs();
+            String attrVal = parseAttrValue();
+            node.setAttr(attrName, attrVal);
+        }
+
+        // Parse child nodes, comments, processing instructions, and text content
+        List of String textParts = new List of String();
+        loop pos < len {
+            if startsWithAt(pos, "</") {
+                set pos = pos + 2;
+                String closeName = parseName();
+                skipWs();
+                if pos >= len || source.byteAt(pos) != 62 {
+                    throw new ParseError("Expected '>' in closing tag </" + closeName + ">");
+                }
+                set pos = pos + 1;
+                if closeName != tagName {
+                    throw new ParseError("Mismatched closing tag: expected </" + tagName + "> but found </" + closeName + ">");
+                }
+                String combined = _str_join(textParts, "");
+                if node.getChildren().length > 0 && XmlCursor.isBlank(combined) {
+                    node.setText("");
+                } else {
+                    node.setText(combined);
+                }
+                return node;
+            } else if startsWithAt(pos, "<!--") {
+                skipComment();
+            } else if startsWithAt(pos, "<?") {
+                skipProcessingInstruction();
+            } else if source.byteAt(pos) == 60 {
+                XmlNode child = parseElement();
+                node.addChild(child);
+            } else {
+                int start = pos;
+                loop pos < len && source.byteAt(pos) != 60 {
+                    set pos = pos + 1;
+                }
+                String rawText = source.slice(start, pos - start);
+                textParts.add(XmlCursor.decodeEntities(rawText));
+            }
+        }
+        throw new ParseError("Unclosed XML tag <" + tagName + ">");
+    }
+
+    function parseDocument returns XmlNode {
+        skipMisc();
+        if pos >= len {
+            throw new ParseError("Empty XML document");
+        }
+        XmlNode root = parseElement();
+        skipMisc();
+        if pos < len {
+            throw new ParseError("Unexpected trailing content in XML document at position " + _str_from_int(pos));
+        }
+        return root;
+    }
+}
+
+type Xml {
+    static function parse using String source returns XmlNode {
+        if source == null {
+            throw new ParseError("XML input cannot be null");
+        }
+        XmlCursor cursor = new XmlCursor(source);
+        return cursor.parseDocument();
+    }
+
+    static function escape using String raw returns String {
+        if raw == null || raw.length == 0 {
+            return "";
+        }
+        List of String parts = new List of String();
+        loop int i = 0; i < raw.length; i++ {
+            int code = raw.byteAt(i);
+            if code == 38 {
+                parts.add("&amp;");
+            } else if code == 60 {
+                parts.add("&lt;");
+            } else if code == 62 {
+                parts.add("&gt;");
+            } else if code == 34 {
+                parts.add("&quot;");
+            } else if code == 39 {
+                parts.add("&apos;");
+            } else {
+                parts.add(raw.charAt(i));
+            }
+        }
+        return _str_join(parts, "");
+    }
+
+    static function stringify using XmlNode node returns String {
+        if node == null {
+            return "";
+        }
+        List of String parts = new List of String();
+        parts.add("<");
+        parts.add(node.getTag());
+        List of String keys = node.getAttrKeys();
+        loop int i = 0; i < keys.length; i++ {
+            String k = keys.get(i);
+            parts.add(" ");
+            parts.add(k);
+            parts.add("=\"");
+            parts.add(Xml.escape(node.getAttr(k, "")));
+            parts.add("\"");
+        }
+        String bodyText = node.getText();
+        List of XmlNode kids = node.getChildren();
+        if kids.length == 0 && (bodyText == null || bodyText.length == 0) {
+            parts.add("/>");
+            return _str_join(parts, "");
+        }
+        parts.add(">");
+        if bodyText != null && bodyText.length > 0 {
+            parts.add(Xml.escape(bodyText));
+        }
+        loop int i = 0; i < kids.length; i++ {
+            parts.add(Xml.stringify(kids.get(i)));
+        }
+        parts.add("</");
+        parts.add(node.getTag());
+        parts.add(">");
+        return _str_join(parts, "");
+    }
+}

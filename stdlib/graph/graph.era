@@ -1,0 +1,444 @@
+// Standard Library: Graph
+// Pure-ERA undirected (Graph) and directed (DiGraph) graph types with integer
+// vertex IDs 0..n-1, unweighted and weighted edges, BFS, DFS, Dijkstra shortest
+// distances, cycle detection, and topological sort (Kahn's algorithm).
+
+type Graph {
+    int vertexCount;
+    int totalEdges;
+    List of List of int adj;
+    List of List of double weights;
+
+    Graph using int count {
+        if count < 0 {
+            throw new InvalidArgumentError("Graph vertex count cannot be negative");
+        }
+        set vertexCount = count;
+        set totalEdges = 0;
+        List of List of int a = new List of List of int();
+        List of List of double w = new List of List of double();
+        loop int i = 0; i < count; i++ {
+            a.add(new List of int());
+            w.add(new List of double());
+        }
+        set adj = a;
+        set weights = w;
+    }
+
+    function checkVertex using int v returns void {
+        if v < 0 || v >= vertexCount {
+            throw new IndexOutOfBoundsError("Vertex index out of bounds: " + _str_from_int(v));
+        }
+    }
+
+    function size returns int {
+        return vertexCount;
+    }
+
+    function edgeCount returns int {
+        return totalEdges;
+    }
+
+    function addEdge using int u and int v returns void {
+        addWeightedEdge(u, v, 1.0);
+    }
+
+    function addWeightedEdge using int u, int v and double w returns void {
+        checkVertex(u);
+        checkVertex(v);
+        adj.get(u).add(v);
+        weights.get(u).add(w);
+        if u != v {
+            adj.get(v).add(u);
+            weights.get(v).add(w);
+        }
+        set totalEdges = totalEdges + 1;
+    }
+
+    function hasEdge using int u and int v returns bool {
+        checkVertex(u);
+        checkVertex(v);
+        List of int listU = adj.get(u);
+        loop int i = 0; i < listU.length; i++ {
+            if listU.get(i) == v {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function neighbors using int u returns List of int {
+        checkVertex(u);
+        List of int src = adj.get(u);
+        List of int copy = new List of int();
+        loop int i = 0; i < src.length; i++ {
+            copy.add(src.get(i));
+        }
+        return copy;
+    }
+
+    function bfs using int start returns List of int {
+        checkVertex(start);
+        List of bool visited = new List of bool();
+        loop int i = 0; i < vertexCount; i++ {
+            visited.add(false);
+        }
+        List of int queue = new List of int();
+        List of int order = new List of int();
+        visited.set(start, true);
+        queue.add(start);
+        int head = 0;
+        loop head < queue.length {
+            int cur = queue.get(head);
+            head = head + 1;
+            order.add(cur);
+            List of int nbrs = adj.get(cur);
+            loop int i = 0; i < nbrs.length; i++ {
+                int nxt = nbrs.get(i);
+                if !visited.get(nxt) {
+                    visited.set(nxt, true);
+                    queue.add(nxt);
+                }
+            }
+        }
+        return order;
+    }
+
+    function dfsVisit using int u, List of bool visited and List of int order returns void {
+        visited.set(u, true);
+        order.add(u);
+        List of int nbrs = adj.get(u);
+        loop int i = 0; i < nbrs.length; i++ {
+            int nxt = nbrs.get(i);
+            if !visited.get(nxt) {
+                dfsVisit(nxt, visited, order);
+            }
+        }
+    }
+
+    function dfs using int start returns List of int {
+        checkVertex(start);
+        List of bool visited = new List of bool();
+        loop int i = 0; i < vertexCount; i++ {
+            visited.add(false);
+        }
+        List of int order = new List of int();
+        dfsVisit(start, visited, order);
+        return order;
+    }
+
+    // Dijkstra shortest path distances for non-negative edge weights.
+    // Returns -1.0 for vertices unreachable from start.
+    function shortestDistances using int start returns List of double {
+        checkVertex(start);
+        List of double dist = new List of double();
+        List of bool settled = new List of bool();
+        loop int i = 0; i < vertexCount; i++ {
+            dist.add(-1.0);
+            settled.add(false);
+        }
+        dist.set(start, 0.0);
+
+        loop int step = 0; step < vertexCount; step++ {
+            int u = -1;
+            double bestDist = 0.0;
+            loop int i = 0; i < vertexCount; i++ {
+                if !settled.get(i) && dist.get(i) >= 0.0 {
+                    if u < 0 || dist.get(i) < bestDist {
+                        u = i;
+                        bestDist = dist.get(i);
+                    }
+                }
+            }
+            if u < 0 {
+                break;
+            }
+            settled.set(u, true);
+            List of int nbrs = adj.get(u);
+            List of double wts = weights.get(u);
+            loop int i = 0; i < nbrs.length; i++ {
+                int v = nbrs.get(i);
+                double w = wts.get(i);
+                if w < 0.0 {
+                    throw new InvalidArgumentError("Dijkstra requires non-negative edge weights");
+                }
+                double cand = bestDist + w;
+                if dist.get(v) < 0.0 || cand < dist.get(v) {
+                    dist.set(v, cand);
+                }
+            }
+        }
+        return dist;
+    }
+
+    function hasCycleVisit using int u, int parent and List of bool visited returns bool {
+        visited.set(u, true);
+        List of int nbrs = adj.get(u);
+        loop int i = 0; i < nbrs.length; i++ {
+            int v = nbrs.get(i);
+            if v == u {
+                return true;
+            }
+            if !visited.get(v) {
+                if hasCycleVisit(v, u, visited) {
+                    return true;
+                }
+            } else if v != parent {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function hasCycle returns bool {
+        List of bool visited = new List of bool();
+        loop int i = 0; i < vertexCount; i++ {
+            visited.add(false);
+        }
+        loop int i = 0; i < vertexCount; i++ {
+            if !visited.get(i) {
+                if hasCycleVisit(i, -1, visited) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}
+
+type DiGraph {
+    int vertexCount;
+    int totalEdges;
+    List of List of int adj;
+    List of List of double weights;
+
+    DiGraph using int count {
+        if count < 0 {
+            throw new InvalidArgumentError("DiGraph vertex count cannot be negative");
+        }
+        set vertexCount = count;
+        set totalEdges = 0;
+        List of List of int a = new List of List of int();
+        List of List of double w = new List of List of double();
+        loop int i = 0; i < count; i++ {
+            a.add(new List of int());
+            w.add(new List of double());
+        }
+        set adj = a;
+        set weights = w;
+    }
+
+    function checkVertex using int v returns void {
+        if v < 0 || v >= vertexCount {
+            throw new IndexOutOfBoundsError("Vertex index out of bounds: " + _str_from_int(v));
+        }
+    }
+
+    function size returns int {
+        return vertexCount;
+    }
+
+    function edgeCount returns int {
+        return totalEdges;
+    }
+
+    function addEdge using int u and int v returns void {
+        addWeightedEdge(u, v, 1.0);
+    }
+
+    function addWeightedEdge using int u, int v and double w returns void {
+        checkVertex(u);
+        checkVertex(v);
+        adj.get(u).add(v);
+        weights.get(u).add(w);
+        set totalEdges = totalEdges + 1;
+    }
+
+    function hasEdge using int u and int v returns bool {
+        checkVertex(u);
+        checkVertex(v);
+        List of int listU = adj.get(u);
+        loop int i = 0; i < listU.length; i++ {
+            if listU.get(i) == v {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function neighbors using int u returns List of int {
+        checkVertex(u);
+        List of int src = adj.get(u);
+        List of int copy = new List of int();
+        loop int i = 0; i < src.length; i++ {
+            copy.add(src.get(i));
+        }
+        return copy;
+    }
+
+    function bfs using int start returns List of int {
+        checkVertex(start);
+        List of bool visited = new List of bool();
+        loop int i = 0; i < vertexCount; i++ {
+            visited.add(false);
+        }
+        List of int queue = new List of int();
+        List of int order = new List of int();
+        visited.set(start, true);
+        queue.add(start);
+        int head = 0;
+        loop head < queue.length {
+            int cur = queue.get(head);
+            head = head + 1;
+            order.add(cur);
+            List of int nbrs = adj.get(cur);
+            loop int i = 0; i < nbrs.length; i++ {
+                int nxt = nbrs.get(i);
+                if !visited.get(nxt) {
+                    visited.set(nxt, true);
+                    queue.add(nxt);
+                }
+            }
+        }
+        return order;
+    }
+
+    function dfsVisit using int u, List of bool visited and List of int order returns void {
+        visited.set(u, true);
+        order.add(u);
+        List of int nbrs = adj.get(u);
+        loop int i = 0; i < nbrs.length; i++ {
+            int nxt = nbrs.get(i);
+            if !visited.get(nxt) {
+                dfsVisit(nxt, visited, order);
+            }
+        }
+    }
+
+    function dfs using int start returns List of int {
+        checkVertex(start);
+        List of bool visited = new List of bool();
+        loop int i = 0; i < vertexCount; i++ {
+            visited.add(false);
+        }
+        List of int order = new List of int();
+        dfsVisit(start, visited, order);
+        return order;
+    }
+
+    // Dijkstra shortest path distances for non-negative edge weights.
+    // Returns -1.0 for vertices unreachable from start.
+    function shortestDistances using int start returns List of double {
+        checkVertex(start);
+        List of double dist = new List of double();
+        List of bool settled = new List of bool();
+        loop int i = 0; i < vertexCount; i++ {
+            dist.add(-1.0);
+            settled.add(false);
+        }
+        dist.set(start, 0.0);
+
+        loop int step = 0; step < vertexCount; step++ {
+            int u = -1;
+            double bestDist = 0.0;
+            loop int i = 0; i < vertexCount; i++ {
+                if !settled.get(i) && dist.get(i) >= 0.0 {
+                    if u < 0 || dist.get(i) < bestDist {
+                        u = i;
+                        bestDist = dist.get(i);
+                    }
+                }
+            }
+            if u < 0 {
+                break;
+            }
+            settled.set(u, true);
+            List of int nbrs = adj.get(u);
+            List of double wts = weights.get(u);
+            loop int i = 0; i < nbrs.length; i++ {
+                int v = nbrs.get(i);
+                double w = wts.get(i);
+                if w < 0.0 {
+                    throw new InvalidArgumentError("Dijkstra requires non-negative edge weights");
+                }
+                double cand = bestDist + w;
+                if dist.get(v) < 0.0 || cand < dist.get(v) {
+                    dist.set(v, cand);
+                }
+            }
+        }
+        return dist;
+    }
+
+    // 3-color DFS: 0 = unvisited, 1 = visiting, 2 = done.
+    function hasCycleColor using int u and List of int state returns bool {
+        state.set(u, 1);
+        List of int nbrs = adj.get(u);
+        loop int i = 0; i < nbrs.length; i++ {
+            int v = nbrs.get(i);
+            int st = state.get(v);
+            if st == 1 {
+                return true;
+            }
+            if st == 0 && hasCycleColor(v, state) {
+                return true;
+            }
+        }
+        state.set(u, 2);
+        return false;
+    }
+
+    function hasCycle returns bool {
+        List of int state = new List of int();
+        loop int i = 0; i < vertexCount; i++ {
+            state.add(0);
+        }
+        loop int i = 0; i < vertexCount; i++ {
+            if state.get(i) == 0 && hasCycleColor(i, state) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Topological sort via Kahn's algorithm. Throws StateError if graph has a cycle.
+    function topoSort returns List of int {
+        List of int indegree = new List of int();
+        loop int i = 0; i < vertexCount; i++ {
+            indegree.add(0);
+        }
+        loop int u = 0; u < vertexCount; u++ {
+            List of int nbrs = adj.get(u);
+            loop int i = 0; i < nbrs.length; i++ {
+                int v = nbrs.get(i);
+                indegree.set(v, indegree.get(v) + 1);
+            }
+        }
+        List of int queue = new List of int();
+        loop int i = 0; i < vertexCount; i++ {
+            if indegree.get(i) == 0 {
+                queue.add(i);
+            }
+        }
+        List of int order = new List of int();
+        int head = 0;
+        loop head < queue.length {
+            int u = queue.get(head);
+            head = head + 1;
+            order.add(u);
+            List of int nbrs = adj.get(u);
+            loop int i = 0; i < nbrs.length; i++ {
+                int v = nbrs.get(i);
+                int nextDeg = indegree.get(v) - 1;
+                indegree.set(v, nextDeg);
+                if nextDeg == 0 {
+                    queue.add(v);
+                }
+            }
+        }
+        if order.length < vertexCount {
+            throw new StateError("Cannot topologically sort a graph containing a cycle");
+        }
+        return order;
+    }
+}

@@ -1,0 +1,296 @@
+// Standard Library: Validate
+// Pure-ERA input validation helpers throwing InvalidArgumentError on require*
+// failures and returning booleans for format predicates.
+
+type Validate {
+    static function isSpaceCode using int code returns bool {
+        return code == 32 || code == 9 || code == 10 || code == 13 || code == 11 || code == 12;
+    }
+
+    static function isDigitCode using int code returns bool {
+        return code >= 48 && code <= 57;
+    }
+
+    static function isAlphaCode using int code returns bool {
+        return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+    }
+
+    static function isAlphaNumCode using int code returns bool {
+        return Validate.isAlphaCode(code) || Validate.isDigitCode(code);
+    }
+
+    static function isBlank using String value returns bool {
+        if value == null || value.length == 0 {
+            return true;
+        }
+        int len = value.length;
+        loop int i = 0; i < len; i++ {
+            if !Validate.isSpaceCode(value.byteAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static function requireNotBlank using String value and String fieldName returns String {
+        if Validate.isBlank(value) {
+            throw new InvalidArgumentError(fieldName + " must not be blank");
+        }
+        return value;
+    }
+
+    static function requireRangeInt using int value, int minVal, int maxVal and String fieldName returns int {
+        if minVal > maxVal {
+            throw new InvalidArgumentError("Invalid range for " + fieldName);
+        }
+        if value < minVal || value > maxVal {
+            throw new InvalidArgumentError(fieldName + " must be between " + _str_from_int(minVal) + " and " + _str_from_int(maxVal));
+        }
+        return value;
+    }
+
+    static function requireRangeDouble using double value, double minVal, double maxVal and String fieldName returns double {
+        if minVal > maxVal {
+            throw new InvalidArgumentError("Invalid range for " + fieldName);
+        }
+        if !(value >= minVal && value <= maxVal) {
+            throw new InvalidArgumentError(fieldName + " must be between " + _str_from_number(minVal) + " and " + _str_from_number(maxVal));
+        }
+        return value;
+    }
+
+    static function requireMinLength using String value, int minLen and String fieldName returns String {
+        if minLen < 0 {
+            throw new InvalidArgumentError("Minimum length cannot be negative for " + fieldName);
+        }
+        if value == null || value.length < minLen {
+            throw new InvalidArgumentError(fieldName + " must be at least " + _str_from_int(minLen) + " characters");
+        }
+        return value;
+    }
+
+    static function isEmail using String value returns bool {
+        if value == null || value.length < 5 {
+            return false;
+        }
+        int len = value.length;
+        int atIdx = -1;
+        loop int i = 0; i < len; i++ {
+            int code = value.byteAt(i);
+            if Validate.isSpaceCode(code) {
+                return false;
+            }
+            if code == 64 {
+                if atIdx >= 0 {
+                    return false;
+                }
+                atIdx = i;
+            }
+        }
+        if atIdx <= 0 || atIdx >= len - 1 {
+            return false;
+        }
+        String local = value.slice(0, atIdx);
+        String domain = value.slice(atIdx + 1, len - atIdx - 1);
+
+        if local.byteAt(0) == 46 || local.byteAt(local.length - 1) == 46 {
+            return false;
+        }
+        bool prevDot = false;
+        loop int i = 0; i < local.length; i++ {
+            int code = local.byteAt(i);
+            if code == 46 {
+                if prevDot {
+                    return false;
+                }
+                prevDot = true;
+            } else {
+                prevDot = false;
+                bool ok = Validate.isAlphaNumCode(code) || code == 95 || code == 45 || code == 43;
+                if !ok {
+                    return false;
+                }
+            }
+        }
+
+        if domain.length < 3 {
+            return false;
+        }
+        if domain.byteAt(0) == 46 || domain.byteAt(domain.length - 1) == 46 {
+            return false;
+        }
+        if domain.byteAt(0) == 45 || domain.byteAt(domain.length - 1) == 45 {
+            return false;
+        }
+        int lastDot = -1;
+        prevDot = false;
+        loop int i = 0; i < domain.length; i++ {
+            int code = domain.byteAt(i);
+            if code == 46 {
+                if prevDot {
+                    return false;
+                }
+                prevDot = true;
+                lastDot = i;
+            } else {
+                prevDot = false;
+                bool ok = Validate.isAlphaNumCode(code) || code == 45;
+                if !ok {
+                    return false;
+                }
+            }
+        }
+        if lastDot <= 0 {
+            return false;
+        }
+        String tld = domain.slice(lastDot + 1, domain.length - lastDot - 1);
+        if tld.length < 2 {
+            return false;
+        }
+        loop int i = 0; i < tld.length; i++ {
+            if !Validate.isAlphaCode(tld.byteAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static function isUrl using String value returns bool {
+        if value == null || value.length < 8 {
+            return false;
+        }
+        int len = value.length;
+        loop int i = 0; i < len; i++ {
+            if Validate.isSpaceCode(value.byteAt(i)) {
+                return false;
+            }
+        }
+        String lower = value.toLowerCase();
+        int startIdx = -1;
+        if lower.length >= 7 && lower.slice(0, 7) == "http://" {
+            startIdx = 7;
+        } else if lower.length >= 8 && lower.slice(0, 8) == "https://" {
+            startIdx = 8;
+        } else {
+            return false;
+        }
+        if startIdx >= len {
+            return false;
+        }
+        int authEnd = len;
+        loop int i = startIdx; i < len; i++ {
+            int code = value.byteAt(i);
+            if code == 47 || code == 63 || code == 35 {
+                authEnd = i;
+                break;
+            }
+        }
+        String authority = value.slice(startIdx, authEnd - startIdx);
+        if authority.length == 0 {
+            return false;
+        }
+        int colonIdx = -1;
+        loop int i = 0; i < authority.length; i++ {
+            if authority.byteAt(i) == 58 {
+                if colonIdx >= 0 {
+                    return false;
+                }
+                colonIdx = i;
+            }
+        }
+        String host = authority;
+        if colonIdx >= 0 {
+            host = authority.slice(0, colonIdx);
+            String portStr = authority.slice(colonIdx + 1, authority.length - colonIdx - 1);
+            if portStr.length == 0 || portStr.length > 5 {
+                return false;
+            }
+            loop int i = 0; i < portStr.length; i++ {
+                if !Validate.isDigitCode(portStr.byteAt(i)) {
+                    return false;
+                }
+            }
+            long portNum = _str_to_i64(portStr);
+            if portNum < 1 || portNum > 65535 {
+                return false;
+            }
+        }
+        if host.length == 0 {
+            return false;
+        }
+        if host.byteAt(0) == 46 || host.byteAt(host.length - 1) == 46 {
+            return false;
+        }
+        if host.byteAt(0) == 45 || host.byteAt(host.length - 1) == 45 {
+            return false;
+        }
+        bool prevDot = false;
+        loop int i = 0; i < host.length; i++ {
+            int code = host.byteAt(i);
+            if code == 46 {
+                if prevDot {
+                    return false;
+                }
+                prevDot = true;
+            } else {
+                prevDot = false;
+                if !Validate.isAlphaNumCode(code) && code != 45 {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    static function isNumeric using String value returns bool {
+        if value == null {
+            return false;
+        }
+        String s = value.trim();
+        int len = s.length;
+        if len == 0 {
+            return false;
+        }
+        int i = 0;
+        int first = s.byteAt(0);
+        if first == 43 || first == 45 {
+            i = 1;
+            if i >= len {
+                return false;
+            }
+        }
+        int digits = 0;
+        loop i < len && Validate.isDigitCode(s.byteAt(i)) {
+            digits = digits + 1;
+            i = i + 1;
+        }
+        if i < len && s.byteAt(i) == 46 {
+            i = i + 1;
+            loop i < len && Validate.isDigitCode(s.byteAt(i)) {
+                digits = digits + 1;
+                i = i + 1;
+            }
+        }
+        if digits == 0 {
+            return false;
+        }
+        if i < len {
+            int expCode = s.byteAt(i);
+            if expCode == 101 || expCode == 69 {
+                i = i + 1;
+                if i < len && (s.byteAt(i) == 43 || s.byteAt(i) == 45) {
+                    i = i + 1;
+                }
+                int expDigits = 0;
+                loop i < len && Validate.isDigitCode(s.byteAt(i)) {
+                    expDigits = expDigits + 1;
+                    i = i + 1;
+                }
+                if expDigits == 0 {
+                    return false;
+                }
+            }
+        }
+        return i == len;
+    }
+}
