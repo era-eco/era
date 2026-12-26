@@ -1,6 +1,6 @@
 # ERA Current Plan
 
-**Updated:** 2026-12-21
+**Updated:** 2026-12-27
 
 ## Current state (summary)
 
@@ -8,7 +8,7 @@
 - **Native backend:** A native machine-code JIT/AOT backend (`Pass 4D`) is an **open decision** ([DECISIONS.md](docs/decisions/DECISIONS.md), "Explicitly open"). The Windows x64 AOT prototype (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) is frozen for reference.
 - **Latest release:** `v0.3.0` ([CHANGELOG.md](CHANGELOG.md)).
 - **Unreleased on `preview-0.2`:** structured error handling, extra primitive and big-number types, `.erab v1.4`–`v1.6`, readable runtime errors, Guardian v1, the VS Code extension package, and the package subsystem (Space Phases 1–2, renamed to Cosmos / Nebula / Star on 2026-12-21) (see [CHANGELOG.md](CHANGELOG.md#unreleased)). The version number for the next release has not been decided.
-- **Latest verification:** see the dated section "Swarm waves 1 and 2" below. Linux CI passed on GitHub Actions on 2026-12-21; release packaging has not been run for the unreleased work.
+- **Latest verification:** see the dated section "C runtime P1/P2 Linux CI — 2026-12-27" below. All three GitHub Actions workflows passed on `preview-0.2` at `f1f8e41`; release packaging, the 60-minute fuzz run, and `differential_vm.ps1` have not yet been run on the P1/P2 code.
 - **Beta target:** January 1, 2027 (target, not a promise). Work order before the beta: [BETA_SEQUENCING_DECISION_2026-12-21.md](docs/decisions/BETA_SEQUENCING_DECISION_2026-12-21.md); the product owner sets the release date on 2026-12-30.
 
 Decision records in [docs/decisions/](docs/decisions/) are the source of truth for accepted direction. The dated sections below form an append-only history; the earliest ones describe a native AOT direction that is no longer the active runtime.
@@ -99,4 +99,12 @@ Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX
 - **Verification:** After merging `swarm/cosmos` and the follow-up fixes (one combined migrate note; `era load` docs), 2026-12-21: `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; `tests\m1\run_tests.ps1` **165 passed, 0 failed, 165 total**; `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**. Old commands, `era cosmos migrate` (including refuse-to-overwrite) and the website example were also run by hand.
 - **C runtime P0 (merged and pushed, 2026-12-22):** the C11 `.erab` reader and validator, the comparison with the C# loader, and fuzzing, in `runtime/c/`. On GitHub Actions: ctest passed 3 of 3 in both the Release and the sanitizer build ([run 50971932217](https://github.com/era-eco/era/actions/runs/50971932217)); C and C# agreed on all 295 test files, 177 good and 118 bad ([run 50971932250](https://github.com/era-eco/era/actions/runs/50971932250)); 60 minutes of fuzzing, about 1.4 million runs, had no crash or hang ([run 50976352468](https://github.com/era-eco/era/actions/runs/50976352468)). Those runs used the swarm branches, before the test files were rebuilt with repository-relative source paths. On the merged `preview-0.2` at `85a89a7`, 2026-12-22: ctest passed 3 of 3 in both builds ([run 50991978338](https://github.com/era-eco/era/actions/runs/50991978338)); C and C# agreed on all 295 rebuilt test files ([run 50991978281](https://github.com/era-eco/era/actions/runs/50991978281)); "ERA Linux CI" had 0 warnings, 0 errors, and 165 of 165 M1 tests passed ([run 50991978269](https://github.com/era-eco/era/actions/runs/50991978269)). The 1-hour fuzz run was not repeated, because the C code did not change.
 - **Verification after that merge (2026-12-22, Windows):** `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`; the M1 suite **165 passed, 0 failed, 165 total** (the same tests as `tests\m1\run_tests.ps1`, split across 8 processes); `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**.
-- **Next:** push `preview-0.2` when ready so GitHub Actions Linux CI builds and verifies the C runtime P1 interpreter/syscalls and P2 generational GC (`ctest`, sanitizers, and `differential_vm.ps1`); then wire `gc_gen` into `vm.c` + run benchmarks for C runtime P3, complete remaining product-owner decisions (release version, hosting/catalogue, signing cert, AI model G4), and perform the December 30 beta-date review.
+- **Next:** wire `gc_gen` into `vm.c` and run comparative benchmarks for C runtime P3 (`runtime/c/tools/benchmark_compare.sh`), run `differential_vm.ps1` and the 60-minute fuzz run on the P1/P2 code, complete remaining product-owner decisions (release version, hosting/catalogue, signing cert, AI model G4), and perform the December 30 beta-date review.
+
+## C runtime P1/P2 Linux CI — 2026-12-27
+
+- **Commit:** `preview-0.2` at `f1f8e41` (includes a one-line fix in `runtime/c/src/gc_gen.c:30` for `-Werror=type-limits` on 64-bit GCC).
+- **C Runtime CI** ([run 52015638307](https://github.com/era-eco/era/actions/runs/52015638307)): Release **5/5 passed** (`erab_reader`, `erab_validator`, `era_c_cli`, `vm_gc`, `gc_gen`); ASan + UBSan **5/5 passed** (zero warnings, zero leaks, zero UB).
+- **C Runtime Differential & Fuzz** ([run 52015638260](https://github.com/era-eco/era/actions/runs/52015638260)): **177/177** good files identical, **118/118** bad files rejected by both (**295/295 passed**).
+- **ERA Linux CI** ([run 52015638305](https://github.com/era-eco/era/actions/runs/52015638305)): `dotnet build Era.sln --configuration Release` **0 Warning(s), 0 Error(s)**; M1 suite **189 passed, 0 failed, 189 total** (23.4s).
+- **Not yet run:** the 60-minute fuzz run and `differential_vm.ps1` have not yet been run on the P1/P2 code; release packaging has not been run.
