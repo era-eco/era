@@ -6,18 +6,29 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 option(ERA_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(ERA_TSAN "Enable ThreadSanitizer" OFF)
+
+if(ERA_SANITIZE AND ERA_TSAN)
+    message(FATAL_ERROR "ERA_SANITIZE and ERA_TSAN cannot be enabled at the same time.")
+endif()
 
 set(ERA_C_WARNINGS -Wall -Wextra -Werror)
 set(ERA_SANITIZE_FLAGS "")
 if(ERA_SANITIZE)
     set(ERA_SANITIZE_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer -g)
+elseif(ERA_TSAN)
+    set(ERA_SANITIZE_FLAGS -fsanitize=thread -fno-omit-frame-pointer -g)
 endif()
+
+find_package(Threads REQUIRED)
 
 add_library(era_erab STATIC
     src/erab_reader.c
     src/erab_validator.c
     src/gc.c
     src/gc_gen.c
+    src/isolate.c
+    src/nebula_abi.c
     src/vm.c
 )
 target_include_directories(era_erab
@@ -28,6 +39,7 @@ target_include_directories(era_erab
 )
 target_compile_options(era_erab PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
 target_link_options(era_erab PUBLIC ${ERA_SANITIZE_FLAGS})
+target_link_libraries(era_erab PUBLIC Threads::Threads)
 if(UNIX)
     target_link_libraries(era_erab PUBLIC m)
 endif()
@@ -76,4 +88,21 @@ if(BUILD_TESTING)
     target_compile_options(test_gc_gen PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
     target_link_options(test_gc_gen PRIVATE ${ERA_SANITIZE_FLAGS})
     add_test(NAME gc_gen COMMAND test_gc_gen)
+
+    add_executable(test_isolate tests/test_isolate.c)
+    target_link_libraries(test_isolate PRIVATE era_erab)
+    target_include_directories(test_isolate PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_isolate PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+    target_link_options(test_isolate PRIVATE ${ERA_SANITIZE_FLAGS})
+    add_test(NAME isolate COMMAND test_isolate)
+
+    add_executable(test_nebula_abi
+        tests/test_nebula_abi.c
+        nebulae/echo_native/echo_native.c
+    )
+    target_link_libraries(test_nebula_abi PRIVATE era_erab)
+    target_include_directories(test_nebula_abi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_nebula_abi PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+    target_link_options(test_nebula_abi PRIVATE ${ERA_SANITIZE_FLAGS})
+    add_test(NAME nebula_abi COMMAND test_nebula_abi)
 endif()

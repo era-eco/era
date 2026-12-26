@@ -45,3 +45,13 @@ jobs:
           cmake --build build/c-sanitize
           ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
             ctest --test-dir build/c-sanitize --output-on-failure
+
+      - name: Configure, build, and test (ThreadSanitizer)
+        run: |
+          cmake -S runtime/c -B build/c-tsan -G Ninja \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DERA_TSAN=ON
+          cmake --build build/c-tsan
+          TSAN_OPTIONS=halt_on_error=1 \
+            ctest --test-dir build/c-tsan --output-on-failure
