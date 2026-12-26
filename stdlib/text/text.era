@@ -1,0 +1,259 @@
+// Standard Library: Text
+// Pure-ERA text formatting, inspection, splitting, and edit distance helpers.
+
+type Text {
+    static function isSpaceCode using int code returns bool {
+        return code == 32 || code == 9 || code == 10 || code == 13 || code == 11 || code == 12;
+    }
+
+    static function isBlank using String text returns bool {
+        if text == null || text.length == 0 {
+            return true;
+        }
+        int len = text.length;
+        loop int i = 0; i < len; i++ {
+            if !Text.isSpaceCode(text.byteAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static function capitalize using String text returns String {
+        if text == null || text.length == 0 {
+            return "";
+        }
+        String first = text.slice(0, 1).toUpperCase();
+        if text.length == 1 {
+            return first;
+        }
+        return first + text.slice(1, text.length - 1).toLowerCase();
+    }
+
+    static function titleCase using String text returns String {
+        if text == null || text.length == 0 {
+            return "";
+        }
+        List of String parts = new List of String();
+        bool startWord = true;
+        int len = text.length;
+        loop int i = 0; i < len; i++ {
+            int code = text.byteAt(i);
+            String ch = text.charAt(i);
+            if Text.isSpaceCode(code) {
+                parts.add(ch);
+                startWord = true;
+            } else if startWord {
+                parts.add(ch.toUpperCase());
+                startWord = false;
+            } else {
+                parts.add(ch.toLowerCase());
+            }
+        }
+        return _str_join(parts, "");
+    }
+
+    static function padLeft using String text, int width and String fill returns String {
+        String baseText = text;
+        if baseText == null {
+            baseText = "";
+        }
+        if baseText.length >= width {
+            return baseText;
+        }
+        String padUnit = fill;
+        if padUnit == null || padUnit.length == 0 {
+            padUnit = " ";
+        }
+        int needed = width - baseText.length;
+        List of String parts = new List of String();
+        int added = 0;
+        loop added < needed {
+            parts.add(padUnit);
+            added = added + padUnit.length;
+        }
+        String prefix = _str_join(parts, "");
+        if prefix.length > needed {
+            prefix = prefix.slice(0, needed);
+        }
+        return prefix + baseText;
+    }
+
+    static function padRight using String text, int width and String fill returns String {
+        String baseText = text;
+        if baseText == null {
+            baseText = "";
+        }
+        if baseText.length >= width {
+            return baseText;
+        }
+        String padUnit = fill;
+        if padUnit == null || padUnit.length == 0 {
+            padUnit = " ";
+        }
+        int needed = width - baseText.length;
+        List of String parts = new List of String();
+        int added = 0;
+        loop added < needed {
+            parts.add(padUnit);
+            added = added + padUnit.length;
+        }
+        String suffix = _str_join(parts, "");
+        if suffix.length > needed {
+            suffix = suffix.slice(0, needed);
+        }
+        return baseText + suffix;
+    }
+
+    static function repeat using String text and int count returns String {
+        if count < 0 {
+            throw new InvalidArgumentError("Text.repeat count cannot be negative");
+        }
+        if text == null || text.length == 0 || count == 0 {
+            return "";
+        }
+        List of String parts = new List of String();
+        loop int i = 0; i < count; i++ {
+            parts.add(text);
+        }
+        return _str_join(parts, "");
+    }
+
+    static function countOccurrences using String text and String sub returns int {
+        if text == null || sub == null || text.length == 0 || sub.length == 0 {
+            return 0;
+        }
+        int textLen = text.length;
+        int subLen = sub.length;
+        if subLen > textLen {
+            return 0;
+        }
+        int count = 0;
+        int pos = 0;
+        loop pos <= textLen - subLen {
+            if text.slice(pos, subLen) == sub {
+                count = count + 1;
+                pos = pos + subLen;
+            } else {
+                pos = pos + 1;
+            }
+        }
+        return count;
+    }
+
+    static function truncate using String text, int maxLength and String ellipsis returns String {
+        if text == null || maxLength <= 0 {
+            return "";
+        }
+        if text.length <= maxLength {
+            return text;
+        }
+        String tail = ellipsis;
+        if tail == null {
+            tail = "";
+        }
+        if tail.length >= maxLength {
+            return tail.slice(0, maxLength);
+        }
+        return text.slice(0, maxLength - tail.length) + tail;
+    }
+
+    static function lines using String text returns List of String {
+        List of String result = new List of String();
+        if text == null || text.length == 0 {
+            return result;
+        }
+        int start = 0;
+        int len = text.length;
+        loop int i = 0; i < len; i++ {
+            if text.byteAt(i) == 10 {
+                int endPos = i;
+                if endPos > start && text.byteAt(endPos - 1) == 13 {
+                    endPos = endPos - 1;
+                }
+                result.add(text.slice(start, endPos - start));
+                start = i + 1;
+            }
+        }
+        if start < len {
+            int tailLen = len - start;
+            if tailLen > 0 && text.byteAt(len - 1) == 13 {
+                tailLen = tailLen - 1;
+            }
+            result.add(text.slice(start, tailLen));
+        }
+        return result;
+    }
+
+    static function words using String text returns List of String {
+        List of String result = new List of String();
+        if text == null || text.length == 0 {
+            return result;
+        }
+        int len = text.length;
+        int i = 0;
+        loop i < len {
+            loop i < len && Text.isSpaceCode(text.byteAt(i)) {
+                i = i + 1;
+            }
+            int start = i;
+            loop i < len && !Text.isSpaceCode(text.byteAt(i)) {
+                i = i + 1;
+            }
+            if i > start {
+                result.add(text.slice(start, i - start));
+            }
+        }
+        return result;
+    }
+
+    static function levenshtein using String a and String b returns int {
+        String s1 = a;
+        String s2 = b;
+        if s1 == null {
+            s1 = "";
+        }
+        if s2 == null {
+            s2 = "";
+        }
+        int m = s1.length;
+        int n = s2.length;
+        if m == 0 {
+            return n;
+        }
+        if n == 0 {
+            return m;
+        }
+        List of int prev = new List of int();
+        List of int curr = new List of int();
+        loop int j = 0; j <= n; j++ {
+            prev.add(j);
+            curr.add(0);
+        }
+        loop int i = 1; i <= m; i++ {
+            curr.set(0, i);
+            int codeA = s1.byteAt(i - 1);
+            loop int j = 1; j <= n; j++ {
+                int cost = 1;
+                if codeA == s2.byteAt(j - 1) {
+                    cost = 0;
+                }
+                int del = prev.get(j) + 1;
+                int ins = curr.get(j - 1) + 1;
+                int sub = prev.get(j - 1) + cost;
+                int best = del;
+                if ins < best {
+                    best = ins;
+                }
+                if sub < best {
+                    best = sub;
+                }
+                curr.set(j, best);
+            }
+            List of int tmp = prev;
+            prev = curr;
+            curr = tmp;
+        }
+        return prev.get(n);
+    }
+}

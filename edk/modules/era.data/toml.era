@@ -1,0 +1,226 @@
+// EDK Module: era.data.toml
+// Minimal pure-ERA TOML parser for tables, strings, ints, floats, booleans, and comments.
+
+use Collections
+
+type Toml {
+    static function makeKey using String table and String key returns String {
+        if table == null || table.length == 0 {
+            return key;
+        }
+        return table + "." + key;
+    }
+
+    static function stripComment using String raw returns String {
+        if raw == null || raw.length == 0 {
+            return "";
+        }
+        bool inDouble = false;
+        bool inSingle = false;
+        bool escaped = false;
+        int len = raw.length;
+        loop int i = 0; i < len; i++ {
+            int code = raw.byteAt(i);
+            if escaped {
+                escaped = false;
+            } else if inDouble && code == 92 {
+                escaped = true;
+            } else if code == 34 && !inSingle {
+                inDouble = !inDouble;
+            } else if code == 39 && !inDouble {
+                inSingle = !inSingle;
+            } else if code == 35 && !inDouble && !inSingle {
+                return raw.slice(0, i).trim();
+            }
+        }
+        return raw.trim();
+    }
+
+    static function parseBasicString using String raw and int lineNo returns String {
+        int len = raw.length;
+        if len < 2 || raw.byteAt(len - 1) != 34 {
+            throw new ParseError("Unterminated TOML string on line " + _str_from_int(lineNo));
+        }
+        List of String parts = new List of String();
+        int i = 1;
+        loop i < len - 1 {
+            int code = raw.byteAt(i);
+            if code == 92 {
+                if i + 1 >= len - 1 {
+                    throw new ParseError("Invalid escape sequence on line " + _str_from_int(lineNo));
+                }
+                i = i + 1;
+                String esc = raw.charAt(i);
+                if esc == "n" {
+                    parts.add("\n");
+                } else if esc == "r" {
+                    parts.add("\r");
+                } else if esc == "t" {
+                    parts.add("\t");
+                } else if esc == "\"" {
+                    parts.add("\"");
+                } else if esc == "\\" {
+                    parts.add("\\");
+                } else {
+                    parts.add(esc);
+                }
+            } else {
+                parts.add(raw.charAt(i));
+            }
+            i = i + 1;
+        }
+        return _str_join(parts, "");
+    }
+
+    static function parseLiteralString using String raw and int lineNo returns String {
+        int len = raw.length;
+        if len < 2 || raw.byteAt(len - 1) != 39 {
+            throw new ParseError("Unterminated TOML literal string on line " + _str_from_int(lineNo));
+        }
+        return raw.slice(1, len - 2);
+    }
+
+    static function parseScalarValue using String raw and int lineNo returns String {
+        if raw == null || raw.length == 0 {
+            throw new ParseError("Missing TOML value on line " + _str_from_int(lineNo));
+        }
+        String first = raw.charAt(0);
+        if first == "\"" {
+            return Toml.parseBasicString(raw, lineNo);
+        }
+        if first == "'" {
+            return Toml.parseLiteralString(raw, lineNo);
+        }
+        if raw == "true" || raw == "false" {
+            return raw;
+        }
+        String numeric = raw.replace("_", "");
+        if _str_is_i64(numeric) || _str_is_f64(numeric) {
+            return numeric;
+        }
+        throw new ParseError("Invalid TOML value '" + raw + "' on line " + _str_from_int(lineNo));
+    }
+
+    static function parse using String text returns StringMap<String> {
+        StringMap<String> result = new StringMap<String>();
+        if text == null || text.length == 0 {
+            return result;
+        }
+        String currentTable = "";
+        int len = text.length;
+        int start = 0;
+        int lineNo = 0;
+
+        loop start <= len {
+            int endIdx = start;
+            loop endIdx < len && text.byteAt(endIdx) != 10 {
+                endIdx = endIdx + 1;
+            }
+            int lineLen = endIdx - start;
+            if lineLen > 0 && text.byteAt(endIdx - 1) == 13 {
+                lineLen = lineLen - 1;
+            }
+            lineNo = lineNo + 1;
+            String line = Toml.stripComment(text.slice(start, lineLen));
+
+            if line.length > 0 {
+                if line.charAt(0) == "[" {
+                    if line.length < 3 || line.charAt(line.length - 1) != "]" {
+                        throw new ParseError("Invalid TOML table header on line " + _str_from_int(lineNo));
+                    }
+                    String tableName = line.slice(1, line.length - 2).trim();
+                    if tableName.length == 0 {
+                        throw new ParseError("Empty TOML table name on line " + _str_from_int(lineNo));
+                    }
+                    currentTable = tableName;
+                } else {
+                    int eqIdx = -1;
+                    loop int i = 0; i < line.length; i++ {
+                        if line.byteAt(i) == 61 {
+                            eqIdx = i;
+                            break;
+                        }
+                    }
+                    if eqIdx <= 0 {
+                        throw new ParseError("Invalid TOML entry on line " + _str_from_int(lineNo));
+                    }
+                    String key = line.slice(0, eqIdx).trim();
+                    if key.length == 0 {
+                        throw new ParseError("Empty TOML key on line " + _str_from_int(lineNo));
+                    }
+                    String rawVal = line.slice(eqIdx + 1, line.length - eqIdx - 1).trim();
+                    String val = Toml.parseScalarValue(rawVal, lineNo);
+                    result.put(Toml.makeKey(currentTable, key), val);
+                }
+            }
+
+            if endIdx >= len {
+                break;
+            }
+            start = endIdx + 1;
+        }
+        return result;
+    }
+
+    static function hasKey using StringMap<String> doc, String table and String key returns bool {
+        if doc == null {
+            return false;
+        }
+        return doc.containsKey(Toml.makeKey(table, key));
+    }
+
+    static function getString using StringMap<String> doc, String table, String key and String fallback returns String {
+        if doc == null {
+            return fallback;
+        }
+        return doc.getOrDefault(Toml.makeKey(table, key), fallback);
+    }
+
+    static function getInt using StringMap<String> doc, String table, String key and int fallback returns int {
+        if doc == null {
+            return fallback;
+        }
+        String fullKey = Toml.makeKey(table, key);
+        if !doc.containsKey(fullKey) {
+            return fallback;
+        }
+        String raw = doc.get(fullKey);
+        if !_str_is_i64(raw) {
+            return fallback;
+        }
+        return _str_to_i64(raw).toInt();
+    }
+
+    static function getDouble using StringMap<String> doc, String table, String key and double fallback returns double {
+        if doc == null {
+            return fallback;
+        }
+        String fullKey = Toml.makeKey(table, key);
+        if !doc.containsKey(fullKey) {
+            return fallback;
+        }
+        String raw = doc.get(fullKey);
+        if !_str_is_f64(raw) {
+            return fallback;
+        }
+        return _str_to_f64(raw);
+    }
+
+    static function getBool using StringMap<String> doc, String table, String key and bool fallback returns bool {
+        if doc == null {
+            return fallback;
+        }
+        String fullKey = Toml.makeKey(table, key);
+        if !doc.containsKey(fullKey) {
+            return fallback;
+        }
+        String raw = doc.get(fullKey);
+        if raw == "true" {
+            return true;
+        }
+        if raw == "false" {
+            return false;
+        }
+        return fallback;
+    }
+}

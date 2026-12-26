@@ -1,0 +1,120 @@
+// Standard Library: Test
+// Pure-ERA lightweight unit test reporting and assertions.
+
+type TestReport {
+    int passed;
+    int failed;
+    List of String failures;
+
+    TestReport {
+        set passed = 0;
+        set failed = 0;
+        set failures = new List of String();
+    }
+
+    function recordPass returns void {
+        set passed = passed + 1;
+    }
+
+    function recordFail using String message returns void {
+        set failed = failed + 1;
+        if message == null {
+            failures.add("Assertion failed");
+        } else {
+            failures.add(message);
+        }
+    }
+
+    function passedCount returns int {
+        return passed;
+    }
+
+    function failedCount returns int {
+        return failed;
+    }
+
+    function totalCount returns int {
+        return passed + failed;
+    }
+
+    function allPassed returns bool {
+        return failed == 0;
+    }
+
+    function getFailures returns List of String {
+        return failures;
+    }
+
+    function reset returns void {
+        set passed = 0;
+        set failed = 0;
+        failures.clear();
+    }
+
+    function summary returns String {
+        return "Passed: " + _str_from_int(passed) + ", Failed: " + _str_from_int(failed);
+    }
+}
+
+type Assertions {
+    static function assertEqualInt using TestReport report, int expected, int actual and String label returns bool {
+        if expected == actual {
+            report.recordPass();
+            return true;
+        }
+        report.recordFail(label + ": expected " + _str_from_int(expected) + " but got " + _str_from_int(actual));
+        return false;
+    }
+
+    static function assertEqualStr using TestReport report, String expected, String actual and String label returns bool {
+        if expected == actual {
+            report.recordPass();
+            return true;
+        }
+        String expStr = expected;
+        String actStr = actual;
+        if expStr == null {
+            expStr = "null";
+        }
+        if actStr == null {
+            actStr = "null";
+        }
+        report.recordFail(label + ": expected '" + expStr + "' but got '" + actStr + "'");
+        return false;
+    }
+
+    static function assertTrue using TestReport report, bool condition and String label returns bool {
+        if condition {
+            report.recordPass();
+            return true;
+        }
+        report.recordFail(label + ": expected true");
+        return false;
+    }
+
+    static function assertFalse using TestReport report, bool condition and String label returns bool {
+        if !condition {
+            report.recordPass();
+            return true;
+        }
+        report.recordFail(label + ": expected false");
+        return false;
+    }
+
+    static function assertApprox using TestReport report, double expected, double actual, double tolerance and String label returns bool {
+        double diff = expected - actual;
+        if diff < 0.0 {
+            diff = 0.0 - diff;
+        }
+        double tol = tolerance;
+        if tol < 0.0 {
+            tol = 0.0 - tol;
+        }
+        if diff <= tol {
+            report.recordPass();
+            return true;
+        }
+        report.recordFail(label + ": expected " + _str_from_number(expected) + " +/- " + _str_from_number(tol) + " but got " + _str_from_number(actual));
+        return false;
+    }
+}

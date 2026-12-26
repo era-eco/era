@@ -1,0 +1,136 @@
+// EDK Module: era.data.ini
+// Pure-ERA INI configuration parser and lookup helpers.
+
+use Collections
+
+type Ini {
+    static function makeKey using String section and String key returns String {
+        if section == null || section.length == 0 {
+            return key;
+        }
+        return section + "." + key;
+    }
+
+    static function unquote using String raw returns String {
+        if raw == null || raw.length < 2 {
+            return raw;
+        }
+        String first = raw.charAt(0);
+        String last = raw.charAt(raw.length - 1);
+        if (first == "\"" && last == "\"") || (first == "'" && last == "'") {
+            return raw.slice(1, raw.length - 2);
+        }
+        return raw;
+    }
+
+    static function stripInlineComment using String raw returns String {
+        if raw == null || raw.length == 0 {
+            return "";
+        }
+        bool inDouble = false;
+        bool inSingle = false;
+        int len = raw.length;
+        loop int i = 0; i < len; i++ {
+            int code = raw.byteAt(i);
+            if code == 34 && !inSingle {
+                inDouble = !inDouble;
+            } else if code == 39 && !inDouble {
+                inSingle = !inSingle;
+            } else if !inDouble && !inSingle && (code == 59 || code == 35) {
+                if i > 0 {
+                    int prev = raw.byteAt(i - 1);
+                    if prev == 32 || prev == 9 {
+                        return raw.slice(0, i).trim();
+                    }
+                }
+            }
+        }
+        return raw.trim();
+    }
+
+    static function parse using String text returns StringMap<String> {
+        StringMap<String> result = new StringMap<String>();
+        if text == null || text.length == 0 {
+            return result;
+        }
+        String currentSection = "";
+        int len = text.length;
+        int start = 0;
+        int lineNo = 0;
+
+        loop start <= len {
+            int endIdx = start;
+            loop endIdx < len && text.byteAt(endIdx) != 10 {
+                endIdx = endIdx + 1;
+            }
+            int lineLen = endIdx - start;
+            if lineLen > 0 && text.byteAt(endIdx - 1) == 13 {
+                lineLen = lineLen - 1;
+            }
+            lineNo = lineNo + 1;
+            String line = text.slice(start, lineLen).trim();
+
+            if line.length > 0 {
+                String first = line.charAt(0);
+                if first == ";" || first == "#" {
+                    // Comment line.
+                } else if first == "[" {
+                    int closeIdx = -1;
+                    loop int i = 1; i < line.length; i++ {
+                        if line.byteAt(i) == 93 {
+                            closeIdx = i;
+                            break;
+                        }
+                    }
+                    if closeIdx < 0 {
+                        throw new ParseError("Unclosed section header on line " + _str_from_int(lineNo));
+                    }
+                    String secName = line.slice(1, closeIdx - 1).trim();
+                    if secName.length == 0 {
+                        throw new ParseError("Empty section name on line " + _str_from_int(lineNo));
+                    }
+                    currentSection = secName;
+                } else {
+                    int eqIdx = -1;
+                    loop int i = 0; i < line.length; i++ {
+                        if line.byteAt(i) == 61 {
+                            eqIdx = i;
+                            break;
+                        }
+                    }
+                    if eqIdx <= 0 {
+                        throw new ParseError("Invalid INI entry on line " + _str_from_int(lineNo));
+                    }
+                    String key = line.slice(0, eqIdx).trim();
+                    if key.length == 0 {
+                        throw new ParseError("Empty INI key on line " + _str_from_int(lineNo));
+                    }
+                    String rawVal = line.slice(eqIdx + 1, line.length - eqIdx - 1).trim();
+                    String cleaned = Ini.stripInlineComment(rawVal);
+                    String val = Ini.unquote(cleaned);
+                    result.put(Ini.makeKey(currentSection, key), val);
+                }
+            }
+
+            if endIdx >= len {
+                break;
+            }
+            start = endIdx + 1;
+        }
+        return result;
+    }
+
+    static function hasKey using StringMap<String> data, String section and String key returns bool {
+        if data == null {
+            return false;
+        }
+        return data.containsKey(Ini.makeKey(section, key));
+    }
+
+    static function get using StringMap<String> data, String section, String key and String fallback returns String {
+        if data == null {
+            return fallback;
+        }
+        return data.getOrDefault(Ini.makeKey(section, key), fallback);
+    }
+}

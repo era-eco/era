@@ -1,0 +1,126 @@
+// Standard Library: IterTools
+// Pure-ERA iteration and sequence transformation helpers.
+
+type IterTools {
+    static function rangeStep using int start, int stop and int step returns List of int {
+        if step == 0 {
+            throw new InvalidArgumentError("IterTools.rangeStep step cannot be zero");
+        }
+        List of int result = new List of int();
+        int current = start;
+        if step > 0 {
+            loop current < stop {
+                result.add(current);
+                current = current + step;
+            }
+        } else {
+            loop current > stop {
+                result.add(current);
+                current = current + step;
+            }
+        }
+        return result;
+    }
+
+    static function chunkedInts using List of int items and int size returns List of List of int {
+        if size <= 0 {
+            throw new InvalidArgumentError("IterTools.chunkedInts size must be positive");
+        }
+        List of List of int chunks = new List of List of int();
+        if items == null || items.length == 0 {
+            return chunks;
+        }
+        int len = items.length;
+        int i = 0;
+        loop i < len {
+            List of int chunk = new List of int();
+            int endIdx = i + size;
+            if endIdx > len {
+                endIdx = len;
+            }
+            loop i < endIdx {
+                chunk.add(items.get(i));
+                i = i + 1;
+            }
+            chunks.add(chunk);
+        }
+        return chunks;
+    }
+
+    static function takeInts using List of int items and int count returns List of int {
+        List of int result = new List of int();
+        if items == null || count <= 0 || items.length == 0 {
+            return result;
+        }
+        int limit = count;
+        if limit > items.length {
+            limit = items.length;
+        }
+        loop int i = 0; i < limit; i++ {
+            result.add(items.get(i));
+        }
+        return result;
+    }
+
+    static function dropInts using List of int items and int count returns List of int {
+        List of int result = new List of int();
+        if items == null || items.length == 0 {
+            return result;
+        }
+        int start = count;
+        if start < 0 {
+            start = 0;
+        }
+        int len = items.length;
+        if start >= len {
+            return result;
+        }
+        loop int i = start; i < len; i++ {
+            result.add(items.get(i));
+        }
+        return result;
+    }
+
+    static function accumulateInts using List of int items returns List of int {
+        List of int result = new List of int();
+        if items == null || items.length == 0 {
+            return result;
+        }
+        int running = 0;
+        int len = items.length;
+        loop int i = 0; i < len; i++ {
+            running = running + items.get(i);
+            result.add(running);
+        }
+        return result;
+    }
+
+    static function reverseInts using List of int items returns List of int {
+        List of int result = new List of int();
+        if items == null || items.length == 0 {
+            return result;
+        }
+        loop int i = items.length - 1; i >= 0; i = i - 1 {
+            result.add(items.get(i));
+        }
+        return result;
+    }
+
+    static function zipPairsStr using List of String left and List of String right returns List of List of String {
+        List of List of String result = new List of List of String();
+        if left == null || right == null {
+            return result;
+        }
+        int count = left.length;
+        if right.length < count {
+            count = right.length;
+        }
+        loop int i = 0; i < count; i++ {
+            List of String pair = new List of String();
+            pair.add(left.get(i));
+            pair.add(right.get(i));
+            result.add(pair);
+        }
+        return result;
+    }
+}

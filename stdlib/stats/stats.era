@@ -1,0 +1,168 @@
+// Standard Library: Stats
+// Pure-ERA descriptive statistics utilities.
+
+type Stats {
+    static function sortCopy using List of double values returns List of double {
+        if values == null {
+            throw new InvalidArgumentError("Stats input list cannot be null");
+        }
+        List of double copy = new List of double();
+        int n = values.length;
+        loop int i = 0; i < n; i++ {
+            copy.add(values.get(i));
+        }
+        loop int i = 1; i < n; i++ {
+            double key = copy.get(i);
+            int j = i - 1;
+            loop j >= 0 && copy.get(j) > key {
+                copy.set(j + 1, copy.get(j));
+                j = j - 1;
+            }
+            copy.set(j + 1, key);
+        }
+        return copy;
+    }
+
+    static function mean using List of double values returns double {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Stats.mean requires at least one value");
+        }
+        double total = 0.0;
+        int n = values.length;
+        loop int i = 0; i < n; i++ {
+            total = total + values.get(i);
+        }
+        return total / n;
+    }
+
+    static function median using List of double values returns double {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Stats.median requires at least one value");
+        }
+        List of double sorted = Stats.sortCopy(values);
+        int n = sorted.length;
+        int mid = n / 2;
+        if n % 2 == 1 {
+            return sorted.get(mid);
+        }
+        return (sorted.get(mid - 1) + sorted.get(mid)) / 2.0;
+    }
+
+    static function variance using List of double values returns double {
+        if values == null || values.length < 2 {
+            throw new InvalidArgumentError("Stats.variance requires at least two values");
+        }
+        double avg = Stats.mean(values);
+        double sumSq = 0.0;
+        int n = values.length;
+        loop int i = 0; i < n; i++ {
+            double diff = values.get(i) - avg;
+            sumSq = sumSq + diff * diff;
+        }
+        return sumSq / (n - 1);
+    }
+
+    static function stdev using List of double values returns double {
+        if values == null || values.length < 2 {
+            throw new InvalidArgumentError("Stats.stdev requires at least two values");
+        }
+        return _math_sqrt(Stats.variance(values));
+    }
+
+    static function minVal using List of double values returns double {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Stats.minVal requires at least one value");
+        }
+        double best = values.get(0);
+        int n = values.length;
+        loop int i = 1; i < n; i++ {
+            double cur = values.get(i);
+            if cur < best {
+                best = cur;
+            }
+        }
+        return best;
+    }
+
+    static function maxVal using List of double values returns double {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Stats.maxVal requires at least one value");
+        }
+        double best = values.get(0);
+        int n = values.length;
+        loop int i = 1; i < n; i++ {
+            double cur = values.get(i);
+            if cur > best {
+                best = cur;
+            }
+        }
+        return best;
+    }
+
+    static function rangeVal using List of double values returns double {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Stats.rangeVal requires at least one value");
+        }
+        return Stats.maxVal(values) - Stats.minVal(values);
+    }
+
+    static function percentile using List of double values and double p returns double {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Stats.percentile requires at least one value");
+        }
+        if p < 0.0 || p > 100.0 {
+            throw new InvalidArgumentError("Stats.percentile requires p between 0 and 100");
+        }
+        List of double sorted = Stats.sortCopy(values);
+        int n = sorted.length;
+        if n == 1 {
+            return sorted.get(0);
+        }
+        double rank = (p / 100.0) * (n - 1);
+        int lower = _math_floor(rank).toInt();
+        int upper = _math_ceil(rank).toInt();
+        if lower == upper {
+            return sorted.get(lower);
+        }
+        double frac = rank - lower;
+        return sorted.get(lower) + frac * (sorted.get(upper) - sorted.get(lower));
+    }
+
+    static function covariance using List of double xs and List of double ys returns double {
+        if xs == null || ys == null {
+            throw new InvalidArgumentError("Stats.covariance requires non-null lists");
+        }
+        if xs.length != ys.length {
+            throw new InvalidArgumentError("Stats.covariance requires lists of equal length");
+        }
+        if xs.length < 2 {
+            throw new InvalidArgumentError("Stats.covariance requires at least two pairs");
+        }
+        double meanX = Stats.mean(xs);
+        double meanY = Stats.mean(ys);
+        double sumProd = 0.0;
+        int n = xs.length;
+        loop int i = 0; i < n; i++ {
+            sumProd = sumProd + (xs.get(i) - meanX) * (ys.get(i) - meanY);
+        }
+        return sumProd / (n - 1);
+    }
+
+    static function correlation using List of double xs and List of double ys returns double {
+        if xs == null || ys == null {
+            throw new InvalidArgumentError("Stats.correlation requires non-null lists");
+        }
+        if xs.length != ys.length {
+            throw new InvalidArgumentError("Stats.correlation requires lists of equal length");
+        }
+        if xs.length < 2 {
+            throw new InvalidArgumentError("Stats.correlation requires at least two pairs");
+        }
+        double sx = Stats.stdev(xs);
+        double sy = Stats.stdev(ys);
+        if sx == 0.0 || sy == 0.0 {
+            throw new InvalidArgumentError("Stats.correlation is undefined for zero variance");
+        }
+        return Stats.covariance(xs, ys) / (sx * sy);
+    }
+}
