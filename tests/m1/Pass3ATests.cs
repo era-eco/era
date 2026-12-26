@@ -295,7 +295,7 @@ namespace Era.M1.Tests
             // 1. Version 1.7 rejected vs 1.0..1.6 accepted
             ErabModule badVer = new ErabModule();
             badVer.MajorVersion = 1;
-            badVer.MinorVersion = 7;
+            badVer.MinorVersion = 8;
             uint fnSym = badVer.InternSymbol("f");
             badVer.Functions.Add(new FunctionEntry(fnSym, 0, ReturnKind.Void, 0, 0, 1));
             badVer.Instructions.Add(new Instruction(Opcode.RET));

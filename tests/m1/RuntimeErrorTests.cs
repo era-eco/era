@@ -209,18 +209,18 @@ namespace Era.M1.Tests
         [Test]
         public void V16_Validator_And_Reader_RejectCorruptLineTables()
         {
-            // 1. Version 1.7 rejected by both reader and validator
-            ErabModule v17 = new ErabModule();
-            v17.MinorVersion = 7;
-            uint fnSym17 = v17.InternSymbol("main");
-            v17.Functions.Add(new FunctionEntry(fnSym17, 0, ReturnKind.Void, 0, 0, 1));
-            v17.Instructions.Add(new Instruction(Opcode.RET));
-            v17.EntryFuncIndex = 0;
-            AssertHasDiagnosticCode(v17, "ERAB_BAD_VERSION");
-            byte[] v17Raw = ErabWriter.Serialize(v17);
+            // 1. Version 1.8 rejected by both reader and validator
+            ErabModule v18 = new ErabModule();
+            v18.MinorVersion = 8;
+            uint fnSym18 = v18.InternSymbol("main");
+            v18.Functions.Add(new FunctionEntry(fnSym18, 0, ReturnKind.Void, 0, 0, 1));
+            v18.Instructions.Add(new Instruction(Opcode.RET));
+            v18.EntryFuncIndex = 0;
+            AssertHasDiagnosticCode(v18, "ERAB_BAD_VERSION");
+            byte[] v18Raw = ErabWriter.Serialize(v18);
             Assert.Throws<ErabLoadException>(
-                delegate() { ErabReader.Deserialize(v17Raw); },
-                "Reader rejects v1.7");
+                delegate() { ErabReader.Deserialize(v18Raw); },
+                "Reader rejects v1.8");
 
             // 2. Line table attached to v1.5 module rejected
             ErabModule v15WithLines = BuildMinimalV16Module();

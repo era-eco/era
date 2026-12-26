@@ -51,8 +51,8 @@ static void test_header_and_metadata_rules(void) {
     era_erab_module_free(&mod);
 
     era_erab_module_init(&mod);
-    mod.minor_version = 7u;
-    expect_validation_code(&mod, "ERAB_BAD_VERSION", "version 1.7 rejected");
+    mod.minor_version = 8u;
+    expect_validation_code(&mod, "ERAB_BAD_VERSION", "version 1.8 rejected");
     era_erab_module_free(&mod);
 
     era_erab_module_init(&mod);
