@@ -362,6 +362,7 @@ namespace Era.M1.Compiler.Parser
     {
         public string Name { get; private set; }
         public List<string> TypeParams { get; private set; }
+        public Dictionary<string, string> TypeConstraints { get; private set; }
         public string BaseTypeName { get; private set; }
         public bool IsAbstract { get; private set; }
         public bool IsFinal { get; private set; }
@@ -422,6 +423,7 @@ namespace Era.M1.Compiler.Parser
         {
             Name = name;
             TypeParams = typeParams ?? new List<string>();
+            TypeConstraints = new Dictionary<string, string>(StringComparer.Ordinal);
             BaseTypeName = baseTypeName;
             IsAbstract = isAbstract;
             IsFinal = isFinal;
@@ -461,6 +463,7 @@ namespace Era.M1.Compiler.Parser
     {
         public string Name { get; private set; }
         public List<string> TypeParams { get; private set; }
+        public Dictionary<string, string> TypeConstraints { get; private set; }
         public List<ParamDecl> Params { get; private set; }
         public string ReturnTypeName { get; private set; }
         public TypeRefNode ReturnTypeRef { get; private set; }
@@ -550,6 +553,7 @@ namespace Era.M1.Compiler.Parser
         {
             Name = name;
             TypeParams = typeParams ?? new List<string>();
+            TypeConstraints = new Dictionary<string, string>(StringComparer.Ordinal);
             Params = parameters ?? new List<ParamDecl>();
             ReturnTypeRef = returnTypeRef ?? new TypeRefNode("void", span);
             ReturnTypeName = ReturnTypeRef.ToFormattedName();
@@ -1125,6 +1129,54 @@ namespace Era.M1.Compiler.Parser
         {
             MethodName = methodName ?? string.Empty;
             Arguments = arguments ?? new List<ExprNode>();
+        }
+    }
+
+    public enum MatchArmKind
+    {
+        Wildcard,
+        EnumOrIdent,
+        QualifiedEnum,
+        TypeBinding,
+        Literal
+    }
+
+    public sealed class MatchArmNode
+    {
+        public MatchArmKind Kind { get; private set; }
+        public string TypeOrEnumName { get; private set; }
+        public string MemberOrBindingName { get; private set; }
+        public ExprNode LiteralExpr { get; private set; }
+        public ExprNode Body { get; private set; }
+        public SourceSpan Span { get; private set; }
+
+        public MatchArmNode(
+            MatchArmKind kind,
+            string typeOrEnumName,
+            string memberOrBindingName,
+            ExprNode literalExpr,
+            ExprNode body,
+            SourceSpan span)
+        {
+            Kind = kind;
+            TypeOrEnumName = typeOrEnumName;
+            MemberOrBindingName = memberOrBindingName;
+            LiteralExpr = literalExpr;
+            Body = body;
+            Span = span;
+        }
+    }
+
+    public sealed class MatchExpr : ExprNode
+    {
+        public ExprNode Subject { get; private set; }
+        public List<MatchArmNode> Arms { get; private set; }
+
+        public MatchExpr(ExprNode subject, List<MatchArmNode> arms, SourceSpan span)
+            : base(span)
+        {
+            Subject = subject;
+            Arms = arms ?? new List<MatchArmNode>();
         }
     }
 

@@ -643,6 +643,163 @@ namespace Era.M1.Compiler.Parser
             return MemberVisibility.Public;
         }
 
+        private Dictionary<string, string> ParseOptionalTypeConstraints(List<string> typeParams)
+        {
+            var constraints = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (typeParams == null || typeParams.Count == 0)
+            {
+                return constraints;
+            }
+            while (Peek().Kind == TokenKind.Ident && string.Equals(Peek().Lexeme, "where", StringComparison.Ordinal))
+            {
+                Advance(); // 'where'
+                SkipNewlines();
+                Token paramTok = ExpectIdentDecl("Expected generic type parameter name after 'where'");
+                if (!typeParams.Contains(paramTok.Lexeme))
+                {
+                    throw new ParseException(string.Format("Unknown type parameter '{0}' in 'where' constraint", paramTok.Lexeme), paramTok.Span);
+                }
+                SkipNewlines();
+                Token isTok = Peek();
+                if (isTok.Kind != TokenKind.Ident || !string.Equals(isTok.Lexeme, "is", StringComparison.Ordinal))
+                {
+                    throw new ParseException("Expected 'is' in generic constraint ('where T is Constraint')", isTok.Span);
+                }
+                Advance(); // 'is'
+                SkipNewlines();
+                Token constraintTok = ExpectIdentDecl("Expected constraint type or interface name after 'is'");
+                constraints[paramTok.Lexeme] = constraintTok.Lexeme;
+                SkipNewlines();
+                if (Peek().Kind == TokenKind.Comma || Peek().Kind == TokenKind.KwAnd)
+                {
+                    Advance();
+                    SkipNewlines();
+                    if (Peek().Kind == TokenKind.Ident && !string.Equals(Peek().Lexeme, "where", StringComparison.Ordinal))
+                    {
+                        Token nextParam = ExpectIdentDecl("Expected generic type parameter name");
+                        if (!typeParams.Contains(nextParam.Lexeme))
+                        {
+                            throw new ParseException(string.Format("Unknown type parameter '{0}' in 'where' constraint", nextParam.Lexeme), nextParam.Span);
+                        }
+                        SkipNewlines();
+                        Token nextIs = Peek();
+                        if (nextIs.Kind != TokenKind.Ident || !string.Equals(nextIs.Lexeme, "is", StringComparison.Ordinal))
+                        {
+                            throw new ParseException("Expected 'is' in generic constraint ('where T is Constraint')", nextIs.Span);
+                        }
+                        Advance();
+                        SkipNewlines();
+                        Token nextConstraint = ExpectIdentDecl("Expected constraint type or interface name after 'is'");
+                        constraints[nextParam.Lexeme] = nextConstraint.Lexeme;
+                        SkipNewlines();
+                    }
+                }
+            }
+            return constraints;
+        }
+
+        private MatchExpr ParseMatchExpr()
+        {
+            Token matchTok = Expect(TokenKind.KwMatch, "Expected 'match'");
+            SkipNewlines();
+            ExprNode subject = ParseExpr();
+            SkipNewlines();
+            Expect(TokenKind.LBrace, "Expected '{' after match subject");
+            SkipNewlines();
+
+            var arms = new List<MatchArmNode>();
+            while (Peek().Kind != TokenKind.RBrace)
+            {
+                if (Peek().Kind == TokenKind.Eof)
+                {
+                    throw new ParseException("Unterminated 'match' expression", matchTok.Span);
+                }
+
+                Token armTok = Peek();
+                MatchArmKind kind;
+                string typeOrEnum = null;
+                string memberOrBinding = null;
+                ExprNode literalExpr = null;
+
+                if (armTok.Kind == TokenKind.Ident && string.Equals(armTok.Lexeme, "_", StringComparison.Ordinal))
+                {
+                    Advance();
+                    kind = MatchArmKind.Wildcard;
+                }
+                else if (armTok.Kind == TokenKind.IntLiteral ||
+                         armTok.Kind == TokenKind.LongLiteral ||
+                         armTok.Kind == TokenKind.FloatLiteral ||
+                         armTok.Kind == TokenKind.DoubleLiteral ||
+                         armTok.Kind == TokenKind.CharLiteral ||
+                         armTok.Kind == TokenKind.StringLiteral ||
+                         armTok.Kind == TokenKind.KwTrue ||
+                         armTok.Kind == TokenKind.KwFalse ||
+                         armTok.Kind == TokenKind.KwNull ||
+                         armTok.Kind == TokenKind.Minus)
+                {
+                    literalExpr = ParseUnary();
+                    kind = MatchArmKind.Literal;
+                }
+                else if (armTok.Kind == TokenKind.Ident)
+                {
+                    Advance();
+                    SkipNewlines();
+                    if (Peek().Kind == TokenKind.Dot)
+                    {
+                        Advance();
+                        SkipNewlines();
+                        Token memTok = ExpectIdentDecl("Expected enum member name after '.' in match arm");
+                        kind = MatchArmKind.QualifiedEnum;
+                        typeOrEnum = armTok.Lexeme;
+                        memberOrBinding = memTok.Lexeme;
+                    }
+                    else if (Peek().Kind == TokenKind.Ident)
+                    {
+                        Token bindTok = Advance();
+                        kind = MatchArmKind.TypeBinding;
+                        typeOrEnum = armTok.Lexeme;
+                        memberOrBinding = bindTok.Lexeme;
+                    }
+                    else
+                    {
+                        kind = MatchArmKind.EnumOrIdent;
+                        typeOrEnum = armTok.Lexeme;
+                    }
+                }
+                else
+                {
+                    throw new ParseException("Unexpected token '" + DescribeToken(armTok) + "' in match arm pattern", armTok.Span);
+                }
+
+                SkipNewlines();
+                if (Peek().Kind == TokenKind.Arrow || Peek().Kind == TokenKind.FatArrow)
+                {
+                    Advance();
+                }
+                else
+                {
+                    throw new ParseException("Expected '->' after match pattern", Peek().Span);
+                }
+                SkipNewlines();
+                ExprNode armBody = ParseExpr();
+                arms.Add(new MatchArmNode(kind, typeOrEnum, memberOrBinding, literalExpr, armBody, armTok.Span));
+
+                SkipNewlines();
+                if (Peek().Kind == TokenKind.Comma || Peek().Kind == TokenKind.Semicolon)
+                {
+                    Advance();
+                    SkipNewlines();
+                }
+            }
+
+            Expect(TokenKind.RBrace, "Expected '}' at end of match expression");
+            if (arms.Count == 0)
+            {
+                throw new ParseException("'match' expression must contain at least one arm", matchTok.Span);
+            }
+            return new MatchExpr(subject, arms, matchTok.Span);
+        }
+
         private TypeDeclNode ParseTypeDecl()
         {
             return ParseTypeDecl(false, false);
@@ -655,6 +812,8 @@ namespace Era.M1.Compiler.Parser
             Token nameTok = ExpectIdentDecl("Expected type name after 'type'");
             SkipNewlines();
             List<string> typeParams = ParseOptionalTypeParamNames(false);
+            SkipNewlines();
+            Dictionary<string, string> typeConstraints = ParseOptionalTypeConstraints(typeParams);
             SkipNewlines();
 
             string baseTypeName = null;
@@ -780,7 +939,12 @@ namespace Era.M1.Compiler.Parser
                 _genericParamScopes.Pop();
             }
 
-            return new TypeDeclNode(nameTok.Lexeme, typeParams, implementedInterfaces, fields, staticFields, constructors, methods, baseTypeName, isAbstractType, isFinalType, typeTok.Span);
+            var decl = new TypeDeclNode(nameTok.Lexeme, typeParams, implementedInterfaces, fields, staticFields, constructors, methods, baseTypeName, isAbstractType, isFinalType, typeTok.Span);
+            foreach (KeyValuePair<string, string> kv in typeConstraints)
+            {
+                decl.TypeConstraints[kv.Key] = kv.Value;
+            }
+            return decl;
         }
 
         private StaticFieldDeclNode ParseStaticFieldDecl(SourceSpan startSpan)
@@ -935,6 +1099,8 @@ namespace Era.M1.Compiler.Parser
             try
             {
                 SkipNewlines();
+                Dictionary<string, string> fnTypeConstraints = ParseOptionalTypeConstraints(typeParams);
+                SkipNewlines();
                 if (Peek().Kind == TokenKind.KwUsing)
                 {
                     Advance(); // 'using'
@@ -991,7 +1157,7 @@ namespace Era.M1.Compiler.Parser
                         bad.Span);
                 }
 
-                return new FunctionDeclNode(
+                var fnDecl = new FunctionDeclNode(
                     nameTok.Lexeme,
                     typeParams,
                     parameters,
@@ -1006,6 +1172,11 @@ namespace Era.M1.Compiler.Parser
                     isAbstractMethod,
                     isFinalMethod,
                     funcTok.Span);
+                foreach (KeyValuePair<string, string> kv in fnTypeConstraints)
+                {
+                    fnDecl.TypeConstraints[kv.Key] = kv.Value;
+                }
+                return fnDecl;
             }
             finally
             {
@@ -3010,6 +3181,11 @@ namespace Era.M1.Compiler.Parser
         {
             Token tok = Peek();
             CheckNotReserved(tok);
+
+            if (tok.Kind == TokenKind.KwMatch)
+            {
+                return ParseMatchExpr();
+            }
 
             if (tok.Kind == TokenKind.KwSuper)
             {

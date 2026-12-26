@@ -1083,6 +1083,310 @@ namespace Era.M1.Compiler.Sema
             return sig;
         }
 
+        private void CheckGenericConstraints(
+            List<string> typeParams,
+            Dictionary<string, string> constraints,
+            List<EraType> concreteArgs,
+            SourceSpan span)
+        {
+            if (constraints == null || constraints.Count == 0 || typeParams == null || concreteArgs == null)
+            {
+                return;
+            }
+            for (int i = 0; i < typeParams.Count && i < concreteArgs.Count; i++)
+            {
+                string paramName = typeParams[i];
+                string requiredName;
+                if (!constraints.TryGetValue(paramName, out requiredName) || string.IsNullOrEmpty(requiredName))
+                {
+                    continue;
+                }
+                TypeSignature reqTs;
+                if (!_typesByName.TryGetValue(requiredName, out reqTs))
+                {
+                    throw new SemanticException(
+                        string.Format("Unknown constraint type or interface '{0}' for type parameter '{1}'", requiredName, paramName),
+                        span);
+                }
+                EraType argType = concreteArgs[i];
+                bool satisfied = false;
+                if (argType.Kind == EraTypeKind.Object && argType.ObjectTypeId >= 0 && argType.ObjectTypeId < _typeList.Count)
+                {
+                    TypeSignature argTs = _typeList[argType.ObjectTypeId];
+                    if (reqTs.IsInterface)
+                    {
+                        satisfied = argTs.ImplementedInterfaces.Contains(reqTs.Name) ||
+                            (argTs.IsInterface && string.Equals(argTs.Name, reqTs.Name, StringComparison.Ordinal));
+                    }
+                    else
+                    {
+                        satisfied = IsSameOrSubclassOf(argTs, reqTs);
+                    }
+                }
+                if (!satisfied)
+                {
+                    throw new SemanticException(
+                        string.Format(
+                            "Type argument '{0}' does not satisfy constraint 'where {1} is {2}'",
+                            FormatTypeName(argType),
+                            paramName,
+                            requiredName),
+                        span);
+                }
+            }
+        }
+
+        private ResolvedExpr AnalyzeMatchExpr(
+            MatchExpr me,
+            LocalScope scope,
+            TypeSignature currentType,
+            Dictionary<string, EraType> typeSubst,
+            EraType expectedType)
+        {
+            ResolvedExpr subject = AnalyzeValueExpr(me.Subject, scope, currentType, typeSubst);
+            TypeSignature enumTs = null;
+            if (subject.Type.Kind == EraTypeKind.Object &&
+                subject.Type.ObjectTypeId >= 0 &&
+                subject.Type.ObjectTypeId < _typeList.Count &&
+                _typeList[subject.Type.ObjectTypeId].IsEnum)
+            {
+                enumTs = _typeList[subject.Type.ObjectTypeId];
+            }
+
+            bool hasWildcard = false;
+            var coveredEnumMembers = new HashSet<string>(StringComparer.Ordinal);
+            var conds = new List<ResolvedExpr>();
+            var bodies = new List<ResolvedExpr>();
+            ResolvedExpr fallbackBody = null;
+            EraType resultType = expectedType;
+
+            for (int i = 0; i < me.Arms.Count; i++)
+            {
+                MatchArmNode arm = me.Arms[i];
+                if (arm.Kind == MatchArmKind.Wildcard)
+                {
+                    if (hasWildcard)
+                    {
+                        throw new SemanticException("Duplicate wildcard '_' arm in 'match' expression", arm.Span);
+                    }
+                    hasWildcard = true;
+                    ResolvedExpr body = AnalyzeExpr(arm.Body, scope, currentType, typeSubst, resultType);
+                    if (resultType == null) resultType = body.Type;
+                    else if (!IsAssignable(resultType, body.Type))
+                    {
+                        throw new SemanticException(
+                            string.Format("Match arm type '{0}' does not match expected type '{1}'", FormatTypeName(body.Type), FormatTypeName(resultType)),
+                            arm.Span);
+                    }
+                    fallbackBody = WrapIfWidening(body, resultType);
+                    continue;
+                }
+
+                ResolvedExpr cond;
+                ExprNode bodyAst = arm.Body;
+
+                if (arm.Kind == MatchArmKind.EnumOrIdent || arm.Kind == MatchArmKind.QualifiedEnum)
+                {
+                    if (enumTs == null)
+                    {
+                        throw new SemanticException(
+                            string.Format("Enum pattern '{0}' requires an enum subject, got '{1}'",
+                                arm.Kind == MatchArmKind.QualifiedEnum ? (arm.TypeOrEnumName + "." + arm.MemberOrBindingName) : arm.TypeOrEnumName,
+                                FormatTypeName(subject.Type)),
+                            arm.Span);
+                    }
+                    if (arm.Kind == MatchArmKind.QualifiedEnum &&
+                        !string.Equals(arm.TypeOrEnumName, enumTs.Name, StringComparison.Ordinal))
+                    {
+                        throw new SemanticException(
+                            string.Format("Match pattern '{0}.{1}' does not match subject enum '{2}'", arm.TypeOrEnumName, arm.MemberOrBindingName, enumTs.Name),
+                            arm.Span);
+                    }
+                    string memberName = arm.Kind == MatchArmKind.QualifiedEnum ? arm.MemberOrBindingName : arm.TypeOrEnumName;
+                    int ordinal = enumTs.EnumMembers.IndexOf(memberName);
+                    if (ordinal < 0)
+                    {
+                        throw new SemanticException(
+                            string.Format("Enum '{0}' has no member '{1}'", enumTs.Name, memberName),
+                            arm.Span);
+                    }
+                    if (!coveredEnumMembers.Add(memberName))
+                    {
+                        throw new SemanticException(
+                            string.Format("Duplicate match arm for enum member '{0}.{1}'", enumTs.Name, memberName),
+                            arm.Span);
+                    }
+                    FieldSignature ordField = enumTs.Fields["ordinal"];
+                    var ordAccess = new ResolvedGetFieldExpr(subject, ordField.Index, ordField.Name, ordField.Type, arm.Span);
+                    cond = new ResolvedBinaryExpr(BinaryOp.Eq, ordAccess, new ResolvedInt32Expr(ordinal, arm.Span), EraType.Boolean, arm.Span);
+                }
+                else if (arm.Kind == MatchArmKind.TypeBinding)
+                {
+                    TypeSignature patTs;
+                    if (!_typesByName.TryGetValue(arm.TypeOrEnumName, out patTs))
+                    {
+                        throw new SemanticException(string.Format("Unknown type '{0}' in match pattern", arm.TypeOrEnumName), arm.Span);
+                    }
+                    var typeCheckAst = new TypeCheckExpr(me.Subject, new TypeRefNode(patTs.Name, arm.Span), false, arm.Span);
+                    cond = AnalyzeTypeCheckExpr(typeCheckAst, scope, currentType, typeSubst);
+                    var castAst = new TypeCheckExpr(me.Subject, new TypeRefNode(patTs.Name, arm.Span), true, arm.Span);
+                    bodyAst = SubstituteMatchBinding(arm.Body, arm.MemberOrBindingName, castAst);
+                }
+                else
+                {
+                    ResolvedExpr lit = AnalyzeValueExpr(arm.LiteralExpr, scope, currentType, typeSubst);
+                    if (!EraType.AreComparable(subject.Type, lit.Type))
+                    {
+                        throw new SemanticException(
+                            string.Format("Match pattern type '{0}' is not comparable with subject type '{1}'", FormatTypeName(lit.Type), FormatTypeName(subject.Type)),
+                            arm.Span);
+                    }
+                    ResolvedExpr cmpLeft = subject;
+                    ResolvedExpr cmpRight = lit;
+                    if (cmpLeft.Type.IsNumericOrChar && cmpRight.Type.IsNumericOrChar && !cmpLeft.Type.Equals(cmpRight.Type))
+                    {
+                        EraType common = EraType.PromoteNumeric(cmpLeft.Type, cmpRight.Type);
+                        cmpLeft = WrapIfWidening(cmpLeft, common);
+                        cmpRight = WrapIfWidening(cmpRight, common);
+                    }
+                    cond = new ResolvedBinaryExpr(BinaryOp.Eq, cmpLeft, cmpRight, EraType.Boolean, arm.Span);
+                }
+
+                ResolvedExpr armBody = AnalyzeExpr(bodyAst, scope, currentType, typeSubst, resultType);
+                if (resultType == null) resultType = armBody.Type;
+                else if (!IsAssignable(resultType, armBody.Type))
+                {
+                    throw new SemanticException(
+                        string.Format("Match arm type '{0}' does not match expected type '{1}'", FormatTypeName(armBody.Type), FormatTypeName(resultType)),
+                        arm.Span);
+                }
+                conds.Add(cond);
+                bodies.Add(WrapIfWidening(armBody, resultType));
+            }
+
+            if (enumTs != null && !hasWildcard)
+            {
+                var missing = new List<string>();
+                for (int m = 0; m < enumTs.EnumMembers.Count; m++)
+                {
+                    if (!coveredEnumMembers.Contains(enumTs.EnumMembers[m]))
+                    {
+                        missing.Add(enumTs.EnumMembers[m]);
+                    }
+                }
+                if (missing.Count > 0)
+                {
+                    throw new SemanticException(
+                        string.Format("Non-exhaustive 'match' on enum '{0}'; missing case(s): {1}", enumTs.Name, string.Join(", ", missing.ToArray())),
+                        me.Span);
+                }
+            }
+            else if (enumTs == null && !hasWildcard)
+            {
+                throw new SemanticException("Non-exhaustive 'match' expression; add a wildcard '_' arm", me.Span);
+            }
+
+            if (fallbackBody == null)
+            {
+                // Exhaustive enum match: use last arm's body directly as the final branch.
+                int last = bodies.Count - 1;
+                fallbackBody = bodies[last];
+                conds.RemoveAt(last);
+                bodies.RemoveAt(last);
+            }
+
+            ResolvedExpr result = fallbackBody;
+            for (int i = conds.Count - 1; i >= 0; i--)
+            {
+                result = new ResolvedTernaryExpr(conds[i], bodies[i], result, resultType, me.Span);
+            }
+            return result;
+        }
+
+        private static ExprNode SubstituteMatchBinding(ExprNode expr, string bindName, ExprNode replacement)
+        {
+            if (expr == null) return null;
+            if (expr is IdentExpr)
+            {
+                var id = (IdentExpr)expr;
+                if (string.Equals(id.Name, bindName, StringComparison.Ordinal))
+                {
+                    return replacement;
+                }
+                return id;
+            }
+            if (expr is MemberAccessExpr)
+            {
+                var m = (MemberAccessExpr)expr;
+                return new MemberAccessExpr(SubstituteMatchBinding(m.Target, bindName, replacement), m.MemberName, m.Span);
+            }
+            if (expr is MethodCallExpr)
+            {
+                var mc = (MethodCallExpr)expr;
+                return new MethodCallExpr(
+                    SubstituteMatchBinding(mc.Target, bindName, replacement),
+                    mc.MethodName,
+                    mc.TypeArgs,
+                    SubstituteMatchBindingList(mc.Arguments, bindName, replacement),
+                    mc.Span);
+            }
+            if (expr is CallExpr)
+            {
+                var c = (CallExpr)expr;
+                return new CallExpr(c.Callee, c.TypeArgs, SubstituteMatchBindingList(c.Arguments, bindName, replacement), c.IsUsingCall, c.Span);
+            }
+            if (expr is BinaryExpr)
+            {
+                var b = (BinaryExpr)expr;
+                return new BinaryExpr(
+                    b.Op,
+                    SubstituteMatchBinding(b.Left, bindName, replacement),
+                    SubstituteMatchBinding(b.Right, bindName, replacement),
+                    b.Span);
+            }
+            if (expr is UnaryExpr)
+            {
+                var u = (UnaryExpr)expr;
+                return new UnaryExpr(u.Op, SubstituteMatchBinding(u.Operand, bindName, replacement), u.Span);
+            }
+            if (expr is TernaryExpr)
+            {
+                var t = (TernaryExpr)expr;
+                return new TernaryExpr(
+                    SubstituteMatchBinding(t.Condition, bindName, replacement),
+                    SubstituteMatchBinding(t.ThenExpr, bindName, replacement),
+                    SubstituteMatchBinding(t.ElseExpr, bindName, replacement),
+                    t.Span);
+            }
+            if (expr is TypeCheckExpr)
+            {
+                var tc = (TypeCheckExpr)expr;
+                return new TypeCheckExpr(SubstituteMatchBinding(tc.Target, bindName, replacement), tc.TypeRef, tc.IsCast, tc.Span);
+            }
+            if (expr is NewObjectExpr)
+            {
+                var no = (NewObjectExpr)expr;
+                return new NewObjectExpr(no.TypeName, no.TypeArgs, SubstituteMatchBindingList(no.Arguments, bindName, replacement), no.Span);
+            }
+            if (expr is ListLiteralExpr)
+            {
+                var ll = (ListLiteralExpr)expr;
+                return new ListLiteralExpr(SubstituteMatchBindingList(ll.Elements, bindName, replacement), ll.Span);
+            }
+            return expr;
+        }
+
+        private static List<ExprNode> SubstituteMatchBindingList(List<ExprNode> list, string bindName, ExprNode replacement)
+        {
+            if (list == null) return new List<ExprNode>();
+            var res = new List<ExprNode>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                res.Add(SubstituteMatchBinding(list[i], bindName, replacement));
+            }
+            return res;
+        }
+
         private bool TryResolveDefaultObjectMethod(
             TypeSignature ts,
             ResolvedExpr target,

@@ -1048,6 +1048,7 @@ namespace Era.M1.Compiler.Sema
                     string.Format("Type '{0}' expects {1} type argument(s), got {2}", tpl.Decl.Name, tpl.Decl.TypeParams.Count, args.Count),
                     span);
             }
+            CheckGenericConstraints(tpl.Decl.TypeParams, tpl.Decl.TypeConstraints, args, span);
 
             string key = FormatInstantiationKey(tpl.Decl.Name, args);
             TypeSignature existing;
@@ -2495,6 +2496,16 @@ namespace Era.M1.Compiler.Sema
                 var mc = (MethodCallExpr)expr;
                 return ContainsUnboundIt(mc.Target, scope) || ContainsUnboundItInList(mc.Arguments, scope);
             }
+            if (expr is MatchExpr)
+            {
+                var me = (MatchExpr)expr;
+                if (ContainsUnboundIt(me.Subject, scope)) return true;
+                for (int i = 0; i < me.Arms.Count; i++)
+                {
+                    if (ContainsUnboundIt(me.Arms[i].Body, scope)) return true;
+                }
+                return false;
+            }
             if (expr is SuperMethodCallExpr)
             {
                 return ContainsUnboundItInList(((SuperMethodCallExpr)expr).Arguments, scope);
@@ -2906,6 +2917,11 @@ namespace Era.M1.Compiler.Sema
                 return AnalyzeListLiteralExpr((ListLiteralExpr)expr, scope, currentType, typeSubst, expectedType);
             }
 
+            if (expr is MatchExpr)
+            {
+                return AnalyzeMatchExpr((MatchExpr)expr, scope, currentType, typeSubst, expectedType);
+            }
+
             if (expr is SuperMethodCallExpr)
             {
                 return AnalyzeSuperMethodCall((SuperMethodCallExpr)expr, scope, currentType, typeSubst);
@@ -2914,6 +2930,11 @@ namespace Era.M1.Compiler.Sema
             if (expr is TypeCheckExpr)
             {
                 return AnalyzeTypeCheckExpr((TypeCheckExpr)expr, scope, currentType, typeSubst);
+            }
+
+            if (expr is MatchExpr)
+            {
+                return AnalyzeMatchExpr((MatchExpr)expr, scope, currentType, typeSubst, expectedType);
             }
 
             if (expr is SuperMethodCallExpr)
@@ -4228,6 +4249,7 @@ namespace Era.M1.Compiler.Sema
                 concreteTypeArgs.Add(bound);
             }
 
+            CheckGenericConstraints(decl.TypeParams, decl.TypeConstraints, concreteTypeArgs, span);
             string instKey = FormatInstantiationKey(tpl.QualifiedPrefix, concreteTypeArgs);
             FunctionSignature specSig;
             if (!tpl.Instantiations.TryGetValue(instKey, out specSig))

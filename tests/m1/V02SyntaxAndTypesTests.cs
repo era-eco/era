@@ -252,11 +252,10 @@ namespace Era.M1.Tests
             string[] reservedKeywords = new string[]
             {
                 "class", "Class",
-                "match",
                 "async", "await", "package", "import",
                 "own", "move", "borrow", "with", "this"
             };
-            Assert.Equal(12, reservedKeywords.Length, "Expected 12 unassigned reserved keywords");
+            Assert.Equal(11, reservedKeywords.Length, "Expected 11 unassigned reserved keywords");
 
             for (int i = 0; i < reservedKeywords.Length; i++)
             {

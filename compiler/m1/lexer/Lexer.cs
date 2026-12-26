@@ -64,14 +64,14 @@ namespace Era.M1.Compiler.Lexer
             { "abstract", TokenKind.KwAbstract },
             { "override", TokenKind.KwOverride },
             { "super", TokenKind.KwSuper },
-            { "final", TokenKind.KwFinal }
+            { "final", TokenKind.KwFinal },
+            { "match", TokenKind.KwMatch }
         };
 
         private static readonly HashSet<string> ReservedFutureKeywords = new HashSet<string>(StringComparer.Ordinal)
         {
             "class",
             "Class",
-            "match",
             "async",
             "await",
             "package",

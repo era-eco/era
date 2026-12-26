@@ -55,6 +55,7 @@ namespace Era.M1.Compiler.Lexer
         KwOverride,
         KwSuper,
         KwFinal,
+        KwMatch,
         ReservedKeyword,
 
         // Identifiers & Literals
