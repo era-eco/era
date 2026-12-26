@@ -33,457 +33,93 @@ type Error {
     }
 }
 
-type Exception {
-    String message;
-    String kind;
-    String stackTrace;
-
+type Exception extends Error {
     Exception using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "Exception";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type RuntimeError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type RuntimeError extends Exception {
     RuntimeError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "RuntimeError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type InvalidArgumentError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type InvalidArgumentError extends RuntimeError {
     InvalidArgumentError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "InvalidArgumentError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type NullReferenceError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type NullReferenceError extends RuntimeError {
     NullReferenceError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "NullReferenceError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type IndexOutOfBoundsError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type IndexOutOfBoundsError extends RuntimeError {
     IndexOutOfBoundsError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "IndexOutOfBoundsError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type ArithmeticError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type ArithmeticError extends RuntimeError {
     ArithmeticError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "ArithmeticError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type StateError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type StateError extends RuntimeError {
     StateError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "StateError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type IOError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type IOError extends Exception {
     IOError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "IOError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type NotFoundError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type NotFoundError extends Exception {
     NotFoundError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "NotFoundError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type TimeoutError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type TimeoutError extends Exception {
     TimeoutError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "TimeoutError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type ParseError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type ParseError extends Exception {
     ParseError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "ParseError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type NebulaError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type NebulaError extends Exception {
     NebulaError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "NebulaError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
 
-type SpaceError {
-    String message;
-    String kind;
-    String stackTrace;
-
+type SpaceError extends Exception {
     SpaceError using String message {
-        if message == null {
-            set message = "";
-        } else {
-            set message = message;
-        }
+        super using message;
         set kind = "SpaceError";
-        set stackTrace = "";
-    }
-
-    function getMessage returns String {
-        return message;
-    }
-
-    function getKind returns String {
-        return kind;
-    }
-
-    function getStackTrace returns String {
-        return stackTrace;
-    }
-
-    function toString returns String {
-        if message == null || message == "" {
-            return kind;
-        }
-        return kind + ": " + message;
     }
 }
