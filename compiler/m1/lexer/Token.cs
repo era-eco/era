@@ -44,6 +44,12 @@ namespace Era.M1.Compiler.Lexer
         KwThrow,
         KwThrows,
         KwFail,
+        KwPublic,
+        KwPrivate,
+        KwProtected,
+        KwInterface,
+        KwImplements,
+        KwEnum,
         ReservedKeyword,
 
         // Identifiers & Literals

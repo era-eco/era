@@ -539,6 +539,7 @@ namespace Era.M1.Vm
             bool isV13 = _module.MinorVersion >= ErabModule.V13MinorVersion;
             bool isV14 = _module.MinorVersion >= ErabModule.V14MinorVersion;
             bool isV15 = _module.MinorVersion >= ErabModule.V15MinorVersion;
+            bool isV17 = _module.MinorVersion >= ErabModule.V17MinorVersion;
             bool hasLineTable = _module.MinorVersion >= ErabModule.V16MinorVersion && _module.LineTables != null && _module.LineTables.Count > 0;
             bool hasCatchableHandlers = isV14 && _module.ExceptionHandlers != null && _module.ExceptionHandlers.Count > 0;
             List<CallFrame> frames = new List<CallFrame>(64);
@@ -1608,6 +1609,49 @@ namespace Era.M1.Vm
                             {
                                 throw CreateUncaughtException(thrownVal, frames);
                             }
+                        }
+                        break;
+
+                    case Opcode.ISTYPE:
+                        {
+                            if (!isV17) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("ISTYPE register index out of bounds.");
+                            if (_module.Types == null || ins.C >= _module.Types.Count) throw new VmRuntimeException("ISTYPE type index out of bounds.");
+                            EraValue val = regs[ins.B];
+                            if (val.Kind != ValueKind.ObjectRef) throw new VmRuntimeException("ISTYPE source register does not hold an ObjectRef.");
+                            bool matches = false;
+                            if (!val.IsNull)
+                            {
+                                EraInstanceObj inst;
+                                if (_heap.TryGetManaged<EraInstanceObj>(val.ObjectId, out inst) && inst.TypeId == ins.C)
+                                {
+                                    matches = true;
+                                }
+                            }
+                            regs[ins.A] = EraValue.FromBool(matches);
+                        }
+                        break;
+
+                    case Opcode.CASTTYPE:
+                        {
+                            if (!isV17) throw new VmRuntimeException("Unknown opcode.");
+                            if (ins.A >= regs.Length || ins.B >= regs.Length) throw new VmRuntimeException("CASTTYPE register index out of bounds.");
+                            if (_module.Types == null || ins.C >= _module.Types.Count) throw new VmRuntimeException("CASTTYPE type index out of bounds.");
+                            EraValue val = regs[ins.B];
+                            if (val.Kind != ValueKind.ObjectRef) throw new VmRuntimeException("CASTTYPE source register does not hold an ObjectRef.");
+                            if (val.IsNull)
+                            {
+                                regs[ins.A] = EraValue.Null();
+                                break;
+                            }
+                            EraInstanceObj inst;
+                            if (!_heap.TryGetManaged<EraInstanceObj>(val.ObjectId, out inst) || inst.TypeId != ins.C)
+                            {
+                                string targetName = GetTypeNameForDiagnostic(ins.C);
+                                string actualName = inst != null ? GetTypeNameForDiagnostic(inst.TypeId) : "value";
+                                throw new VmRuntimeException(string.Format("Cannot cast instance of '{0}' to '{1}'.", actualName, targetName));
+                            }
+                            regs[ins.A] = val;
                         }
                         break;
 
@@ -3280,6 +3324,23 @@ namespace Era.M1.Vm
                 }
             }
             return -1;
+        }
+
+        private string GetTypeNameForDiagnostic(int typeId)
+        {
+            if (_module.Types != null && typeId >= 0 && typeId < _module.Types.Count)
+            {
+                ErabTypeDesc td = _module.Types[typeId];
+                if (td != null && _module.Symbols != null && td.NameSymIdx < (uint)_module.Symbols.Count)
+                {
+                    string name = _module.Symbols[(int)td.NameSymIdx];
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        return name;
+                    }
+                }
+            }
+            return "type#" + typeId;
         }
 
         private EraValue SynthesizeErrorObject(

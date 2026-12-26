@@ -151,7 +151,9 @@ namespace Era.M1.Compiler.Sema
             var locallyDeclaredTypes = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < tokens.Count; i++)
             {
-                if (tokens[i].Kind == TokenKind.KwType)
+                if (tokens[i].Kind == TokenKind.KwType ||
+                    tokens[i].Kind == TokenKind.KwInterface ||
+                    tokens[i].Kind == TokenKind.KwEnum)
                 {
                     int j = i + 1;
                     while (j < tokens.Count && tokens[j].Kind == TokenKind.Newline) j++;
@@ -489,6 +491,18 @@ namespace Era.M1.Compiler.Sema
                         ctx.KnownImportedGenericArities[ast.Types[t].Name] = ast.Types[t].TypeParams.Count;
                     }
                 }
+                for (int i = 0; i < ast.Interfaces.Count; i++)
+                {
+                    ctx.KnownImportedTypeNames.Add(ast.Interfaces[i].Name);
+                    if (ast.Interfaces[i].TypeParams.Count > 0)
+                    {
+                        ctx.KnownImportedGenericArities[ast.Interfaces[i].Name] = ast.Interfaces[i].TypeParams.Count;
+                    }
+                }
+                for (int e = 0; e < ast.Enums.Count; e++)
+                {
+                    ctx.KnownImportedTypeNames.Add(ast.Enums[e].Name);
+                }
 
                 ctx.LoadedPaths.Add(canonical);
                 ctx.ImportedModules.Add(ast);
@@ -501,20 +515,26 @@ namespace Era.M1.Compiler.Sema
 
         private static ProgramNode MergeModules(List<ProgramNode> importedModules, ProgramNode entryAst)
         {
+            var mergedInterfaces = new List<InterfaceDeclNode>();
+            var mergedEnums = new List<EnumDeclNode>();
             var mergedTypes = new List<TypeDeclNode>();
             var mergedFunctions = new List<FunctionDeclNode>();
 
             for (int m = 0; m < importedModules.Count; m++)
             {
                 ProgramNode mod = importedModules[m];
+                mergedInterfaces.AddRange(mod.Interfaces);
+                mergedEnums.AddRange(mod.Enums);
                 mergedTypes.AddRange(mod.Types);
                 mergedFunctions.AddRange(mod.Functions);
             }
 
+            mergedInterfaces.AddRange(entryAst.Interfaces);
+            mergedEnums.AddRange(entryAst.Enums);
             mergedTypes.AddRange(entryAst.Types);
             mergedFunctions.AddRange(entryAst.Functions);
 
-            return new ProgramNode(entryAst.Uses, mergedTypes, mergedFunctions, entryAst.TopLevelStatements, entryAst.Span);
+            return new ProgramNode(entryAst.Uses, mergedInterfaces, mergedEnums, mergedTypes, mergedFunctions, entryAst.TopLevelStatements, entryAst.Span);
         }
 
         private static List<ImportRequest> ExtractUseImports(List<Token> tokens)

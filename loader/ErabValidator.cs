@@ -133,8 +133,9 @@ namespace Era.M1.Loader
             bool isV13 = false;
             bool isV14 = false;
             bool isV16 = false;
+            bool isV17 = false;
             if (module.MajorVersion != ErabModule.CurrentMajorVersion ||
-                module.MinorVersion > ErabModule.V16MinorVersion)
+                module.MinorVersion > ErabModule.V17MinorVersion)
             {
                 AddDiagnostic(
                     diagnostics,
@@ -155,6 +156,7 @@ namespace Era.M1.Loader
                 isV13 = module.MinorVersion >= ErabModule.V13MinorVersion;
                 isV14 = module.MinorVersion >= ErabModule.V14MinorVersion;
                 isV16 = module.MinorVersion >= ErabModule.V16MinorVersion;
+                isV17 = module.MinorVersion >= ErabModule.V17MinorVersion;
             }
 
             if (module.Flags != 0)
@@ -603,7 +605,7 @@ namespace Era.M1.Loader
                         continue;
                     }
 
-                    ValidateFunctionCfg(module, fn, fIdx, isV11, isV12, isV13, isV14, hasConstants, constCount, funcCount, hasTypes, typeCount, hasSignatures, sigCount, hasExceptionHandlers, diagnostics, seenKeys);
+                    ValidateFunctionCfg(module, fn, fIdx, isV11, isV12, isV13, isV14, isV17, hasConstants, constCount, funcCount, hasTypes, typeCount, hasSignatures, sigCount, hasExceptionHandlers, diagnostics, seenKeys);
                 }
             }
 
@@ -1089,6 +1091,7 @@ namespace Era.M1.Loader
             bool isV12,
             bool isV13,
             bool isV14,
+            bool isV17,
             bool hasConstants,
             int constCount,
             int funcCount,
@@ -1195,6 +1198,7 @@ namespace Era.M1.Loader
                     isV12,
                     isV13,
                     isV14,
+                    isV17,
                     hasConstants,
                     constCount,
                     funcCount,
@@ -1261,6 +1265,7 @@ namespace Era.M1.Loader
                     isV12,
                     isV13,
                     isV14,
+                    isV17,
                     hasConstants,
                     constCount,
                     funcCount,
@@ -1337,6 +1342,7 @@ namespace Era.M1.Loader
             bool isV12,
             bool isV13,
             bool isV14,
+            bool isV17,
             bool hasConstants,
             int constCount,
             int funcCount,
@@ -1396,6 +1402,17 @@ namespace Era.M1.Loader
                     seenKeys,
                     "ERAB_UNKNOWN_OPCODE",
                     FormatInstrError(fIdx, ip, string.Format(CultureInfo.InvariantCulture, "Opcode 0x{0:X2} requires .erab v1.4.", (byte)ins.Op)),
+                    fIdx,
+                    ip);
+                return;
+            }
+            if (!isV17 && (byte)ins.Op > (byte)Opcode.PRINT_CHAR)
+            {
+                AddDiagnostic(
+                    diagnostics,
+                    seenKeys,
+                    "ERAB_UNKNOWN_OPCODE",
+                    FormatInstrError(fIdx, ip, string.Format(CultureInfo.InvariantCulture, "Opcode 0x{0:X2} requires .erab v1.7.", (byte)ins.Op)),
                     fIdx,
                     ip);
                 return;
@@ -2502,6 +2519,62 @@ namespace Era.M1.Loader
                         {
                             AddDiagnostic(diagnostics, seenKeys, "ERAB_TYPE_MISMATCH", FormatInstrError(fIdx, ip, "THROW register must hold an ObjectRef."), fIdx, ip);
                         }
+                    }
+                    break;
+
+                case Opcode.ISTYPE:
+                    if (ins.Aux != 0)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "ISTYPE must have zero Aux operand."), fIdx, ip);
+                    }
+                    if (!hasTypes || ins.C >= typeCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_TYPE", FormatInstrError(fIdx, ip, "ISTYPE type index out of bounds."), fIdx, ip);
+                    }
+                    if (ins.A >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "ISTYPE destination register out of bounds."), fIdx, ip);
+                    }
+                    if (ins.B >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "ISTYPE source register out of bounds."), fIdx, ip);
+                    }
+                    else if (!skipDefBeforeUse && regKinds[ins.B] != RegValueKind.ObjectRef)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, "ISTYPE source register must hold an initialized ObjectRef."), fIdx, ip);
+                    }
+                    if (!skipDefBeforeUse && ins.A < regCount)
+                    {
+                        regKinds[ins.A] = RegValueKind.Bool;
+                        regTypeIds[ins.A] = -1;
+                    }
+                    break;
+
+                case Opcode.CASTTYPE:
+                    if (ins.Aux != 0)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_NONZERO_UNUSED_OPERAND", FormatInstrError(fIdx, ip, "CASTTYPE must have zero Aux operand."), fIdx, ip);
+                    }
+                    if (!hasTypes || ins.C >= typeCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_BAD_TYPE", FormatInstrError(fIdx, ip, "CASTTYPE type index out of bounds."), fIdx, ip);
+                    }
+                    if (ins.A >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "CASTTYPE destination register out of bounds."), fIdx, ip);
+                    }
+                    if (ins.B >= regCount)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_REG_OUT_OF_BOUNDS", FormatInstrError(fIdx, ip, "CASTTYPE source register out of bounds."), fIdx, ip);
+                    }
+                    else if (!skipDefBeforeUse && regKinds[ins.B] != RegValueKind.ObjectRef)
+                    {
+                        AddDiagnostic(diagnostics, seenKeys, "ERAB_UNINITIALIZED_REG", FormatInstrError(fIdx, ip, "CASTTYPE source register must hold an initialized ObjectRef."), fIdx, ip);
+                    }
+                    if (!skipDefBeforeUse && ins.A < regCount)
+                    {
+                        regKinds[ins.A] = RegValueKind.ObjectRef;
+                        regTypeIds[ins.A] = (hasTypes && ins.C < typeCount) ? (int)ins.C : -1;
                     }
                     break;
 

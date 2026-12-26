@@ -128,9 +128,89 @@ namespace Era.M1.Compiler.Parser
         }
     }
 
+    public enum MemberVisibility
+    {
+        Public = 0,
+        Protected = 1,
+        Private = 2
+    }
+
+    public sealed class InterfaceMethodDeclNode
+    {
+        public string Name { get; private set; }
+        public List<ParamDecl> Params { get; private set; }
+        public TypeRefNode ReturnTypeRef { get; private set; }
+        public bool HasExplicitReturnType { get; private set; }
+        public SourceSpan Span { get; private set; }
+
+        public InterfaceMethodDeclNode(
+            string name,
+            List<ParamDecl> parameters,
+            TypeRefNode returnTypeRef,
+            bool hasExplicitReturnType,
+            SourceSpan span)
+        {
+            Name = name ?? string.Empty;
+            Params = parameters ?? new List<ParamDecl>();
+            ReturnTypeRef = returnTypeRef;
+            HasExplicitReturnType = hasExplicitReturnType;
+            Span = span;
+        }
+    }
+
+    public sealed class InterfaceDeclNode
+    {
+        public string Name { get; private set; }
+        public List<string> TypeParams { get; private set; }
+        public List<InterfaceMethodDeclNode> Methods { get; private set; }
+        public SourceSpan Span { get; private set; }
+
+        public InterfaceDeclNode(
+            string name,
+            List<string> typeParams,
+            List<InterfaceMethodDeclNode> methods,
+            SourceSpan span)
+        {
+            Name = name ?? string.Empty;
+            TypeParams = typeParams ?? new List<string>();
+            Methods = methods ?? new List<InterfaceMethodDeclNode>();
+            Span = span;
+        }
+    }
+
+    public sealed class EnumMemberNode
+    {
+        public string Name { get; private set; }
+        public int Ordinal { get; private set; }
+        public SourceSpan Span { get; private set; }
+
+        public EnumMemberNode(string name, int ordinal, SourceSpan span)
+        {
+            Name = name ?? string.Empty;
+            Ordinal = ordinal;
+            Span = span;
+        }
+    }
+
+    public sealed class EnumDeclNode
+    {
+        public string Name { get; private set; }
+        public List<EnumMemberNode> Members { get; private set; }
+        public SourceSpan Span { get; private set; }
+
+        public EnumDeclNode(string name, List<EnumMemberNode> members, SourceSpan span)
+        {
+            Name = name ?? string.Empty;
+            Members = members ?? new List<EnumMemberNode>();
+            Span = span;
+        }
+    }
+
     public sealed class ProgramNode
     {
         public List<UseDeclNode> Uses { get; private set; }
+        public List<InterfaceDeclNode> Interfaces { get; private set; }
+        public List<EnumDeclNode> Enums { get; private set; }
         public List<TypeDeclNode> Types { get; private set; }
         public List<FunctionDeclNode> Functions { get; private set; }
         public List<StmtNode> TopLevelStatements { get; private set; }
@@ -156,8 +236,22 @@ namespace Era.M1.Compiler.Parser
             List<FunctionDeclNode> functions,
             List<StmtNode> topLevelStatements,
             SourceSpan span)
+            : this(uses, new List<InterfaceDeclNode>(), new List<EnumDeclNode>(), types, functions, topLevelStatements, span)
+        {
+        }
+
+        public ProgramNode(
+            List<UseDeclNode> uses,
+            List<InterfaceDeclNode> interfaces,
+            List<EnumDeclNode> enums,
+            List<TypeDeclNode> types,
+            List<FunctionDeclNode> functions,
+            List<StmtNode> topLevelStatements,
+            SourceSpan span)
         {
             Uses = uses ?? new List<UseDeclNode>();
+            Interfaces = interfaces ?? new List<InterfaceDeclNode>();
+            Enums = enums ?? new List<EnumDeclNode>();
             Types = types ?? new List<TypeDeclNode>();
             Functions = functions ?? new List<FunctionDeclNode>();
             TopLevelStatements = topLevelStatements ?? new List<StmtNode>();
@@ -171,24 +265,31 @@ namespace Era.M1.Compiler.Parser
         public string TypeName { get; private set; }
         public TypeRefNode TypeRef { get; private set; }
         public ExprNode Initializer { get; private set; }
+        public MemberVisibility Visibility { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public FieldDeclNode(string name, string typeName, SourceSpan span)
-            : this(name, TypeRefNode.FromStringName(typeName, span), null, span)
+            : this(name, TypeRefNode.FromStringName(typeName, span), null, MemberVisibility.Public, span)
         {
         }
 
         public FieldDeclNode(string name, TypeRefNode typeRef, SourceSpan span)
-            : this(name, typeRef, null, span)
+            : this(name, typeRef, null, MemberVisibility.Public, span)
         {
         }
 
         public FieldDeclNode(string name, TypeRefNode typeRef, ExprNode initializer, SourceSpan span)
+            : this(name, typeRef, initializer, MemberVisibility.Public, span)
+        {
+        }
+
+        public FieldDeclNode(string name, TypeRefNode typeRef, ExprNode initializer, MemberVisibility visibility, SourceSpan span)
         {
             Name = name;
             TypeRef = typeRef;
             TypeName = typeRef != null ? typeRef.ToFormattedName() : string.Empty;
             Initializer = initializer;
+            Visibility = visibility;
             Span = span;
         }
     }
@@ -198,13 +299,20 @@ namespace Era.M1.Compiler.Parser
         public string Name { get; private set; }
         public TypeRefNode TypeRef { get; private set; }
         public ExprNode Value { get; private set; }
+        public MemberVisibility Visibility { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public StaticFieldDeclNode(string name, TypeRefNode typeRef, ExprNode value, SourceSpan span)
+            : this(name, typeRef, value, MemberVisibility.Public, span)
+        {
+        }
+
+        public StaticFieldDeclNode(string name, TypeRefNode typeRef, ExprNode value, MemberVisibility visibility, SourceSpan span)
         {
             Name = name;
             TypeRef = typeRef;
             Value = value;
+            Visibility = visibility;
             Span = span;
         }
     }
@@ -215,10 +323,11 @@ namespace Era.M1.Compiler.Parser
         public List<ParamDecl> Params { get; private set; }
         public List<TypeRefNode> ThrowsTypes { get; private set; }
         public List<StmtNode> Body { get; private set; }
+        public MemberVisibility Visibility { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public ConstructorDeclNode(string typeName, List<ParamDecl> parameters, List<StmtNode> body, SourceSpan span)
-            : this(typeName, parameters, new List<TypeRefNode>(), body, span)
+            : this(typeName, parameters, new List<TypeRefNode>(), body, MemberVisibility.Public, span)
         {
         }
 
@@ -228,11 +337,23 @@ namespace Era.M1.Compiler.Parser
             List<TypeRefNode> throwsTypes,
             List<StmtNode> body,
             SourceSpan span)
+            : this(typeName, parameters, throwsTypes, body, MemberVisibility.Public, span)
+        {
+        }
+
+        public ConstructorDeclNode(
+            string typeName,
+            List<ParamDecl> parameters,
+            List<TypeRefNode> throwsTypes,
+            List<StmtNode> body,
+            MemberVisibility visibility,
+            SourceSpan span)
         {
             TypeName = typeName;
             Params = parameters ?? new List<ParamDecl>();
             ThrowsTypes = throwsTypes ?? new List<TypeRefNode>();
             Body = body ?? new List<StmtNode>();
+            Visibility = visibility;
             Span = span;
         }
     }
@@ -241,6 +362,7 @@ namespace Era.M1.Compiler.Parser
     {
         public string Name { get; private set; }
         public List<string> TypeParams { get; private set; }
+        public List<TypeRefNode> ImplementedInterfaces { get; private set; }
         public List<FieldDeclNode> Fields { get; private set; }
         public List<StaticFieldDeclNode> StaticFields { get; private set; }
         public List<ConstructorDeclNode> Constructors { get; private set; }
@@ -253,7 +375,7 @@ namespace Era.M1.Compiler.Parser
             List<ConstructorDeclNode> constructors,
             List<FunctionDeclNode> methods,
             SourceSpan span)
-            : this(name, new List<string>(), fields, new List<StaticFieldDeclNode>(), constructors, methods, span)
+            : this(name, new List<string>(), new List<TypeRefNode>(), fields, new List<StaticFieldDeclNode>(), constructors, methods, span)
         {
         }
 
@@ -265,9 +387,23 @@ namespace Era.M1.Compiler.Parser
             List<ConstructorDeclNode> constructors,
             List<FunctionDeclNode> methods,
             SourceSpan span)
+            : this(name, typeParams, new List<TypeRefNode>(), fields, staticFields, constructors, methods, span)
+        {
+        }
+
+        public TypeDeclNode(
+            string name,
+            List<string> typeParams,
+            List<TypeRefNode> implementedInterfaces,
+            List<FieldDeclNode> fields,
+            List<StaticFieldDeclNode> staticFields,
+            List<ConstructorDeclNode> constructors,
+            List<FunctionDeclNode> methods,
+            SourceSpan span)
         {
             Name = name;
             TypeParams = typeParams ?? new List<string>();
+            ImplementedInterfaces = implementedInterfaces ?? new List<TypeRefNode>();
             Fields = fields ?? new List<FieldDeclNode>();
             StaticFields = staticFields ?? new List<StaticFieldDeclNode>();
             Constructors = constructors ?? new List<ConstructorDeclNode>();
@@ -311,6 +447,7 @@ namespace Era.M1.Compiler.Parser
         public List<StmtNode> Body { get; private set; }
         public bool IsBraced { get; private set; }
         public bool IsStatic { get; private set; }
+        public MemberVisibility Visibility { get; private set; }
         public SourceSpan Span { get; private set; }
 
         public FunctionDeclNode(
@@ -350,6 +487,22 @@ namespace Era.M1.Compiler.Parser
             bool isBraced,
             bool isStatic,
             SourceSpan span)
+            : this(name, typeParams, parameters, returnTypeRef, hasExplicitReturnType, throwsTypes, body, isBraced, isStatic, MemberVisibility.Public, span)
+        {
+        }
+
+        public FunctionDeclNode(
+            string name,
+            List<string> typeParams,
+            List<ParamDecl> parameters,
+            TypeRefNode returnTypeRef,
+            bool hasExplicitReturnType,
+            List<TypeRefNode> throwsTypes,
+            List<StmtNode> body,
+            bool isBraced,
+            bool isStatic,
+            MemberVisibility visibility,
+            SourceSpan span)
         {
             Name = name;
             TypeParams = typeParams ?? new List<string>();
@@ -361,6 +514,7 @@ namespace Era.M1.Compiler.Parser
             Body = body ?? new List<StmtNode>();
             IsBraced = isBraced;
             IsStatic = isStatic;
+            Visibility = visibility;
             Span = span;
         }
     }
@@ -900,6 +1054,21 @@ namespace Era.M1.Compiler.Parser
             MethodName = methodName;
             TypeArgs = typeArgs ?? new List<TypeRefNode>();
             Arguments = arguments ?? new List<ExprNode>();
+        }
+    }
+
+    public sealed class TypeCheckExpr : ExprNode
+    {
+        public ExprNode Target { get; private set; }
+        public TypeRefNode TypeRef { get; private set; }
+        public bool IsCast { get; private set; }
+
+        public TypeCheckExpr(ExprNode target, TypeRefNode typeRef, bool isCast, SourceSpan span)
+            : base(span)
+        {
+            Target = target;
+            TypeRef = typeRef;
+            IsCast = isCast;
         }
     }
 

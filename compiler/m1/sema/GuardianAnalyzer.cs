@@ -410,6 +410,12 @@ namespace Era.M1.Compiler.Sema
                 return;
             }
 
+            if (expr is ResolvedTypeCheckExpr)
+            {
+                VisitExpr(((ResolvedTypeCheckExpr)expr).Target, reachable, readSlots, findings);
+                return;
+            }
+
             if (expr is ResolvedNewObjectExpr)
             {
                 VisitExprList(((ResolvedNewObjectExpr)expr).Arguments, reachable, readSlots, findings);

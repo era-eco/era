@@ -131,7 +131,9 @@ namespace Era.M1.Compiler.Parser
         {
             for (int i = 0; i < tokens.Count; i++)
             {
-                if (tokens[i].Kind != TokenKind.KwType) continue;
+                if (tokens[i].Kind != TokenKind.KwType &&
+                    tokens[i].Kind != TokenKind.KwInterface &&
+                    tokens[i].Kind != TokenKind.KwEnum) continue;
 
                 int j = i + 1;
                 while (j < tokens.Count && tokens[j].Kind == TokenKind.Newline) j++;
@@ -139,6 +141,8 @@ namespace Era.M1.Compiler.Parser
 
                 string typeName = tokens[j].Lexeme;
                 names.Add(typeName);
+
+                if (tokens[i].Kind == TokenKind.KwEnum) continue;
 
                 int k = j + 1;
                 while (k < tokens.Count && tokens[k].Kind == TokenKind.Newline) k++;
@@ -148,7 +152,7 @@ namespace Era.M1.Compiler.Parser
                 {
                     int arity = 0;
                     k++;
-                    while (k < tokens.Count && tokens[k].Kind != TokenKind.Gt && tokens[k].Kind != TokenKind.LBrace)
+                    while (k < tokens.Count && tokens[k].Kind != TokenKind.Gt && tokens[k].Kind != TokenKind.LBrace && tokens[k].Kind != TokenKind.KwImplements)
                     {
                         if (tokens[k].Kind == TokenKind.Ident) arity++;
                         k++;
@@ -162,7 +166,7 @@ namespace Era.M1.Compiler.Parser
                 {
                     int arity = 0;
                     k++;
-                    while (k < tokens.Count && tokens[k].Kind != TokenKind.LBrace && tokens[k].Kind != TokenKind.Eof)
+                    while (k < tokens.Count && tokens[k].Kind != TokenKind.LBrace && tokens[k].Kind != TokenKind.KwImplements && tokens[k].Kind != TokenKind.Eof)
                     {
                         if (tokens[k].Kind == TokenKind.Ident) arity++;
                         k++;
@@ -297,6 +301,8 @@ namespace Era.M1.Compiler.Parser
         {
             var uses = new List<UseDeclNode>();
             var types = new List<TypeDeclNode>();
+            var interfaces = new List<InterfaceDeclNode>();
+            var enums = new List<EnumDeclNode>();
             var functions = new List<FunctionDeclNode>();
             var topLevel = new List<StmtNode>();
 
@@ -309,6 +315,14 @@ namespace Era.M1.Compiler.Parser
                 if (Peek().Kind == TokenKind.KwUse)
                 {
                     uses.Add(ParseUseDecl());
+                }
+                else if (Peek().Kind == TokenKind.KwInterface)
+                {
+                    interfaces.Add(ParseInterfaceDecl());
+                }
+                else if (Peek().Kind == TokenKind.KwEnum)
+                {
+                    enums.Add(ParseEnumDecl());
                 }
                 else if (Peek().Kind == TokenKind.KwType)
                 {
@@ -326,7 +340,7 @@ namespace Era.M1.Compiler.Parser
                 SkipNewlines();
             }
 
-            return new ProgramNode(uses, types, functions, topLevel, startSpan);
+            return new ProgramNode(uses, interfaces, enums, types, functions, topLevel, startSpan);
         }
 
         private UseDeclNode ParseUseDecl()
@@ -455,6 +469,163 @@ namespace Era.M1.Compiler.Parser
             return typeParams;
         }
 
+        private InterfaceDeclNode ParseInterfaceDecl()
+        {
+            Token ifaceTok = Expect(TokenKind.KwInterface, "Expected 'interface'");
+            SkipNewlines();
+            Token nameTok = ExpectIdentDecl("Expected interface name after 'interface'");
+            SkipNewlines();
+            List<string> typeParams = ParseOptionalTypeParamNames(false);
+            SkipNewlines();
+            Expect(TokenKind.LBrace, "Expected '{' after interface name");
+
+            var methods = new List<InterfaceMethodDeclNode>();
+            var gpScope = new HashSet<string>(typeParams, StringComparer.Ordinal);
+            _genericParamScopes.Push(gpScope);
+            try
+            {
+                SkipNewlines();
+                while (Peek().Kind != TokenKind.RBrace)
+                {
+                    if (Peek().Kind == TokenKind.Eof)
+                    {
+                        throw new ParseException("Unterminated 'interface' body", ifaceTok.Span);
+                    }
+                    if (Peek().Kind == TokenKind.KwPublic)
+                    {
+                        Advance();
+                        SkipNewlines();
+                    }
+                    Token fnTok = Expect(TokenKind.KwFunction, "Expected 'function' declaration in interface '" + nameTok.Lexeme + "'");
+                    SkipNewlines();
+                    Token methodNameTok = ExpectIdentDeclAllowMembers("Expected method name in interface '" + nameTok.Lexeme + "'");
+                    var parameters = new List<ParamDecl>();
+                    SkipNewlines();
+                    if (Peek().Kind == TokenKind.KwUsing)
+                    {
+                        Advance();
+                        SkipNewlines();
+                        parameters.AddRange(ParseParamList());
+                    }
+                    else if (Peek().Kind == TokenKind.LParen)
+                    {
+                        Advance();
+                        _parenDepth++;
+                        SkipNewlines();
+                        if (Peek().Kind != TokenKind.RParen)
+                        {
+                            parameters.AddRange(ParseParamList());
+                        }
+                        Expect(TokenKind.RParen, "Expected ')' after interface method parameters");
+                        _parenDepth--;
+                    }
+                    SkipNewlines();
+                    TypeRefNode returnTypeRef = new TypeRefNode("void", fnTok.Span);
+                    bool hasExplicitReturn = false;
+                    if (Peek().Kind == TokenKind.KwReturns)
+                    {
+                        Advance();
+                        SkipNewlines();
+                        returnTypeRef = ParseTypeRef(true);
+                        hasExplicitReturn = true;
+                        SkipNewlines();
+                    }
+                    ConsumeStatementTerminator();
+                    methods.Add(new InterfaceMethodDeclNode(methodNameTok.Lexeme, parameters, returnTypeRef, hasExplicitReturn, fnTok.Span));
+                    SkipNewlines();
+                }
+                Expect(TokenKind.RBrace, "Expected '}'");
+            }
+            finally
+            {
+                _genericParamScopes.Pop();
+            }
+
+            return new InterfaceDeclNode(nameTok.Lexeme, typeParams, methods, ifaceTok.Span);
+        }
+
+        private EnumDeclNode ParseEnumDecl()
+        {
+            Token enumTok = Expect(TokenKind.KwEnum, "Expected 'enum'");
+            SkipNewlines();
+            Token nameTok = ExpectIdentDecl("Expected enum name after 'enum'");
+            SkipNewlines();
+            Expect(TokenKind.LBrace, "Expected '{' after enum name");
+
+            var members = new List<EnumMemberNode>();
+            var seenNames = new HashSet<string>(StringComparer.Ordinal);
+            SkipNewlines();
+            while (Peek().Kind != TokenKind.RBrace)
+            {
+                if (Peek().Kind == TokenKind.Eof)
+                {
+                    throw new ParseException("Unterminated 'enum' body", enumTok.Span);
+                }
+                Token memberTok = ExpectIdentDecl("Expected enum member name in enum '" + nameTok.Lexeme + "'");
+                if (!seenNames.Add(memberTok.Lexeme))
+                {
+                    throw new ParseException(string.Format("Duplicate enum member '{0}' in enum '{1}'", memberTok.Lexeme, nameTok.Lexeme), memberTok.Span);
+                }
+                members.Add(new EnumMemberNode(memberTok.Lexeme, members.Count, memberTok.Span));
+                SkipNewlines();
+                if (Peek().Kind == TokenKind.Comma)
+                {
+                    Advance();
+                    SkipNewlines();
+                }
+                else if (Peek().Kind == TokenKind.Semicolon)
+                {
+                    Advance();
+                    SkipNewlines();
+                }
+                else if (Peek().Kind != TokenKind.RBrace)
+                {
+                    throw new ParseException("Expected ',' or '}' in enum '" + nameTok.Lexeme + "'", Peek().Span);
+                }
+            }
+            Expect(TokenKind.RBrace, "Expected '}'");
+            if (members.Count == 0)
+            {
+                throw new ParseException(string.Format("Enum '{0}' must declare at least one member", nameTok.Lexeme), enumTok.Span);
+            }
+            return new EnumDeclNode(nameTok.Lexeme, members, enumTok.Span);
+        }
+
+        private Token ExpectIdentDeclAllowMembers(string message)
+        {
+            Token tok = Peek();
+            if (tok.Kind == TokenKind.Ident || tok.Kind == TokenKind.KwUsing || tok.Kind == TokenKind.KwAnd)
+            {
+                return Advance();
+            }
+            CheckNotReserved(tok);
+            throw new ParseException(message + ", found '" + DescribeToken(tok) + "'", tok.Span);
+        }
+
+        private MemberVisibility ParseOptionalVisibility()
+        {
+            Token cur = Peek();
+            if (cur.Kind == TokenKind.KwPublic)
+            {
+                Advance();
+                SkipNewlines();
+                return MemberVisibility.Public;
+            }
+            if (cur.Kind == TokenKind.KwProtected)
+            {
+                Advance();
+                SkipNewlines();
+                return MemberVisibility.Protected;
+            }
+            if (cur.Kind == TokenKind.KwPrivate)
+            {
+                Advance();
+                SkipNewlines();
+                return MemberVisibility.Private;
+            }
+            return MemberVisibility.Public;
+        }
+
         private TypeDeclNode ParseTypeDecl()
         {
             Token typeTok = Expect(TokenKind.KwType, "Expected 'type'");
@@ -463,6 +634,23 @@ namespace Era.M1.Compiler.Parser
             SkipNewlines();
             List<string> typeParams = ParseOptionalTypeParamNames(false);
             SkipNewlines();
+
+            var implementedInterfaces = new List<TypeRefNode>();
+            if (Peek().Kind == TokenKind.KwImplements)
+            {
+                Advance();
+                SkipNewlines();
+                implementedInterfaces.Add(ParseTypeRef(false));
+                SkipNewlines();
+                while (Peek().Kind == TokenKind.Comma || Peek().Kind == TokenKind.KwAnd)
+                {
+                    Advance();
+                    SkipNewlines();
+                    implementedInterfaces.Add(ParseTypeRef(false));
+                    SkipNewlines();
+                }
+            }
+
             Expect(TokenKind.LBrace, "Expected '{' after type name");
 
             var fields = new List<FieldDeclNode>();
@@ -482,6 +670,7 @@ namespace Era.M1.Compiler.Parser
                         throw new ParseException("Unterminated 'type' body", typeTok.Span);
                     }
 
+                    MemberVisibility visibility = ParseOptionalVisibility();
                     Token cur = Peek();
                     CheckNotReserved(cur);
                     if (cur.Kind == TokenKind.KwStatic)
@@ -490,28 +679,28 @@ namespace Era.M1.Compiler.Parser
                         SkipNewlines();
                         if (Peek().Kind == TokenKind.KwFunction)
                         {
-                            methods.Add(ParseFunctionDecl(true, true));
+                            methods.Add(ParseFunctionDecl(true, true, visibility));
                         }
                         else
                         {
-                            staticFields.Add(ParseStaticFieldDecl(cur.Span));
+                            staticFields.Add(ParseStaticFieldDecl(cur.Span, visibility));
                         }
                     }
                     else if (cur.Kind == TokenKind.KwConst)
                     {
                         Advance(); // 'const'
                         SkipNewlines();
-                        staticFields.Add(ParseStaticFieldDecl(cur.Span));
+                        staticFields.Add(ParseStaticFieldDecl(cur.Span, visibility));
                     }
                     else if (cur.Kind == TokenKind.KwFunction)
                     {
-                        methods.Add(ParseFunctionDecl(false, true));
+                        methods.Add(ParseFunctionDecl(false, true, visibility));
                     }
                     else if (cur.Kind == TokenKind.Ident &&
                              string.Equals(cur.Lexeme, nameTok.Lexeme, StringComparison.Ordinal) &&
                              IsConstructorStart())
                     {
-                        constructors.Add(ParseConstructorDecl(nameTok.Lexeme));
+                        constructors.Add(ParseConstructorDecl(nameTok.Lexeme, visibility));
                     }
                     else
                     {
@@ -527,7 +716,7 @@ namespace Era.M1.Compiler.Parser
                             initializer = ParseExpr();
                         }
                         ConsumeStatementTerminator();
-                        fields.Add(new FieldDeclNode(fieldNameTok.Lexeme, fieldTypeRef, initializer, fieldSpan));
+                        fields.Add(new FieldDeclNode(fieldNameTok.Lexeme, fieldTypeRef, initializer, visibility, fieldSpan));
                     }
 
                     SkipNewlines();
@@ -540,10 +729,15 @@ namespace Era.M1.Compiler.Parser
                 _genericParamScopes.Pop();
             }
 
-            return new TypeDeclNode(nameTok.Lexeme, typeParams, fields, staticFields, constructors, methods, typeTok.Span);
+            return new TypeDeclNode(nameTok.Lexeme, typeParams, implementedInterfaces, fields, staticFields, constructors, methods, typeTok.Span);
         }
 
         private StaticFieldDeclNode ParseStaticFieldDecl(SourceSpan startSpan)
+        {
+            return ParseStaticFieldDecl(startSpan, MemberVisibility.Public);
+        }
+
+        private StaticFieldDeclNode ParseStaticFieldDecl(SourceSpan startSpan, MemberVisibility visibility)
         {
             TypeRefNode fType = ParseTypeRef(false);
             SkipNewlines();
@@ -553,7 +747,7 @@ namespace Era.M1.Compiler.Parser
             SkipNewlines();
             ExprNode value = ParseExpr();
             ConsumeStatementTerminator();
-            return new StaticFieldDeclNode(nameTok.Lexeme, fType, value, startSpan);
+            return new StaticFieldDeclNode(nameTok.Lexeme, fType, value, visibility, startSpan);
         }
 
         private bool IsConstructorStart()
@@ -565,6 +759,11 @@ namespace Era.M1.Compiler.Parser
         }
 
         private ConstructorDeclNode ParseConstructorDecl(string typeName)
+        {
+            return ParseConstructorDecl(typeName, MemberVisibility.Public);
+        }
+
+        private ConstructorDeclNode ParseConstructorDecl(string typeName, MemberVisibility visibility)
         {
             Token ctorTok = Advance(); // constructor name == typeName
             var parameters = new List<ParamDecl>();
@@ -593,7 +792,7 @@ namespace Era.M1.Compiler.Parser
             List<TypeRefNode> ctorThrows = ParseOptionalThrowsClause();
             SkipNewlines();
             List<StmtNode> body = ParseBracedBody();
-            return new ConstructorDeclNode(typeName, parameters, ctorThrows, body, ctorTok.Span);
+            return new ConstructorDeclNode(typeName, parameters, ctorThrows, body, visibility, ctorTok.Span);
         }
 
         private List<TypeRefNode> ParseOptionalThrowsClause()
@@ -650,10 +849,15 @@ namespace Era.M1.Compiler.Parser
 
         private FunctionDeclNode ParseFunctionDecl(bool isStatic)
         {
-            return ParseFunctionDecl(isStatic, false);
+            return ParseFunctionDecl(isStatic, false, MemberVisibility.Public);
         }
 
         private FunctionDeclNode ParseFunctionDecl(bool isStatic, bool allowMemberKeywords)
+        {
+            return ParseFunctionDecl(isStatic, allowMemberKeywords, MemberVisibility.Public);
+        }
+
+        private FunctionDeclNode ParseFunctionDecl(bool isStatic, bool allowMemberKeywords, MemberVisibility visibility)
         {
             Token funcTok = Expect(TokenKind.KwFunction, "Expected 'function'");
             SkipNewlines();
@@ -731,6 +935,7 @@ namespace Era.M1.Compiler.Parser
                     body,
                     isBraced,
                     isStatic,
+                    visibility,
                     funcTok.Span);
             }
             finally
@@ -2206,6 +2411,18 @@ namespace Era.M1.Compiler.Parser
             while (true)
             {
                 Token tok = Peek();
+                if (tok.Kind == TokenKind.Ident &&
+                    (string.Equals(tok.Lexeme, "is", StringComparison.Ordinal) ||
+                     string.Equals(tok.Lexeme, "as", StringComparison.Ordinal)))
+                {
+                    bool isCast = string.Equals(tok.Lexeme, "as", StringComparison.Ordinal);
+                    Advance();
+                    SkipNewlines();
+                    TypeRefNode targetType = ParseTypeRef(false);
+                    left = new TypeCheckExpr(left, targetType, isCast, left.Span);
+                    continue;
+                }
+
                 BinaryOp op;
                 if (tok.Kind == TokenKind.Lt) op = BinaryOp.Lt;
                 else if (tok.Kind == TokenKind.Le) op = BinaryOp.Le;

@@ -100,7 +100,11 @@ namespace Era.M1.Bytecode
 
         // v1.4 exception handling and char output
         THROW = 0x57,
-        PRINT_CHAR = 0x58
+        PRINT_CHAR = 0x58,
+
+        // v1.7 OOP Phase A runtime type check and checked cast
+        ISTYPE = 0x59,
+        CASTTYPE = 0x5A
     }
 
     public enum ConstTag : byte

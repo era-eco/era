@@ -222,6 +222,11 @@ namespace Era.M1.Compiler.Codegen
                 module.MinorVersion = ErabModule.V16MinorVersion;
             }
 
+            if (ModuleContainsV17Opcode(module))
+            {
+                module.MinorVersion = ErabModule.V17MinorVersion;
+            }
+
             ErabValidator.Validate(module);
             return module;
         }
@@ -418,6 +423,7 @@ namespace Era.M1.Compiler.Codegen
                 CollectExprListSpans(inv.Arguments, fileOrder, maxLineByFile);
             }
             else if (expr is ResolvedNewObjectExpr) CollectExprListSpans(((ResolvedNewObjectExpr)expr).Arguments, fileOrder, maxLineByFile);
+            else if (expr is ResolvedTypeCheckExpr) CollectExprSpans(((ResolvedTypeCheckExpr)expr).Target, fileOrder, maxLineByFile);
             else if (expr is ResolvedGetFieldExpr) CollectExprSpans(((ResolvedGetFieldExpr)expr).TargetObject, fileOrder, maxLineByFile);
             else if (expr is ResolvedStringLenExpr) CollectExprSpans(((ResolvedStringLenExpr)expr).Target, fileOrder, maxLineByFile);
             else if (expr is ResolvedStringByteAtExpr)
@@ -503,6 +509,19 @@ namespace Era.M1.Compiler.Codegen
             {
                 Instruction ins = module.Instructions[i];
                 if (ins.Op == Opcode.SYSCALL && ins.B >= NativeSyscalls.NebulaOpen)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool ModuleContainsV17Opcode(ErabModule module)
+        {
+            for (int i = 0; i < module.Instructions.Count; i++)
+            {
+                Instruction ins = module.Instructions[i];
+                if (ins.Op == Opcode.ISTYPE || ins.Op == Opcode.CASTTYPE)
                 {
                     return true;
                 }
@@ -601,6 +620,7 @@ namespace Era.M1.Compiler.Codegen
                 return ExprRequiresV14(inv.Target) || AnyExprRequiresV14(inv.Arguments);
             }
             if (expr is ResolvedNewObjectExpr) return AnyExprRequiresV14(((ResolvedNewObjectExpr)expr).Arguments);
+            if (expr is ResolvedTypeCheckExpr) return ExprRequiresV14(((ResolvedTypeCheckExpr)expr).Target);
             if (expr is ResolvedGetFieldExpr) return ExprRequiresV14(((ResolvedGetFieldExpr)expr).TargetObject);
             if (expr is ResolvedStringLenExpr) return ExprRequiresV14(((ResolvedStringLenExpr)expr).Target);
             if (expr is ResolvedStringByteAtExpr)
@@ -803,6 +823,7 @@ namespace Era.M1.Compiler.Codegen
                 return ExprRequiresV13(inv.Target) || AnyExprRequiresV13(inv.Arguments);
             }
             if (expr is ResolvedNewObjectExpr) return AnyExprRequiresV13(((ResolvedNewObjectExpr)expr).Arguments);
+            if (expr is ResolvedTypeCheckExpr) return ExprRequiresV13(((ResolvedTypeCheckExpr)expr).Target);
             if (expr is ResolvedGetFieldExpr) return ExprRequiresV13(((ResolvedGetFieldExpr)expr).TargetObject);
             if (expr is ResolvedStringEndsWithExpr)
             {
@@ -905,6 +926,7 @@ namespace Era.M1.Compiler.Codegen
             }
             if (expr is ResolvedCallExpr) return AnyExprRequiresV12(((ResolvedCallExpr)expr).Arguments);
             if (expr is ResolvedNewObjectExpr) return AnyExprRequiresV12(((ResolvedNewObjectExpr)expr).Arguments);
+            if (expr is ResolvedTypeCheckExpr) return ExprRequiresV12(((ResolvedTypeCheckExpr)expr).Target);
             if (expr is ResolvedGetFieldExpr) return ExprRequiresV12(((ResolvedGetFieldExpr)expr).TargetObject);
             if (expr is ResolvedStringLenExpr) return ExprRequiresV12(((ResolvedStringLenExpr)expr).Target);
             if (expr is ResolvedStringByteAtExpr)
@@ -1817,6 +1839,17 @@ namespace Era.M1.Compiler.Codegen
             if (expr is ResolvedListLiteralExpr)
             {
                 EmitListLiteral((ResolvedListLiteralExpr)expr, destReg, ctx);
+                return;
+            }
+
+            if (expr is ResolvedTypeCheckExpr)
+            {
+                var tc = (ResolvedTypeCheckExpr)expr;
+                int savedTop = alloc.CurrentTempTop;
+                ushort objReg = EmitExprToReg(tc.Target, ctx);
+                Opcode op = tc.IsCast ? Opcode.CASTTYPE : Opcode.ISTYPE;
+                ctx.Emit(new Instruction(op, 0, destReg, objReg, (ushort)tc.TargetTypeId));
+                alloc.ReleaseTo(savedTop);
                 return;
             }
 

@@ -698,6 +698,29 @@ namespace Era.M1.Compiler.Sema
         }
     }
 
+    public sealed class ResolvedTypeCheckExpr : ResolvedExpr
+    {
+        public ResolvedExpr Target { get; private set; }
+        public int TargetTypeId { get; private set; }
+        public string TargetTypeName { get; private set; }
+        public bool IsCast { get; private set; }
+
+        public ResolvedTypeCheckExpr(
+            ResolvedExpr target,
+            int targetTypeId,
+            string targetTypeName,
+            bool isCast,
+            EraType resultType,
+            SourceSpan span)
+            : base(resultType, span)
+        {
+            Target = target;
+            TargetTypeId = targetTypeId;
+            TargetTypeName = targetTypeName ?? string.Empty;
+            IsCast = isCast;
+        }
+    }
+
     public sealed class ResolvedNewObjectExpr : ResolvedExpr
     {
         public int TypeId { get; private set; }

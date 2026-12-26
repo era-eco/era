@@ -835,6 +835,12 @@ namespace Era.M1.Compiler.Codegen
                 return new ResolvedInvokeExpr(OptimizeExpr(inv.Target), OptimizeExprList(inv.Arguments), inv.Type, inv.Span);
             }
 
+            if (expr is ResolvedTypeCheckExpr)
+            {
+                var tc = (ResolvedTypeCheckExpr)expr;
+                return new ResolvedTypeCheckExpr(OptimizeExpr(tc.Target), tc.TargetTypeId, tc.TargetTypeName, tc.IsCast, tc.Type, tc.Span);
+            }
+
             if (expr is ResolvedNewObjectExpr)
             {
                 var no = (ResolvedNewObjectExpr)expr;

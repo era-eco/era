@@ -76,7 +76,9 @@ namespace Era.M1.Compiler.Sema
 
         private bool IsAssignable(EraType targetType, EraType valueType)
         {
-            return EraType.AreAssignable(targetType, valueType) || IsErrorSubtype(valueType, targetType);
+            return EraType.AreAssignable(targetType, valueType)
+                || IsErrorSubtype(valueType, targetType)
+                || IsInterfaceImplementation(valueType, targetType);
         }
 
         private List<EraType> ResolveThrowsTypes(List<TypeRefNode> rawThrows, Dictionary<string, EraType> typeSubst)

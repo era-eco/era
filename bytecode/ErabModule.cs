@@ -237,6 +237,7 @@ namespace Era.M1.Bytecode
         public const ushort V14MinorVersion = 4;
         public const ushort V15MinorVersion = 5;
         public const ushort V16MinorVersion = 6;
+        public const ushort V17MinorVersion = 7;
         public const int MaxFileBytes = 16 * 1024 * 1024;
 
         public byte[] Magic;

@@ -98,7 +98,7 @@ namespace Era.M1.Loader
             ushort majorVersion = ReadUInt16LE(data, ref offset);
             ushort minorVersion = ReadUInt16LE(data, ref offset);
             if (majorVersion != ErabModule.CurrentMajorVersion ||
-                minorVersion > ErabModule.V16MinorVersion)
+                minorVersion > ErabModule.V17MinorVersion)
             {
                 throw new ErabLoadException(
                     string.Format(
