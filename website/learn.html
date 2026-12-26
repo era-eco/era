@@ -82,6 +82,7 @@
           <a class="shelf-item" href="#decisions"><span class="shelf-art tint-cream" aria-hidden="true"><span class="num">3</span></span><span class="shelf-label">Making decisions</span></a>
           <a class="shelf-item" href="#loops"><span class="shelf-art tint-black" aria-hidden="true"><span class="num">4</span></span><span class="shelf-label">Loops</span></a>
           <a class="shelf-item" href="#packages"><span class="shelf-art tint-orange" aria-hidden="true"><span class="num">5</span></span><span class="shelf-label">Packages</span></a>
+          <a class="shelf-item" href="#oop-and-checks"><span class="shelf-art tint-cream" aria-hidden="true"><span class="num">6</span></span><span class="shelf-label">OOP &amp; checks</span></a>
           <a class="shelf-item" href="#keep-going"><span class="shelf-art tint-sand" aria-hidden="true"><span class="num">&rarr;</span></span><span class="shelf-label">Keep going</span></a>
         </nav>
       </div>
@@ -255,6 +256,56 @@ era cosmos list</code></pre>
           </table>
         </div>
         <p>Other helpful commands: <code>era unload numpy</code> removes a Nebula, <code>era cosmos doctor</code> checks your environment, and <code>era cosmos migrate</code> upgrades older Space project files without overwriting existing files.</p>
+      </div>
+    </section>
+
+    <section class="section section-alt lesson" id="oop-and-checks">
+      <div class="container">
+        <h2 class="reveal"><span class="lesson-num">6.</span>OOP Phase A &amp; Guardian checks</h2>
+        <p class="intro">Structure larger programs with visibility rules, interfaces, enums, runtime type checks, and static checks built right into the CLI.</p>
+        <p class="note"><strong>Built on the development branch (<code>preview-0.2</code>).</strong> OOP Phases A and B (including <code>extends</code>, <code>override</code>, <code>super</code>, <code>abstract</code>, <code>final</code>) are implemented. <code>match</code> (Phase C) is planned and not yet released.</p>
+
+        <h3>Interfaces, visibility, enums, and <code>is</code> / <code>as</code></h3>
+        <pre><code><span class="k">enum</span> Priority { Low, Normal, High }
+
+<span class="k">interface</span> Drawable {
+    <span class="k">function</span> describe <span class="k">returns</span> String;
+}
+
+<span class="k">type</span> Circle <span class="k">implements</span> Drawable {
+    <span class="k">private double</span> radius;
+
+    <span class="k">public</span> Circle <span class="k">using double</span> radius {
+        <span class="k">set</span> radius = radius;
+    }
+
+    <span class="k">public function</span> describe <span class="k">returns</span> String {
+        <span class="k">return</span> <span class="s">"circle(r="</span> + radius + <span class="s">")"</span>;
+    }
+
+    <span class="k">public function</span> toString <span class="k">returns</span> String {
+        <span class="k">return</span> <span class="s">"Circle["</span> + radius + <span class="s">"]"</span>;
+    }
+}
+
+<span class="k">function</span> main {
+    Drawable d = <span class="k">new</span> Circle <span class="k">using</span> <span class="n">2.0</span>;
+    <span class="k">if</span> d <span class="k">is</span> Circle {
+        Circle c = d <span class="k">as</span> Circle;
+        <span class="k">print</span> c.describe(), c;
+    }
+    Priority p = Priority.High;
+    <span class="k">print</span> p.name, p.ordinal;
+}</code></pre>
+        <p>See the full runnable demo in <code>examples/oop_showcase.era</code>.</p>
+
+        <h3>Static checks with Guardian (<code>era check</code> / <code>era watch</code>)</h3>
+        <p>Run Guardian without writing bytecode, turn warnings into failures with <code>--strict</code>, or keep checks running as you edit:</p>
+        <pre><code>era check hello.era
+era check --strict hello.era
+era watch hello.era</code></pre>
+        <p>Guardian v2 checks for <code>possibly-null</code>, <code>possible-division-by-zero</code>, and <code>possible-list-out-of-range</code>. To silence a specific warning (never an error), add a comment on the same line or the line above:</p>
+        <pre><code><span class="k">int</span> unused = <span class="n">1</span>; <span class="c">// guardian: ignore unused-variable demo</span></code></pre>
       </div>
     </section>
 

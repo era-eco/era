@@ -1,0 +1,144 @@
+// OOP Phase A Showcase
+// Demonstrates:
+// - public / private / protected visibility
+// - interface and implements (multiple interfaces + polymorphic calls)
+// - enum (.name, .ordinal, .values(), == / !=, print)
+// - is and as (type check and checked cast)
+// - custom toString() used by print and String + obj
+
+enum Priority { Low, Normal, High }
+
+interface Drawable {
+    function describe returns String;
+}
+
+interface Area {
+    function area returns double;
+}
+
+type Circle implements Drawable, Area {
+    private double radius;
+    protected String tag;
+
+    public Circle using double radius and String tag {
+        set radius = radius;
+        set tag = tag;
+    }
+
+    private function diameter returns double {
+        return radius * 2.0;
+    }
+
+    public function getRadius returns double {
+        return radius;
+    }
+
+    public function describe returns String {
+        return "circle(" + tag + ", d=" + diameter() + ")";
+    }
+
+    public function area returns double {
+        return 3.14 * radius * radius;
+    }
+
+    public function toString returns String {
+        return "Circle[" + tag + ", r=" + radius + "]";
+    }
+}
+
+type Box implements Drawable, Area {
+    private double width;
+    private double height;
+
+    public Box using double width and double height {
+        set width = width;
+        set height = height;
+    }
+
+    public function describe returns String {
+        return "box(" + width + "x" + height + ")";
+    }
+
+    public function area returns double {
+        return width * height;
+    }
+
+    public function toString returns String {
+        return "Box[" + width + "x" + height + "]";
+    }
+}
+
+type Vault {
+    private double balance = 0.0;
+    protected int revisions = 0;
+
+    private function bumpRevision {
+        set revisions = revisions + 1;
+    }
+
+    public function deposit using double amount {
+        if amount > 0.0 {
+            set balance = balance + amount;
+            bumpRevision();
+        }
+    }
+
+    public function getBalance returns double {
+        return balance;
+    }
+
+    public function getRevisions returns int {
+        return revisions;
+    }
+}
+
+function showShape using Drawable item returns void {
+    print "Drawable:", item.describe();
+}
+
+function printArea using Area shape returns void {
+    print "Area:", shape.area();
+}
+
+function main {
+    // 1. Visibility: public API accesses private/protected state safely
+    Vault vault = new Vault;
+    vault.deposit(150.5);
+    vault.deposit(49.5);
+    print "Vault:", vault.getBalance(), "revisions:", vault.getRevisions();
+
+    // 2. Multiple interfaces & polymorphic dispatch
+    Circle c = new Circle using 2.0 and "sun";
+    Box b = new Box using 3.0 and 4.0;
+
+    showShape(c);
+    showShape(b);
+    printArea(c);
+    printArea(b);
+
+    // 3. Custom toString() used by print and String + obj
+    print c;
+    print "Selected: " + b;
+
+    // 4. is / as type checks and checked cast
+    Drawable d = c;
+    print "is Circle:", (d is Circle), "is Box:", (d is Box), "is Drawable:", (d is Drawable);
+    if d is Circle {
+        Circle unwrapped = d as Circle;
+        print "Cast radius:", unwrapped.getRadius();
+    }
+
+    Drawable empty = null;
+    print "null is Circle:", (empty is Circle);
+
+    // 5. Enums: .name, .ordinal, == / !=, print, .values()
+    Priority p = Priority.High;
+    print "Priority:", p, p.name, p.ordinal;
+    print "Same:", (p == Priority.High), "Different:", (p != Priority.Low);
+
+    String names = "";
+    loop each Priority item in Priority.values() {
+        names = names + item.name + "(" + item.ordinal + ") ";
+    }
+    print "Values:", names;
+}

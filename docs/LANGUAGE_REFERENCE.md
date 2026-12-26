@@ -340,8 +340,119 @@ function main {
 
 ---
 
-## 10. Reserved Future Keywords
+## 10. OOP Phase A (Visibility, Interfaces, Enums, `is`/`as`, Object Methods)
 
-The lexer reserves these 22 keywords for upcoming features (such as OOP in [OOP_PROPOSAL_2026-12-20.md](decisions/OOP_PROPOSAL_2026-12-20.md)) and rejects them as identifiers today:
+> **Status:** Implemented on `preview-0.2` (`.erab` v1.7 bytecode). Inheritance (`extends`, `override`, `super`, `abstract`, `final`) is also implemented on `preview-0.2` (Phase B); `match` and generic constraints (Phase C) are **planned / not yet released**.
 
-`class`, `Class`, `extends`, `implements`, `interface`, `abstract`, `override`, `public`, `private`, `protected`, `super`, `enum`, `match`, `async`, `await`, `package`, `import`, `final`, `own`, `move`, `borrow`, `with`
+- **Visibility:** Fields, constructors, and methods accept `public`, `private`, or `protected`. Accessing a `private` or `protected` member outside its declaring `type` is a compile-time error.
+- **Interfaces:** Declare contracts with `interface Name { function foo ... returns Type; }`. A `type` adopts one or more interfaces with `type T implements I1, I2 { ... }`. Missing methods or mismatched signatures are compile-time errors, and interfaces cannot be instantiated directly.
+- **Enums:** Declare `enum Color { Red, Green, Blue }`. Each value supports `.name`, `.ordinal`, `==` / `!=`, and `print`. `Color.values()` returns the enum values in declaration order for iteration with `loop each`.
+- **Runtime type checks and checked casts:** `expr is Type` returns `bool` (`false` when `expr` is `null`). `expr as Type` performs a checked cast and throws at runtime if the value does not match `Type`.
+- **Object methods:** Every `type` has default `toString()` (type name), `equals(other)` (reference identity), and `hash()`. Define your own `function toString returns String { ... }` to customize `print obj` and `"text " + obj`.
+
+For a full runnable program demonstrating all of these features, see `examples/oop_showcase.era` (verified with `.\era.cmd run examples\oop_showcase.era`).
+
+```era
+enum Priority { Low, Normal, High }
+
+interface Drawable {
+    function describe returns String;
+}
+
+interface Area {
+    function area returns double;
+}
+
+type Circle implements Drawable, Area {
+    private double radius;
+    protected String tag;
+
+    public Circle using double radius and String tag {
+        set radius = radius;
+        set tag = tag;
+    }
+
+    private function diameter returns double {
+        return radius * 2.0;
+    }
+
+    public function describe returns String {
+        return "circle(" + tag + ", d=" + diameter() + ")";
+    }
+
+    public function area returns double {
+        return 3.14 * radius * radius;
+    }
+
+    public function toString returns String {
+        return "Circle[" + tag + ", r=" + radius + "]";
+    }
+}
+
+function showShape using Drawable item returns void {
+    print item.describe();
+}
+
+function main {
+    Circle c = new Circle using 2.0 and "sun";
+    showShape(c);
+    print c;
+    print "Selected: " + c;
+
+    Drawable d = c;
+    if d is Circle {
+        Circle unwrapped = d as Circle;
+        print unwrapped.area();
+    }
+
+    Priority p = Priority.High;
+    print p, p.name, p.ordinal, (p == Priority.High), (p != Priority.Low);
+    loop each Priority item in Priority.values() {
+        print item.name;
+    }
+}
+```
+
+---
+
+## 11. Guardian v2 Static Checks (`era check` / `era watch`)
+
+> **Status:** Implemented on `preview-0.2`.
+
+Guardian runs static safety checks alongside semantic analysis without writing bytecode:
+
+- **One-shot check:** `era check [--strict] <file.era>` (runs compiler and Guardian checks; `--strict` treats warnings as failures).
+- **Watch mode:** `era watch [--strict] <file.era>` (re-runs checks whenever the source file changes; also accepts `--once` to run a single check and exit).
+- **Inline suppression:** Add `// guardian: ignore <check-name> [reason]` on the same line or the line immediately above a warning (use `all` to suppress any warning on that line). **Errors are never suppressed** by `guardian: ignore`.
+
+| Check name | Kind | What it catches |
+|---|---|---|
+| `possibly-null` | Warning (new in v2) | Field/method access on a value that may be `null` (narrowed after `x != null`) |
+| `possible-division-by-zero` | Warning (new in v2) | Division or modulo by a variable that may be `0` (narrowed after `d != 0`) |
+| `possible-list-out-of-range` | Warning (new in v2) | Literal index outside a list's statically known length |
+| `unreachable-code` | Warning | Statements after `return`, `throw`, `break`, or `continue` |
+| `infinite-loop` | Warning | Loops with a statically always-true condition and no exit |
+| `unused-variable` | Warning | Local variables declared and never read |
+| `division-by-zero` | Error | Direct division by literal `0` (cannot be suppressed) |
+| `negative-list-index` | Error | Negative literal list index (cannot be suppressed) |
+
+```era
+function main {
+    int unused = 1; // guardian: ignore unused-variable demo
+    int d = 0;
+    if d != 0 {
+        print 10 / d;
+    }
+
+    int x = 10 / d; // guardian: ignore possible-division-by-zero intentional example
+    print x;
+}
+```
+
+---
+
+## 12. Reserved Future Keywords
+
+The lexer reserves these 11 keywords for upcoming features (such as `match` in [OOP_PROPOSAL_2026-12-20.md](decisions/OOP_PROPOSAL_2026-12-20.md)) and rejects them as identifiers today:
+
+`class`, `Class`, `match`, `async`, `await`, `package`, `import`, `own`, `move`, `borrow`, `with`

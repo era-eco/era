@@ -430,7 +430,81 @@ function main {
 
 ---
 
-## 9. Common Beginner Errors & How to Fix Them
+## 9. OOP Phase A & Checking Your Code with `era check`
+
+> **Coming in the next preview release (`preview-0.2`).** Visibility, interfaces, enums, `is`/`as`, custom `toString()`, inheritance (`extends`, `override`, `super`, `abstract`, `final`), and `era check`/`era watch` are implemented on `preview-0.2`. `match` is planned and not yet released.
+
+### Visibility, Interfaces, Enums, `is`/`as`, and `toString()`
+
+- Mark fields, constructors, and methods `public`, `private`, or `protected` to control who can access them.
+- Define a shared contract with `interface` and adopt one or more with `implements`.
+- Group named constants with `enum` and inspect `.name`, `.ordinal`, and `.values()`.
+- Check types at runtime with `is`, cast safely with `as`, and define `toString()` to customize how `print` and `+` display your type.
+
+```era
+enum Priority { Low, Normal, High }
+
+interface Drawable {
+    function describe returns String;
+}
+
+type Circle implements Drawable {
+    private double radius;
+
+    public Circle using double radius {
+        set radius = radius;
+    }
+
+    public function describe returns String {
+        return "circle(r=" + radius + ")";
+    }
+
+    public function toString returns String {
+        return "Circle[" + radius + "]";
+    }
+}
+
+function main {
+    Circle c = new Circle using 2.0;
+    Drawable d = c;
+    print d.describe();
+    print c;
+
+    if d is Circle {
+        Circle unwrapped = d as Circle;
+        print unwrapped;
+    }
+
+    Priority p = Priority.High;
+    print p.name, p.ordinal;
+}
+```
+
+Run the full showcase example with:
+
+```powershell
+.\era.cmd run examples\oop_showcase.era
+```
+
+### Checking Code with Guardian (`era check` and `era watch`)
+
+Run static checks without generating bytecode:
+
+```powershell
+era check hello.era
+era check --strict hello.era
+era watch hello.era
+```
+
+Guardian v2 warns about `possibly-null`, `possible-division-by-zero`, and `possible-list-out-of-range` (plus unused variables, unreachable code, and infinite loops). To silence an intentional warning — never an error — add a comment on the same line or the line above:
+
+```era
+int unused = 1; // guardian: ignore unused-variable example
+```
+
+---
+
+## 10. Common Beginner Errors & How to Fix Them
 
 ERA's compiler (`erac`) checks your code before running and gives friendly hints when common mistakes happen:
 
