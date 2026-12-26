@@ -17,6 +17,7 @@ add_library(era_erab STATIC
     src/erab_reader.c
     src/erab_validator.c
     src/gc.c
+    src/gc_gen.c
     src/vm.c
 )
 target_include_directories(era_erab
@@ -68,4 +69,11 @@ if(BUILD_TESTING)
     target_compile_options(test_vm_gc PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
     target_link_options(test_vm_gc PRIVATE ${ERA_SANITIZE_FLAGS})
     add_test(NAME vm_gc COMMAND test_vm_gc)
+
+    add_executable(test_gc_gen tests/test_gc_gen.c)
+    target_link_libraries(test_gc_gen PRIVATE era_erab)
+    target_include_directories(test_gc_gen PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_gc_gen PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+    target_link_options(test_gc_gen PRIVATE ${ERA_SANITIZE_FLAGS})
+    add_test(NAME gc_gen COMMAND test_gc_gen)
 endif()
