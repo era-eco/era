@@ -21,6 +21,7 @@ typedef struct EraVmOptions {
     size_t   max_heap_bytes;
     bool     gc_stress;
     bool     verify_heap;
+    bool     gc_stats;
     FILE    *stdout_file;
     FILE    *stderr_file;
     int      argc;

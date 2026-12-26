@@ -2360,6 +2360,20 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
         }
     }
 
+    if (vm.opts.gc_stats) {
+        EraGcStats st = era_gc_get_stats(&vm.heap);
+        FILE *err_out = (vm.opts.stderr_file != NULL) ? vm.opts.stderr_file : stderr;
+        fprintf(
+            err_out,
+            "[era-c gc] mode=mark-sweep allocated=%" PRIu64 " freed=%" PRIu64 " collections=%" PRIu64 " live=%" PRIu64 " live_bytes=%zu steps=%" PRIu64 "\n",
+            st.total_allocated,
+            st.total_freed,
+            st.collections,
+            st.live_objects,
+            st.live_bytes,
+            vm.steps);
+    }
+
     for (uint32_t f = 0u; f < vm.frame_count; f++) {
         free(vm.frames[f].regs);
     }

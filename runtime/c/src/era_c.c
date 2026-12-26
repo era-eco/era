@@ -1,4 +1,5 @@
 #include "era/erab.h"
+#include "era/gc_gen.h"
 #include "era/vm.h"
 
 #include <stdio.h>
@@ -45,19 +46,103 @@ static bool load_and_validate(const char *path, EraErabModule *mod, char *err_bu
     return true;
 }
 
+typedef struct BenchRoots {
+    EraGenObj *survivor;
+    EraGenObj *container;
+} BenchRoots;
+
+static void scan_bench_roots(EraGenVisitSlotFn visit, void *visit_ctx, void *scanner_ctx) {
+    BenchRoots *r = (BenchRoots *)scanner_ctx;
+    if (r->survivor != NULL) visit(&r->survivor, visit_ctx);
+    if (r->container != NULL) visit(&r->container, visit_ctx);
+}
+
+static int run_gc_bench(int argc, char **argv) {
+    EraGenConfig cfg = era_gen_config_default();
+    unsigned long iters = 200000ul;
+    bool print_stats = true;
+
+    for (int i = 2; i < argc; i++) {
+        if (strncmp(argv[i], "--gc-nursery=", 13) == 0) {
+            cfg.nursery_bytes = (size_t)strtoull(argv[i] + 13, NULL, 10);
+        } else if (strcmp(argv[i], "--gc-adaptive=off") == 0) {
+            cfg.adaptive_enabled = false;
+        } else if (strcmp(argv[i], "--gc-adaptive=on") == 0) {
+            cfg.adaptive_enabled = true;
+        } else if (strcmp(argv[i], "--gc-stress") == 0) {
+            cfg.stress_mode = true;
+        } else if (strcmp(argv[i], "--gc-stats") == 0) {
+            print_stats = true;
+        } else if (strncmp(argv[i], "--iters=", 8) == 0) {
+            iters = strtoul(argv[i] + 8, NULL, 10);
+        } else {
+            print_error_line("unexpected argument to 'era-c gc-bench'");
+            return 1;
+        }
+    }
+
+    EraGenHeap heap;
+    if (!era_gen_init(&heap, &cfg)) {
+        print_error_line("failed to initialize generational heap");
+        return 1;
+    }
+
+    BenchRoots roots = { NULL, NULL };
+    roots.container = era_gen_alloc(&heap, 1u, 1u, 16u, scan_bench_roots, &roots);
+    if (roots.container == NULL) {
+        era_gen_free(&heap);
+        print_error_line("out of memory in gc-bench");
+        return 1;
+    }
+
+    for (unsigned long i = 0; i < iters; i++) {
+        EraGenObj *tmp = era_gen_alloc(&heap, 2u, 0u, 32u, scan_bench_roots, &roots);
+        if (tmp == NULL) {
+            era_gen_free(&heap);
+            print_error_line("out of memory during gc-bench loop");
+            return 1;
+        }
+        if ((i % 1024ul) == 0ul) {
+            roots.survivor = tmp;
+            era_gen_set_ref(&heap, roots.container, 0u, tmp);
+        }
+    }
+
+    char verify_err[128];
+    if (!era_gen_verify(&heap, verify_err, sizeof(verify_err))) {
+        era_gen_free(&heap);
+        print_error_line(verify_err);
+        return 1;
+    }
+    if (print_stats) {
+        era_gen_print_stats(&heap, stdout);
+    }
+    era_gen_free(&heap);
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    if (argc < 3) {
-        print_error_line("usage: era-c <validate|dump|run> [options] <file.erab>");
+    if (argc < 2) {
+        print_error_line("usage: era-c <validate|dump|run|gc-bench> [options] <file.erab>");
         return 1;
     }
 
     const char *cmd = argv[1];
+    if (strcmp(cmd, "gc-bench") == 0) {
+        return run_gc_bench(argc, argv);
+    }
+
+    if (argc < 3) {
+        print_error_line("usage: era-c <validate|dump|run|gc-bench> [options] <file.erab>");
+        return 1;
+    }
+
     bool is_validate = (strcmp(cmd, "validate") == 0);
     bool is_dump = (strcmp(cmd, "dump") == 0);
     bool is_run = (strcmp(cmd, "run") == 0);
 
     if (!is_validate && !is_dump && !is_run) {
-        print_error_line("unknown command (expected 'validate', 'dump', or 'run')");
+        print_error_line("unknown command (expected 'validate', 'dump', 'run', or 'gc-bench')");
         return 1;
     }
 
@@ -69,6 +154,8 @@ int main(int argc, char **argv) {
                 vm_opts.gc_stress = true;
             } else if (strcmp(argv[i], "--verify-heap") == 0) {
                 vm_opts.verify_heap = true;
+            } else if (strcmp(argv[i], "--gc-stats") == 0) {
+                vm_opts.gc_stats = true;
             } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
                 vm_opts.max_steps = (uint64_t)strtoull(argv[++i], NULL, 10);
             } else if (path == NULL) {
