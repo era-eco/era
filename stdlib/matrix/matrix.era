@@ -1,0 +1,373 @@
+// Standard Library: Matrix
+// Pure-ERA linear algebra vectors and row-major dense matrices.
+
+type Vector {
+    List of double data;
+
+    Vector using List of double values {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Vector requires at least one element");
+        }
+        List of double copy = new List of double();
+        int n = values.length;
+        loop int i = 0; i < n; i++ {
+            copy.add(values.get(i));
+        }
+        set data = copy;
+    }
+
+    static function fromList using List of double values returns Vector {
+        return new Vector(values);
+    }
+
+    static function zeros using int n returns Vector {
+        if n <= 0 {
+            throw new InvalidArgumentError("Vector.zeros requires a positive size");
+        }
+        List of double buffer = new List of double();
+        loop int i = 0; i < n; i++ {
+            buffer.add(0.0);
+        }
+        return new Vector(buffer);
+    }
+
+    function size returns int {
+        return data.length;
+    }
+
+    function get using int index returns double {
+        if index < 0 || index >= data.length {
+            throw new IndexOutOfBoundsError("Vector index out of bounds: " + _str_from_int(index));
+        }
+        return data.get(index);
+    }
+
+    function set using int index and double value returns Vector {
+        if index < 0 || index >= data.length {
+            throw new IndexOutOfBoundsError("Vector index out of bounds: " + _str_from_int(index));
+        }
+        data.set(index, value);
+        return this;
+    }
+
+    function add using Vector other returns Vector {
+        if other == null {
+            throw new InvalidArgumentError("Vector.add requires a non-null vector");
+        }
+        int n = data.length;
+        if other.size() != n {
+            throw new InvalidArgumentError("Vector.add dimension mismatch");
+        }
+        List of double out = new List of double();
+        loop int i = 0; i < n; i++ {
+            out.add(data.get(i) + other.get(i));
+        }
+        return new Vector(out);
+    }
+
+    function subtract using Vector other returns Vector {
+        if other == null {
+            throw new InvalidArgumentError("Vector.subtract requires a non-null vector");
+        }
+        int n = data.length;
+        if other.size() != n {
+            throw new InvalidArgumentError("Vector.subtract dimension mismatch");
+        }
+        List of double out = new List of double();
+        loop int i = 0; i < n; i++ {
+            out.add(data.get(i) - other.get(i));
+        }
+        return new Vector(out);
+    }
+
+    function scale using double factor returns Vector {
+        int n = data.length;
+        List of double out = new List of double();
+        loop int i = 0; i < n; i++ {
+            out.add(data.get(i) * factor);
+        }
+        return new Vector(out);
+    }
+
+    function dot using Vector other returns double {
+        if other == null {
+            throw new InvalidArgumentError("Vector.dot requires a non-null vector");
+        }
+        int n = data.length;
+        if other.size() != n {
+            throw new InvalidArgumentError("Vector.dot dimension mismatch");
+        }
+        double total = 0.0;
+        loop int i = 0; i < n; i++ {
+            total = total + data.get(i) * other.get(i);
+        }
+        return total;
+    }
+
+    function norm returns double {
+        return _math_sqrt(dot(this));
+    }
+
+    function normalize returns Vector {
+        double lengthVal = norm();
+        if lengthVal == 0.0 {
+            throw new ArithmeticError("Cannot normalize zero vector");
+        }
+        return scale(1.0 / lengthVal);
+    }
+
+    function toList returns List of double {
+        List of double copy = new List of double();
+        int n = data.length;
+        loop int i = 0; i < n; i++ {
+            copy.add(data.get(i));
+        }
+        return copy;
+    }
+
+    function toString returns String {
+        List of String parts = new List of String();
+        parts.add("[");
+        int n = data.length;
+        loop int i = 0; i < n; i++ {
+            if i > 0 {
+                parts.add(", ");
+            }
+            parts.add(_str_from_number(data.get(i)));
+        }
+        parts.add("]");
+        return _str_join(parts, "");
+    }
+}
+
+type Matrix {
+    int rows;
+    int cols;
+    List of double data;
+
+    Matrix using int rowCount and int colCount {
+        if rowCount <= 0 || colCount <= 0 {
+            throw new InvalidArgumentError("Matrix dimensions must be positive");
+        }
+        set rows = rowCount;
+        set cols = colCount;
+        List of double buffer = new List of double();
+        int total = rowCount * colCount;
+        loop int i = 0; i < total; i++ {
+            buffer.add(0.0);
+        }
+        set data = buffer;
+    }
+
+    static function zeros using int rowCount and int colCount returns Matrix {
+        return new Matrix(rowCount, colCount);
+    }
+
+    static function identity using int n returns Matrix {
+        if n <= 0 {
+            throw new InvalidArgumentError("Matrix.identity requires a positive size");
+        }
+        Matrix m = new Matrix(n, n);
+        loop int i = 0; i < n; i++ {
+            m.set(i, i, 1.0);
+        }
+        return m;
+    }
+
+    static function fromRows using List of List of double rowList returns Matrix {
+        if rowList == null || rowList.length == 0 {
+            throw new InvalidArgumentError("Matrix.fromRows requires at least one row");
+        }
+        List of double firstRow = rowList.get(0);
+        if firstRow == null || firstRow.length == 0 {
+            throw new InvalidArgumentError("Matrix.fromRows requires non-empty rows");
+        }
+        int rowCount = rowList.length;
+        int colCount = firstRow.length;
+        Matrix m = new Matrix(rowCount, colCount);
+        loop int r = 0; r < rowCount; r++ {
+            List of double row = rowList.get(r);
+            if row == null || row.length != colCount {
+                throw new InvalidArgumentError("Matrix.fromRows requires all rows to have equal length");
+            }
+            loop int c = 0; c < colCount; c++ {
+                m.set(r, c, row.get(c));
+            }
+        }
+        return m;
+    }
+
+    function getRows returns int {
+        return rows;
+    }
+
+    function getCols returns int {
+        return cols;
+    }
+
+    function checkBounds using int r and int c returns int {
+        if r < 0 || r >= rows {
+            throw new IndexOutOfBoundsError("Matrix row index out of bounds: " + _str_from_int(r));
+        }
+        if c < 0 || c >= cols {
+            throw new IndexOutOfBoundsError("Matrix column index out of bounds: " + _str_from_int(c));
+        }
+        return r * cols + c;
+    }
+
+    function get using int r and int c returns double {
+        int idx = checkBounds(r, c);
+        return data.get(idx);
+    }
+
+    function set using int r, int c and double val returns Matrix {
+        int idx = checkBounds(r, c);
+        data.set(idx, val);
+        return this;
+    }
+
+    function add using Matrix other returns Matrix {
+        if other == null {
+            throw new InvalidArgumentError("Matrix.add requires a non-null matrix");
+        }
+        if other.getRows() != rows || other.getCols() != cols {
+            throw new InvalidArgumentError("Matrix.add dimension mismatch");
+        }
+        Matrix result = new Matrix(rows, cols);
+        loop int r = 0; r < rows; r++ {
+            loop int c = 0; c < cols; c++ {
+                result.set(r, c, get(r, c) + other.get(r, c));
+            }
+        }
+        return result;
+    }
+
+    function subtract using Matrix other returns Matrix {
+        if other == null {
+            throw new InvalidArgumentError("Matrix.subtract requires a non-null matrix");
+        }
+        if other.getRows() != rows || other.getCols() != cols {
+            throw new InvalidArgumentError("Matrix.subtract dimension mismatch");
+        }
+        Matrix result = new Matrix(rows, cols);
+        loop int r = 0; r < rows; r++ {
+            loop int c = 0; c < cols; c++ {
+                result.set(r, c, get(r, c) - other.get(r, c));
+            }
+        }
+        return result;
+    }
+
+    function scale using double factor returns Matrix {
+        Matrix result = new Matrix(rows, cols);
+        loop int r = 0; r < rows; r++ {
+            loop int c = 0; c < cols; c++ {
+                result.set(r, c, get(r, c) * factor);
+            }
+        }
+        return result;
+    }
+
+    function multiply using Matrix other returns Matrix {
+        if other == null {
+            throw new InvalidArgumentError("Matrix.multiply requires a non-null matrix");
+        }
+        if cols != other.getRows() {
+            throw new InvalidArgumentError("Matrix.multiply dimension mismatch");
+        }
+        int outCols = other.getCols();
+        Matrix result = new Matrix(rows, outCols);
+        loop int r = 0; r < rows; r++ {
+            loop int c = 0; c < outCols; c++ {
+                double sum = 0.0;
+                loop int k = 0; k < cols; k++ {
+                    sum = sum + get(r, k) * other.get(k, c);
+                }
+                result.set(r, c, sum);
+            }
+        }
+        return result;
+    }
+
+    function matVec using Vector vec returns Vector {
+        if vec == null {
+            throw new InvalidArgumentError("Matrix.matVec requires a non-null vector");
+        }
+        if cols != vec.size() {
+            throw new InvalidArgumentError("Matrix.matVec dimension mismatch");
+        }
+        List of double out = new List of double();
+        loop int r = 0; r < rows; r++ {
+            double sum = 0.0;
+            loop int c = 0; c < cols; c++ {
+                sum = sum + get(r, c) * vec.get(c);
+            }
+            out.add(sum);
+        }
+        return new Vector(out);
+    }
+
+    function transpose returns Matrix {
+        Matrix result = new Matrix(cols, rows);
+        loop int r = 0; r < rows; r++ {
+            loop int c = 0; c < cols; c++ {
+                result.set(c, r, get(r, c));
+            }
+        }
+        return result;
+    }
+
+    function trace returns double {
+        if rows != cols {
+            throw new InvalidArgumentError("Matrix.trace requires a square matrix");
+        }
+        double total = 0.0;
+        loop int i = 0; i < rows; i++ {
+            total = total + get(i, i);
+        }
+        return total;
+    }
+
+    function determinant2x2 returns double {
+        if rows != 2 || cols != 2 {
+            throw new InvalidArgumentError("Matrix.determinant2x2 requires a 2x2 matrix");
+        }
+        return get(0, 0) * get(1, 1) - get(0, 1) * get(1, 0);
+    }
+
+    function determinant3x3 returns double {
+        if rows != 3 || cols != 3 {
+            throw new InvalidArgumentError("Matrix.determinant3x3 requires a 3x3 matrix");
+        }
+        double a = get(0, 0);
+        double b = get(0, 1);
+        double c = get(0, 2);
+        double d = get(1, 0);
+        double e = get(1, 1);
+        double f = get(1, 2);
+        double g = get(2, 0);
+        double h = get(2, 1);
+        double i = get(2, 2);
+        return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    }
+
+    function toString returns String {
+        List of String parts = new List of String();
+        parts.add("[");
+        loop int r = 0; r < rows; r++ {
+            if r > 0 {
+                parts.add(", ");
+            }
+            parts.add("[");
+            loop int c = 0; c < cols; c++ {
+                if c > 0 {
+                    parts.add(", ");
+                }
+                parts.add(_str_from_number(get(r, c)));
+            }
+            parts.add("]");
+        }
+        parts.add("]");
+        return _str_join(parts, "");
+    }
+}

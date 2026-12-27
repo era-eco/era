@@ -1,0 +1,472 @@
+// EDK Module: era.data.http_codec
+// Pure-ERA HTTP/1.1 request parser, response serializer, and URL/query codec.
+// Zero OS socket dependencies.
+
+use Collections
+
+type HttpRequest {
+    String method;
+    String path;
+    String rawQuery;
+    String version;
+    StringMap<String> headers;
+    StringMap<String> queryParams;
+    String body;
+
+    HttpRequest using String methodName, String reqPath, String queryText, String httpVersion, StringMap<String> headerMap and String bodyText {
+        set method = methodName;
+        set path = reqPath;
+        if queryText == null {
+            set rawQuery = "";
+        } else {
+            set rawQuery = queryText;
+        }
+        set version = httpVersion;
+        if headerMap == null {
+            set headers = new StringMap<String>();
+        } else {
+            set headers = headerMap;
+        }
+        set queryParams = HttpCodec.parseQueryString(rawQuery);
+        if bodyText == null {
+            set body = "";
+        } else {
+            set body = bodyText;
+        }
+    }
+
+    function getMethod returns String {
+        return method;
+    }
+
+    function getPath returns String {
+        return path;
+    }
+
+    function getRawQuery returns String {
+        return rawQuery;
+    }
+
+    function getVersion returns String {
+        return version;
+    }
+
+    function hasHeader using String name returns bool {
+        if name == null || name.length == 0 {
+            return false;
+        }
+        return headers.containsKey(name.toLowerCase());
+    }
+
+    function getHeader using String name returns String {
+        if name == null || name.length == 0 {
+            return "";
+        }
+        return headers.getOrDefault(name.toLowerCase(), "");
+    }
+
+    function getQueryParam using String key returns String {
+        if key == null || key.length == 0 {
+            return "";
+        }
+        return queryParams.getOrDefault(key, "");
+    }
+
+    function getBody returns String {
+        return body;
+    }
+}
+
+type HttpResponse {
+    int statusCode;
+    String reason;
+    List of String headerKeys;
+    List of String headerValues;
+    String body;
+
+    HttpResponse using int code, String reasonPhrase and String bodyText {
+        if code < 100 || code > 599 {
+            throw new InvalidArgumentError("HTTP status code must be between 100 and 599");
+        }
+        set statusCode = code;
+        if reasonPhrase == null {
+            set reason = "";
+        } else {
+            set reason = reasonPhrase;
+        }
+        set headerKeys = new List of String();
+        set headerValues = new List of String();
+        if bodyText == null {
+            set body = "";
+        } else {
+            set body = bodyText;
+        }
+    }
+
+    static function status using int code, String reasonPhrase and String bodyText returns HttpResponse {
+        return new HttpResponse(code, reasonPhrase, bodyText);
+    }
+
+    static function ok using String bodyText returns HttpResponse {
+        HttpResponse res = new HttpResponse(200, "OK", bodyText);
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        return res;
+    }
+
+    static function json using String bodyText returns HttpResponse {
+        HttpResponse res = new HttpResponse(200, "OK", bodyText);
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        return res;
+    }
+
+    static function containsCrlf using String value returns bool {
+        if value == null {
+            return false;
+        }
+        int len = value.length;
+        loop int i = 0; i < len; i++ {
+            int code = value.byteAt(i);
+            if code == 13 || code == 10 {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function setHeader using String name and String value returns HttpResponse {
+        if name == null || name.trim().length == 0 {
+            throw new InvalidArgumentError("HTTP header name cannot be empty");
+        }
+        if HttpResponse.containsCrlf(name) || HttpResponse.containsCrlf(value) {
+            throw new InvalidArgumentError("HTTP header name and value cannot contain CR or LF");
+        }
+        String cleanName = name.trim();
+        String lowerName = cleanName.toLowerCase();
+        String safeVal = "";
+        if value != null {
+            safeVal = value;
+        }
+        loop int i = 0; i < headerKeys.length; i++ {
+            if headerKeys.get(i).toLowerCase() == lowerName {
+                headerValues.set(i, safeVal);
+                return this;
+            }
+        }
+        headerKeys.add(cleanName);
+        headerValues.add(safeVal);
+        return this;
+    }
+
+    function getStatusCode returns int {
+        return statusCode;
+    }
+
+    function getReason returns String {
+        return reason;
+    }
+
+    function getHeader using String name returns String {
+        if name == null || name.length == 0 {
+            return "";
+        }
+        String lowerName = name.toLowerCase();
+        loop int i = 0; i < headerKeys.length; i++ {
+            if headerKeys.get(i).toLowerCase() == lowerName {
+                return headerValues.get(i);
+            }
+        }
+        return "";
+    }
+
+    function getBody returns String {
+        return body;
+    }
+
+    function serialize returns String {
+        List of String parts = new List of String();
+        parts.add("HTTP/1.1 ");
+        parts.add(_str_from_int(statusCode));
+        parts.add(" ");
+        parts.add(reason);
+        parts.add("\r\n");
+
+        loop int i = 0; i < headerKeys.length; i++ {
+            String k = headerKeys.get(i);
+            if k.toLowerCase() != "content-length" {
+                parts.add(k);
+                parts.add(": ");
+                parts.add(headerValues.get(i));
+                parts.add("\r\n");
+            }
+        }
+
+        parts.add("Content-Length: ");
+        parts.add(_str_from_int(body.length));
+        parts.add("\r\n\r\n");
+        parts.add(body);
+        return _str_join(parts, "");
+    }
+}
+
+type HttpCodec {
+    static function hexValue using int code returns int {
+        if code >= 48 && code <= 57 {
+            return code - 48;
+        }
+        if code >= 65 && code <= 70 {
+            return code - 55;
+        }
+        if code >= 97 && code <= 102 {
+            return code - 87;
+        }
+        return -1;
+    }
+
+    static function hexDigit using int nibble returns String {
+        if nibble >= 0 && nibble <= 9 {
+            return _str_from_byte(48 + nibble);
+        }
+        return _str_from_byte(55 + nibble);
+    }
+
+    static function isUnreserved using int code returns bool {
+        return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code == 45 || code == 46 || code == 95 || code == 126;
+    }
+
+    static function urlEncode using String s returns String {
+        if s == null || s.length == 0 {
+            return "";
+        }
+        List of String parts = new List of String();
+        int len = s.length;
+        loop int i = 0; i < len; i++ {
+            int code = s.byteAt(i);
+            if HttpCodec.isUnreserved(code) {
+                parts.add(_str_from_byte(code));
+            } else {
+                parts.add("%");
+                parts.add(HttpCodec.hexDigit(code / 16));
+                parts.add(HttpCodec.hexDigit(code % 16));
+            }
+        }
+        return _str_join(parts, "");
+    }
+
+    static function urlDecode using String s returns String {
+        if s == null || s.length == 0 {
+            return "";
+        }
+        List of String parts = new List of String();
+        int len = s.length;
+        int i = 0;
+        loop i < len {
+            int code = s.byteAt(i);
+            if code == 43 {
+                parts.add(" ");
+                i = i + 1;
+            } else if code == 37 {
+                if i + 2 >= len {
+                    throw new ParseError("Incomplete percent-encoding in URL string");
+                }
+                int hi = HttpCodec.hexValue(s.byteAt(i + 1));
+                int lo = HttpCodec.hexValue(s.byteAt(i + 2));
+                if hi < 0 || lo < 0 {
+                    throw new ParseError("Invalid percent-encoding hex digits in URL string");
+                }
+                parts.add(_str_from_byte(hi * 16 + lo));
+                i = i + 3;
+            } else {
+                parts.add(_str_from_byte(code));
+                i = i + 1;
+            }
+        }
+        return _str_join(parts, "");
+    }
+
+    static function parseQueryString using String query returns StringMap<String> {
+        StringMap<String> result = new StringMap<String>();
+        if query == null || query.length == 0 {
+            return result;
+        }
+        String body = query;
+        if body.byteAt(0) == 63 {
+            body = body.slice(1, body.length - 1);
+        }
+        int len = body.length;
+        int start = 0;
+        loop start <= len {
+            int ampIdx = start;
+            loop ampIdx < len && body.byteAt(ampIdx) != 38 {
+                ampIdx = ampIdx + 1;
+            }
+            if ampIdx > start {
+                String seg = body.slice(start, ampIdx - start);
+                int eqIdx = -1;
+                loop int j = 0; j < seg.length; j++ {
+                    if seg.byteAt(j) == 61 {
+                        eqIdx = j;
+                        break;
+                    }
+                }
+                if eqIdx >= 0 {
+                    String key = HttpCodec.urlDecode(seg.slice(0, eqIdx));
+                    String val = HttpCodec.urlDecode(seg.slice(eqIdx + 1, seg.length - eqIdx - 1));
+                    if key.length > 0 {
+                        result.put(key, val);
+                    }
+                } else {
+                    String key = HttpCodec.urlDecode(seg);
+                    if key.length > 0 {
+                        result.put(key, "");
+                    }
+                }
+            }
+            if ampIdx >= len {
+                break;
+            }
+            start = ampIdx + 1;
+        }
+        return result;
+    }
+
+    static function splitLines using String block returns List of String {
+        List of String lines = new List of String();
+        int len = block.length;
+        int start = 0;
+        loop start <= len {
+            int endIdx = start;
+            loop endIdx < len && block.byteAt(endIdx) != 10 {
+                endIdx = endIdx + 1;
+            }
+            int lineLen = endIdx - start;
+            if lineLen > 0 && block.byteAt(endIdx - 1) == 13 {
+                lineLen = lineLen - 1;
+            }
+            lines.add(block.slice(start, lineLen));
+            if endIdx >= len {
+                break;
+            }
+            start = endIdx + 1;
+        }
+        return lines;
+    }
+
+    static function parseRequest using String raw returns HttpRequest {
+        if raw == null || raw.length == 0 {
+            throw new ParseError("Empty HTTP request");
+        }
+        int len = raw.length;
+        int headerEnd = -1;
+        int bodyStart = -1;
+        loop int i = 0; i < len; i++ {
+            int b = raw.byteAt(i);
+            if b == 13 && i + 3 < len && raw.byteAt(i + 1) == 10 && raw.byteAt(i + 2) == 13 && raw.byteAt(i + 3) == 10 {
+                headerEnd = i;
+                bodyStart = i + 4;
+                break;
+            }
+            if b == 10 && i + 1 < len && raw.byteAt(i + 1) == 10 {
+                headerEnd = i;
+                bodyStart = i + 2;
+                break;
+            }
+        }
+        if headerEnd < 0 {
+            throw new ParseError("Unterminated HTTP request headers");
+        }
+        if headerEnd == 0 {
+            throw new ParseError("Empty HTTP request line");
+        }
+
+        String headerBlock = raw.slice(0, headerEnd);
+        String bodyText = "";
+        if bodyStart < len {
+            bodyText = raw.slice(bodyStart, len - bodyStart);
+        }
+
+        List of String lines = HttpCodec.splitLines(headerBlock);
+        if lines.length == 0 || lines.get(0).length == 0 {
+            throw new ParseError("Missing HTTP request line");
+        }
+
+        // Parse request line: METHOD TARGET VERSION
+        String reqLine = lines.get(0);
+        int sp1 = -1;
+        int sp2 = -1;
+        int extraSpace = -1;
+        loop int i = 0; i < reqLine.length; i++ {
+            if reqLine.byteAt(i) == 32 {
+                if sp1 < 0 {
+                    sp1 = i;
+                } else if sp2 < 0 {
+                    sp2 = i;
+                } else {
+                    extraSpace = i;
+                    break;
+                }
+            }
+        }
+        if sp1 <= 0 || sp2 <= sp1 + 1 || sp2 >= reqLine.length - 1 || extraSpace >= 0 {
+            throw new ParseError("Malformed HTTP request line: " + reqLine);
+        }
+
+        String methodName = reqLine.slice(0, sp1);
+        String target = reqLine.slice(sp1 + 1, sp2 - sp1 - 1);
+        String version = reqLine.slice(sp2 + 1, reqLine.length - sp2 - 1);
+
+        if version.length < 6 || version.slice(0, 5) != "HTTP/" {
+            throw new ParseError("Invalid HTTP version: " + version);
+        }
+
+        // Split target into path and rawQuery
+        String reqPath = target;
+        String rawQuery = "";
+        loop int i = 0; i < target.length; i++ {
+            if target.byteAt(i) == 63 {
+                reqPath = target.slice(0, i);
+                if i + 1 < target.length {
+                    rawQuery = target.slice(i + 1, target.length - i - 1);
+                }
+                break;
+            }
+        }
+        if reqPath.length == 0 {
+            throw new ParseError("HTTP request target path cannot be empty");
+        }
+
+        // Parse headers
+        StringMap<String> headerMap = new StringMap<String>();
+        loop int i = 1; i < lines.length; i++ {
+            String hLine = lines.get(i);
+            int colonIdx = -1;
+            loop int j = 0; j < hLine.length; j++ {
+                if hLine.byteAt(j) == 58 {
+                    colonIdx = j;
+                    break;
+                }
+            }
+            if colonIdx <= 0 {
+                throw new ParseError("Malformed HTTP header line: " + hLine);
+            }
+            String rawName = hLine.slice(0, colonIdx);
+            loop int j = 0; j < rawName.length; j++ {
+                int nc = rawName.byteAt(j);
+                if nc == 32 || nc == 9 {
+                    throw new ParseError("Invalid whitespace in HTTP header name: " + rawName);
+                }
+            }
+            String lowerName = rawName.toLowerCase();
+            String hVal = "";
+            if colonIdx + 1 < hLine.length {
+                hVal = hLine.slice(colonIdx + 1, hLine.length - colonIdx - 1).trim();
+            }
+            if headerMap.containsKey(lowerName) {
+                headerMap.put(lowerName, headerMap.get(lowerName) + ", " + hVal);
+            } else {
+                headerMap.put(lowerName, hVal);
+            }
+        }
+
+        return new HttpRequest(methodName, reqPath, rawQuery, version, headerMap, bodyText);
+    }
+}
