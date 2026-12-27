@@ -10,8 +10,8 @@ Report vulnerabilities privately using **GitHub Private Vulnerability Reporting*
 
 If you cannot access GitHub Private Vulnerability Reporting, use the fallback contact below:
 
-- **Security contact email:** `TODO (product owner)`
-- **PGP key (optional):** `TODO (product owner)`
+- **Security contact email:** `aimat.aisdop@gmail.com`
+- **PGP key (optional):** Not published yet (use GitHub Private Vulnerability Reporting as primary channel)
 
 ## What to Include in a Report
 
@@ -30,14 +30,14 @@ ERA is currently in pre-beta (`0.x`) development toward a January 1, 2027 public
 | Version / Branch | Security Updates |
 |---|---|
 | `preview-0.2` (active development branch) | Supported |
-| `v0.3.0` (latest preview release) | Supported (`TODO (product owner)` confirm backport policy) |
+| `v0.3.0` (latest preview release) | Fix forward on latest release (no backports before `1.0.0`) |
 | `< 0.3.0` (`v0.1.0`, `v0.2.0`) | Not supported |
 
 ## Response and Disclosure Process
 
-- **Initial acknowledgement target:** `TODO (product owner)`
-- **Status update / triage target:** `TODO (product owner)`
-- **Coordinated disclosure window:** `TODO (product owner)`
+- **Initial acknowledgement target:** 72 hours
+- **Status update / triage target:** 7 days
+- **Coordinated disclosure window:** 90 days
 
 Please keep vulnerability details confidential until a fix or mitigation is published and disclosure timing is agreed with the maintainers.
 
