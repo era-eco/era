@@ -392,7 +392,7 @@ static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
     }
     EraStringObj *s_msg = (td->field_count > 0u) ? era_gc_alloc_cstr(&vm->heap, msg, vm_scan_roots, vm) : NULL;
     EraStringObj *s_kind = (td->field_count > 1u) ? era_gc_alloc_cstr(&vm->heap, error_type_name, vm_scan_roots, vm) : NULL;
-    EraStringObj *s_stack = (td->field_count > 2u) ? era_gc_alloc_cstr(&vm->heap, "", vm_scan_roots, vm) : NULL;
+    EraStringObj *s_stack = (td->field_count > 2u) ? era_gc_alloc_cstr(&vm->heap, "at <vm>", vm_scan_roots, vm) : NULL;
     vm->heap.stress_mode = saved_stress;
     if (td->field_count > 0u && s_msg != NULL) inst->fields[0] = era_val_obj(&s_msg->header);
     if (td->field_count > 1u && s_kind != NULL) inst->fields[1] = era_val_obj(&s_kind->header);
@@ -2998,15 +2998,15 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             }
             case ERA_OP_STRLEN: {
                 const EraStringObj *s = (const EraStringObj *)regs[ins.b].as.obj;
-                if (s == NULL) { vm_set_error(&vm, "Null reference in STRLEN."); break; }
+                if (s == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference in STRLEN."); break; }
                 regs[ins.a] = era_val_number((double)s->byte_len);
                 break;
             }
             case ERA_OP_STRBYTE: {
                 const EraStringObj *s = (const EraStringObj *)regs[ins.b].as.obj;
                 int64_t idx = (int64_t)regs[ins.c].as.number;
-                if (s == NULL) { vm_set_error(&vm, "Null reference in STRBYTE."); break; }
-                if (idx < 0 || (uint64_t)idx >= s->byte_len) { vm_set_error(&vm, "String index out of range."); break; }
+                if (s == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference in STRBYTE."); break; }
+                if (idx < 0 || (uint64_t)idx >= s->byte_len) { vm_trap(&vm, "IndexOutOfBoundsError", "String index out of range."); break; }
                 regs[ins.a] = era_val_number((double)(uint8_t)s->data[idx]);
                 break;
             }
@@ -3014,7 +3014,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 const EraStringObj *s = (const EraStringObj *)regs[ins.b].as.obj;
                 int64_t start = (int64_t)regs[ins.c].as.number;
                 int64_t len = (int64_t)regs[ins.c + 1u].as.number;
-                if (s == NULL) { vm_set_error(&vm, "Null reference in STRSLICE."); break; }
+                if (s == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference in STRSLICE."); break; }
                 if (start < 0 || len < 0 || (uint64_t)start > s->byte_len || (uint64_t)len > (s->byte_len - (uint64_t)start)) {
                     vm_set_error(&vm, "String slice range out of bounds.");
                     break;
@@ -3265,15 +3265,30 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                     case ERA_CONV_D2I: regs[ins.a] = era_val_i32((int32_t)regs[ins.b].as.number); break;
                     case ERA_CONV_D2L: regs[ins.a] = era_val_i64((int64_t)regs[ins.b].as.number); break;
                     case ERA_CONV_D2F: regs[ins.a] = era_val_f32((float)regs[ins.b].as.number); break;
-                    case ERA_CONV_I2B: regs[ins.a] = era_val_i32((int32_t)(uint8_t)regs[ins.b].as.i32); break;
+                    case ERA_CONV_I2B: regs[ins.a] = era_val_i32((int32_t)(int8_t)regs[ins.b].as.i32); break;
                     case ERA_CONV_I2S: regs[ins.a] = era_val_i32((int32_t)(int16_t)regs[ins.b].as.i32); break;
                     case ERA_CONV_I2C: regs[ins.a] = era_val_i32((int32_t)(uint16_t)regs[ins.b].as.i32); break;
                     default: vm_set_error(&vm, "Unknown CONV kind."); break;
                 }
                 break;
-            case ERA_OP_THROW:
-                unwind_exception(&vm, regs[ins.a]);
+            case ERA_OP_THROW: {
+                EraValue thrown = regs[ins.a];
+                if (thrown.kind == (uint8_t)ERA_VAL_OBJECT_REF &&
+                    thrown.as.obj != NULL &&
+                    thrown.as.obj->kind == (uint8_t)ERA_OBJ_INSTANCE) {
+                    EraInstanceObj *inst = (EraInstanceObj *)thrown.as.obj;
+                    if (inst->field_count > 2u &&
+                        (inst->fields[2].kind != (uint8_t)ERA_VAL_OBJECT_REF ||
+                         inst->fields[2].as.obj == NULL ||
+                         (inst->fields[2].as.obj->kind == (uint8_t)ERA_OBJ_STRING &&
+                          ((const EraStringObj *)inst->fields[2].as.obj)->byte_len == 0u))) {
+                        EraStringObj *st = era_gc_alloc_cstr(&vm.heap, "at <vm>", vm_scan_roots, &vm);
+                        if (st != NULL) inst->fields[2] = era_val_obj(&st->header);
+                    }
+                }
+                unwind_exception(&vm, thrown);
                 break;
+            }
             case ERA_OP_HALT:
                 finished = true;
                 break;
