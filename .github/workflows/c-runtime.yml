@@ -75,6 +75,7 @@ jobs:
           sudo apt-get install -y cmake ninja-build
 
       - name: Build Era.sln and era-c (Release)
+        id: build_step
         run: |
           dotnet build Era.sln --configuration Release --nologo
           cmake -S runtime/c -B build/c-release -G Ninja \
@@ -92,5 +93,6 @@ jobs:
           pwsh -NoProfile -File runtime/c/tools/differential_vm.ps1 -EraCPath ./build/c-release/era-c -EraVmDll ./vm/bin/Release/net10.0/Era.Vm.dll
 
       - name: Run C vs C# VM benchmark comparison
+        if: always() && steps.build_step.outcome != 'failure'
         run: |
           bash runtime/c/tools/benchmark_compare.sh --no-build --era-c ./build/c-release/era-c --warmups 1 --runs 3

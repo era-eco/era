@@ -3056,12 +3056,18 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 break;
             }
             case ERA_OP_GETCAPTURE: {
-                if (!cf->is_closure_call || cf->closure_obj == NULL) {
-                    vm_set_error(&vm, "GETCAPTURE outside closure.");
+                if (regs[ins.b].kind != (uint8_t)ERA_VAL_OBJECT_REF ||
+                    regs[ins.b].as.obj == NULL ||
+                    regs[ins.b].as.obj->kind != (uint8_t)ERA_OBJ_CLOSURE) {
+                    vm_set_error(&vm, "Null reference: cannot read capture from a null closure.");
                     break;
                 }
-                const EraClosureObj *cl = (const EraClosureObj *)cf->closure_obj;
-                regs[ins.a] = cl->captures[ins.b];
+                const EraClosureObj *cl = (const EraClosureObj *)regs[ins.b].as.obj;
+                if ((uint32_t)ins.c >= cl->capture_count) {
+                    vm_set_error(&vm, "Closure capture index out of bounds.");
+                    break;
+                }
+                regs[ins.a] = cl->captures[ins.c];
                 break;
             }
             case ERA_OP_CALL: {
@@ -3072,12 +3078,22 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 break;
             }
             case ERA_OP_CALL_INDIRECT: {
+                if ((uint32_t)ins.aux >= module->signature_count) {
+                    vm_set_error(&vm, "CALL_INDIRECT signature out of bounds.");
+                    break;
+                }
+                if (regs[ins.b].kind != (uint8_t)ERA_VAL_OBJECT_REF ||
+                    regs[ins.b].as.obj == NULL ||
+                    regs[ins.b].as.obj->kind != (uint8_t)ERA_OBJ_CLOSURE) {
+                    vm_set_error(&vm, "Null reference in indirect call.");
+                    break;
+                }
+                const EraFuncSig *sig = &module->signatures[ins.aux];
                 EraClosureObj *cl = (EraClosureObj *)regs[ins.b].as.obj;
-                if (cl == NULL) { vm_set_error(&vm, "Null reference in indirect call."); break; }
-                const EraFunctionEntry *callee = &module->functions[cl->func_index];
-                bool has_ret = (callee->return_kind != (uint8_t)ERA_RET_VOID);
-                EraValue *args = (ins.aux > 0u) ? &regs[ins.c] : NULL;
-                push_frame(&vm, cl->func_index, has_ret, ins.a, &cl->header, args, ins.aux);
+                bool has_ret = (sig->return_kind != (uint8_t)ERA_RET_VOID);
+                uint16_t arg_count = (uint16_t)sig->param_count;
+                EraValue *args = (arg_count > 0u) ? &regs[ins.c] : NULL;
+                push_frame(&vm, cl->func_index, has_ret, ins.a, &cl->header, args, arg_count);
                 break;
             }
             case ERA_OP_RET: {
@@ -3118,7 +3134,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 break;
             case ERA_OP_DIVI:
                 if (regs[ins.c].as.i32 == 0) { vm_set_error(&vm, "Division by zero."); break; }
-                if (regs[ins.b].as.i32 == INT32_MIN && regs[ins.c].as.i32 == -1) { vm_set_error(&vm, "Integer division overflow."); break; }
+                if (regs[ins.b].as.i32 == INT32_MIN && regs[ins.c].as.i32 == -1) { regs[ins.a] = era_val_i32(INT32_MIN); break; }
                 regs[ins.a] = era_val_i32(regs[ins.b].as.i32 / regs[ins.c].as.i32);
                 break;
             case ERA_OP_MODI:
@@ -3140,7 +3156,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 break;
             case ERA_OP_DIVL:
                 if (regs[ins.c].as.i64 == 0) { vm_set_error(&vm, "Division by zero."); break; }
-                if (regs[ins.b].as.i64 == INT64_MIN && regs[ins.c].as.i64 == -1) { vm_set_error(&vm, "Integer division overflow."); break; }
+                if (regs[ins.b].as.i64 == INT64_MIN && regs[ins.c].as.i64 == -1) { regs[ins.a] = era_val_i64(INT64_MIN); break; }
                 regs[ins.a] = era_val_i64(regs[ins.b].as.i64 / regs[ins.c].as.i64);
                 break;
             case ERA_OP_MODL:

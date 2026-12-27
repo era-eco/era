@@ -289,7 +289,7 @@ static void test_vm_arithmetic_and_istype(void) {
     mod.instructions[0] = (EraInstruction){ (uint8_t)ERA_OP_NEWOBJ,    0u, 0u, 0u, 0u };
     mod.instructions[1] = (EraInstruction){ (uint8_t)ERA_OP_ISTYPE,    0u, 1u, 0u, 0u };
     mod.instructions[2] = (EraInstruction){ (uint8_t)ERA_OP_CASTTYPE,  0u, 2u, 0u, 0u };
-    mod.instructions[3] = (EraInstruction){ (uint8_t)ERA_OP_LOADI32,   0u, 3u, 0u, 42u };
+    mod.instructions[3] = (EraInstruction){ (uint8_t)ERA_OP_LOADI32,   0u, 3u, 42u, 0u };
     mod.instructions[4] = (EraInstruction){ (uint8_t)ERA_OP_PRINT_I32, 0u, 3u, 0u, 0u };
     mod.instructions[5] = (EraInstruction){ (uint8_t)ERA_OP_HALT,      0u, 0u, 0u, 0u };
 
@@ -417,7 +417,7 @@ static void test_sec_syscalls(void) {
     mb_emit(&mb, (uint8_t)ERA_OP_PRINT_STR, 0u, 5u, 0u, 0u);
 
     /* 74: _sec_random_hex(16) */
-    mb_emit(&mb, (uint8_t)ERA_OP_LOADI32, 0u, 6u, 0u, 16u);
+    mb_emit(&mb, (uint8_t)ERA_OP_LOADI32, 0u, 6u, 16u, 0u);
     mb_emit(&mb, (uint8_t)ERA_OP_SYSCALL, 1u, 7u, 74u, 6u);
     mb_emit(&mb, (uint8_t)ERA_OP_PRINT_STR, 0u, 7u, 0u, 0u);
 
