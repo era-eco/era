@@ -375,6 +375,39 @@ static int32_t find_type_id_by_name(const EraErabModule *mod, const char *name) 
     return -1;
 }
 
+static void format_stack_trace(const VmState *vm, char *buf, size_t cap) {
+    if (cap == 0u) return;
+    size_t pos = 0u;
+    buf[0] = '\0';
+    for (uint32_t f = vm->frame_count; f > 0u && pos + 1u < cap; f--) {
+        const CallFrame *cf = &vm->frames[f - 1u];
+        const char *fn_name = "<unknown>";
+        if (cf->func_index < vm->module->function_count) {
+            uint32_t sym_idx = vm->module->functions[cf->func_index].name_sym_idx;
+            if (sym_idx < vm->module->symbol_count && vm->module->symbols[sym_idx].data != NULL) {
+                fn_name = vm->module->symbols[sym_idx].data;
+            }
+        }
+        uint32_t rel = (cf->ip_rel > 0u) ? (cf->ip_rel - 1u) : 0u;
+        const char *src_file = NULL;
+        uint32_t src_line = 0u;
+        int n = 0;
+        if (lookup_source_line(vm->module, cf->func_index, rel, &src_file, &src_line)) {
+            n = snprintf(buf + pos, cap - pos, "%sat %s (%s:%" PRIu32 ")", (pos > 0u) ? "\n" : "", fn_name, src_file, src_line);
+        } else {
+            n = snprintf(buf + pos, cap - pos, "%sat %s", (pos > 0u) ? "\n" : "", fn_name);
+        }
+        if (n <= 0) break;
+        size_t adv = (size_t)n;
+        if (pos + adv >= cap) {
+            pos = cap - 1u;
+            break;
+        }
+        pos += adv;
+    }
+    buf[pos] = '\0';
+}
+
 static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
     int32_t type_id = find_type_id_by_name(vm->module, error_type_name);
     if (type_id < 0 || !has_matching_handler(vm, type_id)) {
@@ -382,6 +415,8 @@ static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
         return;
     }
     const EraTypeDesc *td = &vm->module->types[type_id];
+    char trace_buf[1024];
+    format_stack_trace(vm, trace_buf, sizeof(trace_buf));
     bool saved_stress = vm->heap.stress_mode;
     vm->heap.stress_mode = false;
     EraInstanceObj *inst = era_gc_alloc_instance(&vm->heap, (uint32_t)type_id, td->field_count, vm_scan_roots, vm);
@@ -392,7 +427,7 @@ static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
     }
     EraStringObj *s_msg = (td->field_count > 0u) ? era_gc_alloc_cstr(&vm->heap, msg, vm_scan_roots, vm) : NULL;
     EraStringObj *s_kind = (td->field_count > 1u) ? era_gc_alloc_cstr(&vm->heap, error_type_name, vm_scan_roots, vm) : NULL;
-    EraStringObj *s_stack = (td->field_count > 2u) ? era_gc_alloc_cstr(&vm->heap, "at <vm>", vm_scan_roots, vm) : NULL;
+    EraStringObj *s_stack = (td->field_count > 2u) ? era_gc_alloc_cstr(&vm->heap, trace_buf, vm_scan_roots, vm) : NULL;
     vm->heap.stress_mode = saved_stress;
     if (td->field_count > 0u && s_msg != NULL) inst->fields[0] = era_val_obj(&s_msg->header);
     if (td->field_count > 1u && s_kind != NULL) inst->fields[1] = era_val_obj(&s_kind->header);
@@ -2998,7 +3033,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             }
             case ERA_OP_STRLEN: {
                 const EraStringObj *s = (const EraStringObj *)regs[ins.b].as.obj;
-                if (s == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference in STRLEN."); break; }
+                if (s == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference: cannot read length of null string."); break; }
                 regs[ins.a] = era_val_number((double)s->byte_len);
                 break;
             }
@@ -3042,7 +3077,12 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 const EraListObj *list = (const EraListObj *)regs[ins.b].as.obj;
                 int64_t idx = (int64_t)regs[ins.c].as.number;
                 if (list == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference in LISTGET."); break; }
-                if (idx < 0 || (uint64_t)idx >= list->len) { vm_trap(&vm, "IndexOutOfBoundsError", "List index out of range."); break; }
+                if (idx < 0 || (uint64_t)idx >= list->len) {
+                    char msg[96];
+                    snprintf(msg, sizeof(msg), "List index out of range: index %" PRId64 ", list size %" PRIu32 ".", idx, list->len);
+                    vm_trap(&vm, "IndexOutOfBoundsError", msg);
+                    break;
+                }
                 regs[ins.a] = list->items[idx];
                 break;
             }
@@ -3050,7 +3090,12 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 EraListObj *list = (EraListObj *)regs[ins.a].as.obj;
                 int64_t idx = (int64_t)regs[ins.b].as.number;
                 if (list == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference in LISTSET."); break; }
-                if (idx < 0 || (uint64_t)idx >= list->len) { vm_trap(&vm, "IndexOutOfBoundsError", "List index out of range."); break; }
+                if (idx < 0 || (uint64_t)idx >= list->len) {
+                    char msg[96];
+                    snprintf(msg, sizeof(msg), "List index out of range: index %" PRId64 ", list size %" PRIu32 ".", idx, list->len);
+                    vm_trap(&vm, "IndexOutOfBoundsError", msg);
+                    break;
+                }
                 list->items[idx] = regs[ins.c];
                 break;
             }
@@ -3193,7 +3238,12 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 regs[ins.a] = era_val_i32((int32_t)((uint32_t)regs[ins.b].as.i32 * (uint32_t)regs[ins.c].as.i32));
                 break;
             case ERA_OP_DIVI:
-                if (regs[ins.c].as.i32 == 0) { vm_trap(&vm, "ArithmeticError", "Division by zero."); break; }
+                if (regs[ins.c].as.i32 == 0) {
+                    char msg[64];
+                    snprintf(msg, sizeof(msg), "Division by zero (%" PRId32 " / 0).", regs[ins.b].as.i32);
+                    vm_trap(&vm, "ArithmeticError", msg);
+                    break;
+                }
                 if (regs[ins.b].as.i32 == INT32_MIN && regs[ins.c].as.i32 == -1) { regs[ins.a] = era_val_i32(INT32_MIN); break; }
                 regs[ins.a] = era_val_i32(regs[ins.b].as.i32 / regs[ins.c].as.i32);
                 break;
@@ -3215,7 +3265,12 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 regs[ins.a] = era_val_i64((int64_t)((uint64_t)regs[ins.b].as.i64 * (uint64_t)regs[ins.c].as.i64));
                 break;
             case ERA_OP_DIVL:
-                if (regs[ins.c].as.i64 == 0) { vm_trap(&vm, "ArithmeticError", "Division by zero."); break; }
+                if (regs[ins.c].as.i64 == 0) {
+                    char msg[64];
+                    snprintf(msg, sizeof(msg), "Division by zero (%" PRId64 " / 0).", regs[ins.b].as.i64);
+                    vm_trap(&vm, "ArithmeticError", msg);
+                    break;
+                }
                 if (regs[ins.b].as.i64 == INT64_MIN && regs[ins.c].as.i64 == -1) { regs[ins.a] = era_val_i64(INT64_MIN); break; }
                 regs[ins.a] = era_val_i64(regs[ins.b].as.i64 / regs[ins.c].as.i64);
                 break;
@@ -3282,7 +3337,9 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                          inst->fields[2].as.obj == NULL ||
                          (inst->fields[2].as.obj->kind == (uint8_t)ERA_OBJ_STRING &&
                           ((const EraStringObj *)inst->fields[2].as.obj)->byte_len == 0u))) {
-                        EraStringObj *st = era_gc_alloc_cstr(&vm.heap, "at <vm>", vm_scan_roots, &vm);
+                        char trace_buf[1024];
+                        format_stack_trace(&vm, trace_buf, sizeof(trace_buf));
+                        EraStringObj *st = era_gc_alloc_cstr(&vm.heap, trace_buf, vm_scan_roots, &vm);
                         if (st != NULL) inst->fields[2] = era_val_obj(&st->header);
                     }
                 }
