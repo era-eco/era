@@ -3,7 +3,7 @@
 
 #include "era/era_nebula.h"
 #include "era/erab.h"
-#include "era/gc.h"
+#include "era/gc_gen.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,6 +20,9 @@ extern "C" {
 typedef struct EraVmOptions {
     uint64_t max_steps;
     size_t   max_heap_bytes;
+    size_t   gc_nursery_bytes;
+    bool     gc_adaptive_set;
+    bool     gc_adaptive;
     bool     gc_stress;
     bool     verify_heap;
     bool     gc_stats;

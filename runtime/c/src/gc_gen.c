@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ERA_GEN_ALIGN       ((alignof(max_align_t) > 8u) ? alignof(max_align_t) : 8u)
+#define ERA_GEN_ALIGN       ERA_GEN_OBJ_ALIGN
 #define ERA_GEN_MIN_FLOOR   1024u
 #define ERA_GEN_NO_SLOT     SIZE_MAX
 
@@ -393,12 +393,19 @@ static void minor_evacuate_slot(MinorGcCtx *ctx, EraGenObj **slot) {
     if (obj == NULL || obj->gen != (uint8_t)ERA_GEN_NURSERY) {
         return;
     }
+    EraGenHeap *heap = ctx->heap;
+    /* Only evacuate objects residing in from-space; skip objects already in
+       to-space (e.g. if a slot is revisited after promotion into a dirty card). */
+    uintptr_t obj_addr = (uintptr_t)obj;
+    uintptr_t from_addr = (uintptr_t)heap->nursery_from;
+    if (obj_addr - from_addr >= heap->nursery_used) {
+        return;
+    }
     if ((obj->flags & (uint8_t)ERA_GEN_FLAG_FORWARDED) != 0u) {
         *slot = obj->forwarding;
         return;
     }
 
-    EraGenHeap *heap = ctx->heap;
     size_t sz = obj->alloc_bytes;
     uint8_t next_age = (obj->age < UINT8_MAX) ? (uint8_t)(obj->age + 1u) : obj->age;
     bool should_promote = (next_age >= heap->config.promote_age);

@@ -5,6 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#ifndef __cplusplus
+#include <stdalign.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -185,6 +188,50 @@ const void *era_gen_obj_data_const(const EraGenObj *obj);
 void era_gen_write_barrier(EraGenHeap *heap, EraGenObj *container_obj, const EraGenObj *field_value);
 bool era_gen_set_ref(EraGenHeap *heap, EraGenObj *container_obj, uint32_t index, EraGenObj *field_value);
 EraGenObj *era_gen_get_ref(const EraGenObj *container_obj, uint32_t index);
+
+/* Fast inline payload and write-barrier helpers for hot VM paths */
+#define ERA_GEN_OBJ_ALIGN ((alignof(max_align_t) > 8u) ? alignof(max_align_t) : 8u)
+
+static inline size_t era_gen_align_up_inline(size_t value, size_t alignment) {
+    size_t rem = value % alignment;
+    return (rem == 0u) ? value : (value + (alignment - rem));
+}
+
+static inline EraGenObj **era_gen_obj_refs_inline(EraGenObj *obj) {
+    size_t off = era_gen_align_up_inline(sizeof(EraGenObj), ERA_GEN_OBJ_ALIGN);
+    return (EraGenObj **)(void *)((uint8_t *)obj + off);
+}
+
+static inline EraGenObj *const *era_gen_obj_refs_const_inline(const EraGenObj *obj) {
+    size_t off = era_gen_align_up_inline(sizeof(EraGenObj), ERA_GEN_OBJ_ALIGN);
+    return (EraGenObj *const *)(const void *)((const uint8_t *)obj + off);
+}
+
+static inline void *era_gen_obj_data_inline(EraGenObj *obj) {
+    size_t hdr = era_gen_align_up_inline(sizeof(EraGenObj), ERA_GEN_OBJ_ALIGN);
+    size_t refs_bytes = era_gen_align_up_inline((size_t)obj->ref_count * sizeof(EraGenObj *), ERA_GEN_OBJ_ALIGN);
+    return (void *)((uint8_t *)obj + hdr + refs_bytes);
+}
+
+static inline const void *era_gen_obj_data_const_inline(const EraGenObj *obj) {
+    size_t hdr = era_gen_align_up_inline(sizeof(EraGenObj), ERA_GEN_OBJ_ALIGN);
+    size_t refs_bytes = era_gen_align_up_inline((size_t)obj->ref_count * sizeof(EraGenObj *), ERA_GEN_OBJ_ALIGN);
+    return (const void *)((const uint8_t *)obj + hdr + refs_bytes);
+}
+
+static inline void era_gen_set_ref_fast(EraGenHeap *heap, EraGenObj *container_obj, uint32_t index, EraGenObj *field_value) {
+    EraGenObj **refs = era_gen_obj_refs_inline(container_obj);
+    refs[index] = field_value;
+    if (container_obj->gen != (uint8_t)ERA_GEN_NURSERY &&
+        field_value != NULL &&
+        field_value->gen == (uint8_t)ERA_GEN_NURSERY) {
+        era_gen_write_barrier(heap, container_obj, field_value);
+    }
+}
+
+static inline EraGenObj *era_gen_get_ref_fast(const EraGenObj *container_obj, uint32_t index) {
+    return era_gen_obj_refs_const_inline(container_obj)[index];
+}
 
 /* Collection */
 void era_gen_minor_gc(EraGenHeap *heap, EraGenRootScannerFn scanner, void *scanner_ctx);

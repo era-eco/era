@@ -20,64 +20,175 @@
 #include <sys/stat.h>
 #endif
 
-static inline void vm_set_num(EraValue *dst, double v) {
+#define VM_TEMP_ROOT_CAP 64u
+
+typedef enum VmObjKind {
+    VM_OBJ_STRING   = 1,
+    VM_OBJ_LIST     = 2,
+    VM_OBJ_INSTANCE = 3,
+    VM_OBJ_CLOSURE  = 4,
+    VM_OBJ_LIST_BUF = 5
+} VmObjKind;
+
+typedef struct VmVal {
+    uint8_t kind; /* EraValueKind */
+    union {
+        double     number;
+        int64_t    i64;
+        int32_t    i32;
+        float      f32;
+        bool       b;
+        EraGenObj *obj; /* NULL for null ObjectRef */
+    } as;
+} VmVal;
+
+typedef struct VmStringData {
+    uint32_t byte_len;
+    uint32_t hash;
+    char     data[]; /* NUL-terminated UTF-8 payload */
+} VmStringData;
+
+typedef struct VmListHeader {
+    uint32_t len;
+    uint32_t cap;
+    uint8_t  elem_kind;
+} VmListHeader;
+
+typedef struct VmInstanceMeta {
+    uint32_t type_id;
+    uint32_t field_count;
+    VmVal    fields[]; /* for ERA_VAL_OBJECT_REF, authoritative ptr lives in EraGenObj refs[i] */
+} VmInstanceMeta;
+
+typedef struct VmClosureMeta {
+    uint32_t func_index;
+    uint32_t capture_count;
+    VmVal    captures[]; /* for ERA_VAL_OBJECT_REF, authoritative ptr lives in EraGenObj refs[i] */
+} VmClosureMeta;
+
+static inline VmVal vm_val_void(void) {
+    VmVal v;
+    memset(&v, 0, sizeof(v));
+    v.kind = (uint8_t)ERA_VAL_VOID;
+    return v;
+}
+
+static inline VmVal vm_val_null(void) {
+    VmVal v;
+    memset(&v, 0, sizeof(v));
+    v.kind = (uint8_t)ERA_VAL_OBJECT_REF;
+    v.as.obj = NULL;
+    return v;
+}
+
+static inline VmVal vm_val_number(double x) {
+    VmVal v;
+    memset(&v, 0, sizeof(v));
+    v.kind = (uint8_t)ERA_VAL_NUMBER;
+    v.as.number = x;
+    return v;
+}
+
+static inline VmVal vm_val_bool(bool x) {
+    VmVal v;
+    memset(&v, 0, sizeof(v));
+    v.kind = (uint8_t)ERA_VAL_BOOL;
+    v.as.b = x;
+    return v;
+}
+
+static inline VmVal vm_val_i32(int32_t x) {
+    VmVal v;
+    memset(&v, 0, sizeof(v));
+    v.kind = (uint8_t)ERA_VAL_INT32;
+    v.as.i32 = x;
+    return v;
+}
+
+static inline VmVal vm_val_i64(int64_t x) {
+    VmVal v;
+    memset(&v, 0, sizeof(v));
+    v.kind = (uint8_t)ERA_VAL_INT64;
+    v.as.i64 = x;
+    return v;
+}
+
+static inline VmVal vm_val_f32(float x) {
+    VmVal v;
+    memset(&v, 0, sizeof(v));
+    v.kind = (uint8_t)ERA_VAL_FLOAT32;
+    v.as.f32 = x;
+    return v;
+}
+
+static inline VmVal vm_val_obj(EraGenObj *obj) {
+    VmVal v;
+    memset(&v, 0, sizeof(v));
+    v.kind = (uint8_t)ERA_VAL_OBJECT_REF;
+    v.as.obj = obj;
+    return v;
+}
+
+static inline void vm_set_num(VmVal *dst, double v) {
     dst->kind = (uint8_t)ERA_VAL_NUMBER;
     dst->as.number = v;
 }
 
-static inline void vm_set_i32(EraValue *dst, int32_t v) {
+static inline void vm_set_i32(VmVal *dst, int32_t v) {
     dst->kind = (uint8_t)ERA_VAL_INT32;
     dst->as.i32 = v;
 }
 
-static inline void vm_set_i64(EraValue *dst, int64_t v) {
+static inline void vm_set_i64(VmVal *dst, int64_t v) {
     dst->kind = (uint8_t)ERA_VAL_INT64;
     dst->as.i64 = v;
 }
 
-static inline void vm_set_f32(EraValue *dst, float v) {
+static inline void vm_set_f32(VmVal *dst, float v) {
     dst->kind = (uint8_t)ERA_VAL_FLOAT32;
     dst->as.f32 = v;
 }
 
-static inline void vm_set_bool(EraValue *dst, bool v) {
+static inline void vm_set_bool(VmVal *dst, bool v) {
     dst->kind = (uint8_t)ERA_VAL_BOOL;
     dst->as.b = v;
 }
 
-static inline void vm_set_obj(EraValue *dst, EraObj *p) {
+static inline void vm_set_obj(VmVal *dst, EraGenObj *p) {
     dst->kind = (uint8_t)ERA_VAL_OBJECT_REF;
     dst->as.obj = p;
 }
 
-static inline void vm_set_null(EraValue *dst) {
+static inline void vm_set_null(VmVal *dst) {
     dst->kind = (uint8_t)ERA_VAL_OBJECT_REF;
     dst->as.obj = NULL;
 }
 
 typedef struct CallFrame {
-    uint32_t  func_index;
-    uint32_t  code_offset;
-    uint32_t  code_length;
-    uint32_t  ip_rel;
-    uint32_t  reg_base;
-    uint16_t  reg_count;
-    uint16_t  ret_dest_reg;
-    bool      has_ret_dest;
-    bool      is_closure_call;
-    EraObj   *closure_obj;
+    uint32_t   func_index;
+    uint32_t   code_offset;
+    uint32_t   code_length;
+    uint32_t   ip_rel;
+    uint32_t   reg_base;
+    uint16_t   reg_count;
+    uint16_t   ret_dest_reg;
+    bool       has_ret_dest;
+    bool       is_closure_call;
+    EraGenObj *closure_obj;
 } CallFrame;
 
 typedef struct VmState {
     const EraErabModule *module;
-    EraGcHeap            heap;
+    EraGenHeap           heap;
     EraVmOptions         opts;
     CallFrame           *frames;
     uint32_t             frame_count;
     uint32_t             frame_cap;
-    EraValue            *reg_stack;
+    VmVal               *reg_stack;
     uint32_t             reg_top;
     uint32_t             reg_cap;
+    EraGenObj           *temp_roots[VM_TEMP_ROOT_CAP];
+    uint32_t             temp_root_count;
     uint64_t             steps;
     bool                 has_error;
     bool                 exited;
@@ -89,9 +200,13 @@ EraVmOptions era_vm_options_default(void) {
     EraVmOptions o;
     memset(&o, 0, sizeof(o));
     o.max_steps = ERA_VM_DEFAULT_MAX_STEPS;
-    o.max_heap_bytes = 256u * 1024u * 1024u;
+    o.max_heap_bytes = ERA_GEN_DEFAULT_MAX_HEAP_BYTES;
+    o.gc_nursery_bytes = 0u;
+    o.gc_adaptive_set = true;
+    o.gc_adaptive = true;
     o.gc_stress = false;
     o.verify_heap = false;
+    o.gc_stats = false;
     o.stdout_file = stdout;
     o.stderr_file = stderr;
     o.argc = 0;
@@ -100,22 +215,359 @@ EraVmOptions era_vm_options_default(void) {
     return o;
 }
 
-static void vm_scan_roots(EraGcVisitFn visit, void *visit_ctx, void *scanner_ctx) {
+static inline uint32_t vm_push_temp_root(VmState *vm, EraGenObj *obj) {
+    if (vm->temp_root_count >= VM_TEMP_ROOT_CAP) {
+        abort();
+    }
+    uint32_t slot = vm->temp_root_count++;
+    vm->temp_roots[slot] = obj;
+    return slot;
+}
+
+static inline void vm_pop_temp_roots(VmState *vm, uint32_t saved_count) {
+    while (vm->temp_root_count > saved_count) {
+        vm->temp_roots[--vm->temp_root_count] = NULL;
+    }
+}
+
+static void vm_scan_roots(EraGenVisitSlotFn visit, void *visit_ctx, void *scanner_ctx) {
     VmState *vm = (VmState *)scanner_ctx;
+    for (uint32_t i = 0u; i < vm->reg_top; i++) {
+        if (vm->reg_stack[i].kind == (uint8_t)ERA_VAL_OBJECT_REF && vm->reg_stack[i].as.obj != NULL) {
+            visit(&vm->reg_stack[i].as.obj, visit_ctx);
+        }
+    }
     for (uint32_t f = 0u; f < vm->frame_count; f++) {
         CallFrame *cf = &vm->frames[f];
         if (cf->closure_obj != NULL) {
-            visit(cf->closure_obj, visit_ctx);
-        }
-        if (cf->reg_count > 0u) {
-            EraValue *frame_regs = vm->reg_stack + cf->reg_base;
-            for (uint16_t r = 0u; r < cf->reg_count; r++) {
-                if (frame_regs[r].kind == (uint8_t)ERA_VAL_OBJECT_REF && frame_regs[r].as.obj != NULL) {
-                    visit(frame_regs[r].as.obj, visit_ctx);
-                }
-            }
+            visit(&cf->closure_obj, visit_ctx);
         }
     }
+    for (uint32_t i = 0u; i < vm->temp_root_count; i++) {
+        if (vm->temp_roots[i] != NULL) {
+            visit(&vm->temp_roots[i], visit_ctx);
+        }
+    }
+}
+
+static inline VmStringData *vm_str_data(EraGenObj *obj) {
+    return (VmStringData *)era_gen_obj_data_inline(obj);
+}
+
+static inline const VmStringData *vm_str_data_const(const EraGenObj *obj) {
+    return (const VmStringData *)era_gen_obj_data_const_inline(obj);
+}
+
+static inline uint32_t vm_str_hash_bytes(const char *data, uint32_t len) {
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0u; i < len; i++) {
+        h ^= (uint8_t)data[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static inline bool vm_str_equals(const EraGenObj *a, const EraGenObj *b) {
+    if (a == b) return true;
+    if (a == NULL || b == NULL) return false;
+    const VmStringData *sa = vm_str_data_const(a);
+    const VmStringData *sb = vm_str_data_const(b);
+    if (sa->byte_len != sb->byte_len || sa->hash != sb->hash) return false;
+    if (sa->byte_len == 0u) return true;
+    return memcmp(sa->data, sb->data, sa->byte_len) == 0;
+}
+
+static inline VmListHeader *vm_list_hdr(EraGenObj *obj) {
+    return (VmListHeader *)era_gen_obj_data_inline(obj);
+}
+
+static inline const VmListHeader *vm_list_hdr_const(const EraGenObj *obj) {
+    return (const VmListHeader *)era_gen_obj_data_const_inline(obj);
+}
+
+static inline VmVal vm_list_get_elem(const EraGenObj *list, uint32_t idx) {
+    const VmListHeader *hdr = vm_list_hdr_const(list);
+    const EraGenObj *buf = era_gen_get_ref_fast(list, 0u);
+    if (hdr->elem_kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        return vm_val_obj(era_gen_get_ref_fast(buf, idx));
+    }
+    const VmVal *items = (const VmVal *)era_gen_obj_data_const_inline(buf);
+    return items[idx];
+}
+
+static inline void vm_list_set_elem(VmState *vm, EraGenObj *list, uint32_t idx, VmVal val) {
+    VmListHeader *hdr = vm_list_hdr(list);
+    EraGenObj *buf = era_gen_get_ref_fast(list, 0u);
+    if (hdr->elem_kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        era_gen_set_ref_fast(&vm->heap, buf, idx, val.as.obj);
+    } else {
+        VmVal *items = (VmVal *)era_gen_obj_data_inline(buf);
+        items[idx] = val;
+    }
+}
+
+static inline VmInstanceMeta *vm_inst_meta(EraGenObj *obj) {
+    return (VmInstanceMeta *)era_gen_obj_data_inline(obj);
+}
+
+static inline const VmInstanceMeta *vm_inst_meta_const(const EraGenObj *obj) {
+    return (const VmInstanceMeta *)era_gen_obj_data_const_inline(obj);
+}
+
+static inline void vm_inst_set_field(VmState *vm, EraGenObj *inst, uint32_t idx, VmVal val) {
+    VmInstanceMeta *meta = vm_inst_meta(inst);
+    if (val.kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        meta->fields[idx].kind = (uint8_t)ERA_VAL_OBJECT_REF;
+        meta->fields[idx].as.obj = NULL;
+        era_gen_set_ref_fast(&vm->heap, inst, idx, val.as.obj);
+    } else {
+        meta->fields[idx] = val;
+        era_gen_set_ref_fast(&vm->heap, inst, idx, NULL);
+    }
+}
+
+static inline VmVal vm_inst_get_field(const EraGenObj *inst, uint32_t idx) {
+    const VmInstanceMeta *meta = vm_inst_meta_const(inst);
+    VmVal v = meta->fields[idx];
+    if (v.kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        v.as.obj = era_gen_get_ref_fast(inst, idx);
+    }
+    return v;
+}
+
+static inline VmClosureMeta *vm_closure_meta(EraGenObj *obj) {
+    return (VmClosureMeta *)era_gen_obj_data_inline(obj);
+}
+
+static inline const VmClosureMeta *vm_closure_meta_const(const EraGenObj *obj) {
+    return (const VmClosureMeta *)era_gen_obj_data_const_inline(obj);
+}
+
+static inline void vm_closure_set_capture(VmState *vm, EraGenObj *cl, uint32_t idx, VmVal val) {
+    VmClosureMeta *meta = vm_closure_meta(cl);
+    if (val.kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        meta->captures[idx].kind = (uint8_t)ERA_VAL_OBJECT_REF;
+        meta->captures[idx].as.obj = NULL;
+        era_gen_set_ref_fast(&vm->heap, cl, idx, val.as.obj);
+    } else {
+        meta->captures[idx] = val;
+        era_gen_set_ref_fast(&vm->heap, cl, idx, NULL);
+    }
+}
+
+static inline VmVal vm_closure_get_capture(const EraGenObj *cl, uint32_t idx) {
+    const VmClosureMeta *meta = vm_closure_meta_const(cl);
+    VmVal v = meta->captures[idx];
+    if (v.kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        v.as.obj = era_gen_get_ref_fast(cl, idx);
+    }
+    return v;
+}
+
+/* Allocates a string from non-GC memory (C stack/heap/module symbol).
+   Callers MUST NOT pass a pointer into an EraGenObj payload! */
+static inline EraGenObj *vm_alloc_string(VmState *vm, const char *data, uint32_t byte_len) {
+    if (byte_len > UINT32_MAX - (uint32_t)sizeof(VmStringData) - 1u) {
+        vm->heap.oom_triggered = true;
+        return NULL;
+    }
+    uint32_t data_bytes = (uint32_t)(sizeof(VmStringData) + (size_t)byte_len + 1u);
+    EraGenObj *obj = era_gen_alloc(&vm->heap, (uint8_t)VM_OBJ_STRING, 0u, data_bytes, vm_scan_roots, vm);
+    if (obj == NULL) return NULL;
+    VmStringData *sd = vm_str_data(obj);
+    sd->byte_len = byte_len;
+    if (byte_len > 0u && data != NULL) {
+        memcpy(sd->data, data, byte_len);
+    }
+    sd->data[byte_len] = '\0';
+    sd->hash = vm_str_hash_bytes(sd->data, byte_len);
+    return obj;
+}
+
+static inline EraGenObj *vm_alloc_cstr(VmState *vm, const char *cstr) {
+    if (cstr == NULL) cstr = "";
+    size_t len = strlen(cstr);
+    if (len > (size_t)UINT32_MAX) {
+        vm->heap.oom_triggered = true;
+        return NULL;
+    }
+    return vm_alloc_string(vm, cstr, (uint32_t)len);
+}
+
+/* Relocating-safe slice copy from an existing GC string object. */
+static EraGenObj *vm_alloc_string_slice(VmState *vm, EraGenObj *src_obj, uint32_t start, uint32_t slice_len) {
+    if (slice_len == 0u) {
+        return vm_alloc_string(vm, "", 0u);
+    }
+    if (slice_len > UINT32_MAX - (uint32_t)sizeof(VmStringData) - 1u) {
+        vm->heap.oom_triggered = true;
+        return NULL;
+    }
+    uint32_t saved_roots = vm->temp_root_count;
+    uint32_t r_src = vm_push_temp_root(vm, src_obj);
+    uint32_t data_bytes = (uint32_t)(sizeof(VmStringData) + (size_t)slice_len + 1u);
+    EraGenObj *sub = era_gen_alloc(&vm->heap, (uint8_t)VM_OBJ_STRING, 0u, data_bytes, vm_scan_roots, vm);
+    EraGenObj *reloaded_src = vm->temp_roots[r_src];
+    vm_pop_temp_roots(vm, saved_roots);
+    if (sub == NULL) return NULL;
+
+    const VmStringData *src_sd = vm_str_data_const(reloaded_src);
+    VmStringData *sub_sd = vm_str_data(sub);
+    sub_sd->byte_len = slice_len;
+    memcpy(sub_sd->data, src_sd->data + start, slice_len);
+    sub_sd->data[slice_len] = '\0';
+    sub_sd->hash = vm_str_hash_bytes(sub_sd->data, slice_len);
+    return sub;
+}
+
+static inline EraGenObj *vm_alloc_list(VmState *vm, uint8_t elem_kind) {
+    EraGenObj *obj = era_gen_alloc(&vm->heap, (uint8_t)VM_OBJ_LIST, 1u, (uint32_t)sizeof(VmListHeader), vm_scan_roots, vm);
+    if (obj == NULL) return NULL;
+    VmListHeader *hdr = vm_list_hdr(obj);
+    hdr->len = 0u;
+    hdr->cap = 0u;
+    hdr->elem_kind = elem_kind;
+    return obj;
+}
+
+static bool vm_list_push_slow(VmState *vm, EraGenObj *list, VmVal value) {
+    VmListHeader *hdr = vm_list_hdr(list);
+    if (hdr->cap > UINT32_MAX / 2u) {
+        vm->heap.oom_triggered = true;
+        return false;
+    }
+    uint32_t new_cap = (hdr->cap == 0u) ? 8u : (hdr->cap * 2u);
+    uint8_t elem_kind = hdr->elem_kind;
+
+    uint32_t ref_count = 0u;
+    uint32_t data_bytes = 0u;
+    if (elem_kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        ref_count = new_cap;
+    } else {
+        if (new_cap > UINT32_MAX / (uint32_t)sizeof(VmVal)) {
+            vm->heap.oom_triggered = true;
+            return false;
+        }
+        data_bytes = new_cap * (uint32_t)sizeof(VmVal);
+    }
+
+    uint32_t saved_roots = vm->temp_root_count;
+    uint32_t r_list = vm_push_temp_root(vm, list);
+    bool rooted_val = (value.kind == (uint8_t)ERA_VAL_OBJECT_REF && value.as.obj != NULL);
+    uint32_t r_val = rooted_val ? vm_push_temp_root(vm, value.as.obj) : 0u;
+
+    EraGenObj *new_buf = era_gen_alloc(&vm->heap, (uint8_t)VM_OBJ_LIST_BUF, ref_count, data_bytes, vm_scan_roots, vm);
+    list = vm->temp_roots[r_list];
+    if (rooted_val) {
+        value.as.obj = vm->temp_roots[r_val];
+    }
+    vm_pop_temp_roots(vm, saved_roots);
+
+    if (new_buf == NULL) {
+        return false;
+    }
+
+    hdr = vm_list_hdr(list);
+    EraGenObj *old_buf = era_gen_get_ref_fast(list, 0u);
+    if (elem_kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        if (old_buf != NULL && hdr->len > 0u) {
+            EraGenObj *const *src = era_gen_obj_refs_const_inline(old_buf);
+            for (uint32_t i = 0u; i < hdr->len; i++) {
+                era_gen_set_ref_fast(&vm->heap, new_buf, i, src[i]);
+            }
+        }
+        era_gen_set_ref_fast(&vm->heap, new_buf, hdr->len, value.as.obj);
+    } else {
+        VmVal *dst = (VmVal *)era_gen_obj_data_inline(new_buf);
+        if (old_buf != NULL && hdr->len > 0u) {
+            const VmVal *src = (const VmVal *)era_gen_obj_data_const_inline(old_buf);
+            memcpy(dst, src, (size_t)hdr->len * sizeof(VmVal));
+        }
+        dst[hdr->len] = value;
+    }
+
+    hdr->cap = new_cap;
+    hdr->len++;
+    era_gen_set_ref_fast(&vm->heap, list, 0u, new_buf);
+    return true;
+}
+
+static inline bool vm_list_push(VmState *vm, EraGenObj *list, VmVal value) {
+    if (list == NULL) return false;
+    VmListHeader *hdr = vm_list_hdr(list);
+    if (hdr->len < hdr->cap) {
+        EraGenObj *buf = era_gen_get_ref_fast(list, 0u);
+        uint32_t idx = hdr->len++;
+        if (hdr->elem_kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+            era_gen_set_ref_fast(&vm->heap, buf, idx, value.as.obj);
+        } else {
+            VmVal *items = (VmVal *)era_gen_obj_data_inline(buf);
+            items[idx] = value;
+        }
+        return true;
+    }
+    return vm_list_push_slow(vm, list, value);
+}
+
+static void vm_list_clear(EraGenObj *list) {
+    if (list == NULL) return;
+    VmListHeader *hdr = vm_list_hdr(list);
+    if (hdr->elem_kind == (uint8_t)ERA_VAL_OBJECT_REF && hdr->len > 0u) {
+        EraGenObj *buf = era_gen_get_ref_fast(list, 0u);
+        if (buf != NULL) {
+            memset(era_gen_obj_refs_inline(buf), 0, (size_t)hdr->len * sizeof(EraGenObj *));
+        }
+    }
+    hdr->len = 0u;
+}
+
+static bool vm_list_remove_at(VmState *vm, EraGenObj *list, uint32_t index) {
+    if (list == NULL) return false;
+    VmListHeader *hdr = vm_list_hdr(list);
+    if (index >= hdr->len) return false;
+    EraGenObj *buf = era_gen_get_ref_fast(list, 0u);
+    if (hdr->elem_kind == (uint8_t)ERA_VAL_OBJECT_REF) {
+        EraGenObj **refs = era_gen_obj_refs_inline(buf);
+        for (uint32_t i = index; i + 1u < hdr->len; i++) {
+            era_gen_set_ref_fast(&vm->heap, buf, i, refs[i + 1u]);
+        }
+        refs[hdr->len - 1u] = NULL;
+    } else {
+        VmVal *items = (VmVal *)era_gen_obj_data_inline(buf);
+        for (uint32_t i = index; i + 1u < hdr->len; i++) {
+            items[i] = items[i + 1u];
+        }
+    }
+    hdr->len--;
+    return true;
+}
+
+static inline EraGenObj *vm_alloc_instance(VmState *vm, uint32_t type_id, uint32_t field_count) {
+    if (field_count > (UINT32_MAX - (uint32_t)sizeof(VmInstanceMeta)) / (uint32_t)sizeof(VmVal)) {
+        vm->heap.oom_triggered = true;
+        return NULL;
+    }
+    uint32_t data_bytes = (uint32_t)(sizeof(VmInstanceMeta) + (size_t)field_count * sizeof(VmVal));
+    EraGenObj *obj = era_gen_alloc(&vm->heap, (uint8_t)VM_OBJ_INSTANCE, field_count, data_bytes, vm_scan_roots, vm);
+    if (obj == NULL) return NULL;
+    VmInstanceMeta *meta = vm_inst_meta(obj);
+    meta->type_id = type_id;
+    meta->field_count = field_count;
+    return obj;
+}
+
+static inline EraGenObj *vm_alloc_closure(VmState *vm, uint32_t func_index, uint32_t capture_count) {
+    if (capture_count > (UINT32_MAX - (uint32_t)sizeof(VmClosureMeta)) / (uint32_t)sizeof(VmVal)) {
+        vm->heap.oom_triggered = true;
+        return NULL;
+    }
+    uint32_t data_bytes = (uint32_t)(sizeof(VmClosureMeta) + (size_t)capture_count * sizeof(VmVal));
+    EraGenObj *obj = era_gen_alloc(&vm->heap, (uint8_t)VM_OBJ_CLOSURE, capture_count, data_bytes, vm_scan_roots, vm);
+    if (obj == NULL) return NULL;
+    VmClosureMeta *meta = vm_closure_meta(obj);
+    meta->func_index = func_index;
+    meta->capture_count = capture_count;
+    return obj;
 }
 
 static bool lookup_source_line(const EraErabModule *mod, uint32_t func_index, uint32_t ip_rel, const char **out_file, uint32_t *out_line) {
@@ -165,19 +617,19 @@ static void vm_set_error(VmState *vm, const char *msg) {
     snprintf(vm->error_msg, sizeof(vm->error_msg), "%s", msg);
 }
 
-static EraValue default_value_for_kind(uint8_t kind) {
+static inline VmVal default_value_for_kind(uint8_t kind) {
     switch (kind) {
-        case ERA_VAL_NUMBER:     return era_val_number(0.0);
-        case ERA_VAL_OBJECT_REF: return era_val_null();
-        case ERA_VAL_BOOL:       return era_val_bool(false);
-        case ERA_VAL_INT32:      return era_val_i32(0);
-        case ERA_VAL_INT64:      return era_val_i64(0);
-        case ERA_VAL_FLOAT32:    return era_val_f32(0.0f);
-        default:                 return era_val_void();
+        case ERA_VAL_NUMBER:     return vm_val_number(0.0);
+        case ERA_VAL_OBJECT_REF: return vm_val_null();
+        case ERA_VAL_BOOL:       return vm_val_bool(false);
+        case ERA_VAL_INT32:      return vm_val_i32(0);
+        case ERA_VAL_INT64:      return vm_val_i64(0);
+        case ERA_VAL_FLOAT32:    return vm_val_f32(0.0f);
+        default:                 return vm_val_void();
     }
 }
 
-static bool values_equal(EraValue a, EraValue b) {
+static bool values_equal(VmVal a, VmVal b) {
     if (a.kind != b.kind) return false;
     switch (a.kind) {
         case ERA_VAL_NUMBER:     return a.as.number == b.as.number;
@@ -188,8 +640,8 @@ static bool values_equal(EraValue a, EraValue b) {
         case ERA_VAL_OBJECT_REF:
             if (a.as.obj == b.as.obj) return true;
             if (a.as.obj == NULL || b.as.obj == NULL) return false;
-            if (a.as.obj->kind == (uint8_t)ERA_OBJ_STRING && b.as.obj->kind == (uint8_t)ERA_OBJ_STRING) {
-                return era_str_equals((const EraStringObj *)a.as.obj, (const EraStringObj *)b.as.obj);
+            if (a.as.obj->kind == (uint8_t)VM_OBJ_STRING && b.as.obj->kind == (uint8_t)VM_OBJ_STRING) {
+                return vm_str_equals(a.as.obj, b.as.obj);
             }
             return false;
         default:
@@ -244,22 +696,22 @@ static void print_utf8_char(FILE *out, int32_t code) {
     fputc('\n', out);
 }
 
-static void print_object(FILE *out, const EraErabModule *module, const EraObj *obj) {
+static void print_object(FILE *out, const EraErabModule *module, const EraGenObj *obj) {
     if (obj == NULL) {
         fputs("null\n", out);
         return;
     }
-    if (obj->kind == (uint8_t)ERA_OBJ_STRING) {
-        const EraStringObj *s = (const EraStringObj *)obj;
+    if (obj->kind == (uint8_t)VM_OBJ_STRING) {
+        const VmStringData *s = vm_str_data_const(obj);
         if (s->byte_len > 0u) {
             fwrite(s->data, 1u, s->byte_len, out);
         }
         fputc('\n', out);
-    } else if (obj->kind == (uint8_t)ERA_OBJ_LIST) {
-        const EraListObj *l = (const EraListObj *)obj;
+    } else if (obj->kind == (uint8_t)VM_OBJ_LIST) {
+        const VmListHeader *l = vm_list_hdr_const(obj);
         fprintf(out, "<list len=%" PRIu32 ">\n", l->len);
-    } else if (obj->kind == (uint8_t)ERA_OBJ_INSTANCE) {
-        const EraInstanceObj *inst = (const EraInstanceObj *)obj;
+    } else if (obj->kind == (uint8_t)VM_OBJ_INSTANCE) {
+        const VmInstanceMeta *inst = vm_inst_meta_const(obj);
         if (module != NULL && inst->type_id < module->type_count &&
             module->types[inst->type_id].name_sym_idx < module->symbol_count) {
             const EraSymbol *sym = &module->symbols[module->types[inst->type_id].name_sym_idx];
@@ -267,8 +719,8 @@ static void print_object(FILE *out, const EraErabModule *module, const EraObj *o
         } else {
             fprintf(out, "<instance type=%" PRIu32 ">\n", inst->type_id);
         }
-    } else if (obj->kind == (uint8_t)ERA_OBJ_CLOSURE) {
-        const EraClosureObj *cl = (const EraClosureObj *)obj;
+    } else if (obj->kind == (uint8_t)VM_OBJ_CLOSURE) {
+        const VmClosureMeta *cl = vm_closure_meta_const(obj);
         fprintf(out, "<closure func=%" PRIu32 ">\n", cl->func_index);
     } else {
         fputs("<object>\n", out);
@@ -280,7 +732,7 @@ static bool push_frame(
     uint32_t func_index,
     bool has_ret_dest,
     uint16_t ret_dest_reg,
-    EraObj *closure_obj,
+    EraGenObj *closure_obj,
     uint32_t caller_arg_base,
     uint16_t arg_count)
 {
@@ -320,12 +772,12 @@ static bool push_frame(
             new_cap *= 2u;
         }
 #if SIZE_MAX < UINT64_MAX
-        if ((size_t)new_cap > SIZE_MAX / sizeof(EraValue)) {
+        if ((size_t)new_cap > SIZE_MAX / sizeof(VmVal)) {
             vm_set_error(vm, "Out of memory allocating registers.");
             return false;
         }
 #endif
-        EraValue *ns = (EraValue *)realloc(vm->reg_stack, (size_t)new_cap * sizeof(EraValue));
+        VmVal *ns = (VmVal *)realloc(vm->reg_stack, (size_t)new_cap * sizeof(VmVal));
         if (ns == NULL) {
             vm_set_error(vm, "Out of memory allocating registers.");
             return false;
@@ -334,21 +786,21 @@ static bool push_frame(
         vm->reg_cap = new_cap;
     }
     if (fn->register_count > 0u) {
-        EraValue *regs = vm->reg_stack + reg_base;
-        memset(regs, 0, (size_t)fn->register_count * sizeof(EraValue));
+        VmVal *regs = vm->reg_stack + reg_base;
+        memset(regs, 0, (size_t)fn->register_count * sizeof(VmVal));
         if (closure_obj != NULL) {
             vm_set_obj(&regs[0], closure_obj);
             if (arg_count > 0u) {
-                const EraValue *args = vm->reg_stack + caller_arg_base;
+                const VmVal *args = vm->reg_stack + caller_arg_base;
                 for (uint16_t i = 0u; i < arg_count; i++) {
                     uint16_t dst = (uint16_t)(i + 1u);
                     if (dst < fn->register_count) regs[dst] = args[i];
                 }
             }
         } else if (arg_count > 0u) {
-            const EraValue *args = vm->reg_stack + caller_arg_base;
+            const VmVal *args = vm->reg_stack + caller_arg_base;
             uint16_t copy_count = (arg_count < fn->register_count) ? arg_count : fn->register_count;
-            memcpy(regs, args, (size_t)copy_count * sizeof(EraValue));
+            memcpy(regs, args, (size_t)copy_count * sizeof(VmVal));
         }
     }
     vm->reg_top = new_top;
@@ -367,12 +819,12 @@ static bool push_frame(
     return true;
 }
 
-static bool unwind_exception(VmState *vm, EraValue thrown) {
+static bool unwind_exception(VmState *vm, VmVal thrown) {
     int32_t thrown_type_id = -1;
     if (thrown.kind == (uint8_t)ERA_VAL_OBJECT_REF &&
         thrown.as.obj != NULL &&
-        thrown.as.obj->kind == (uint8_t)ERA_OBJ_INSTANCE) {
-        thrown_type_id = (int32_t)((const EraInstanceObj *)thrown.as.obj)->type_id;
+        thrown.as.obj->kind == (uint8_t)VM_OBJ_INSTANCE) {
+        thrown_type_id = (int32_t)vm_inst_meta_const(thrown.as.obj)->type_id;
     }
 
     while (vm->frame_count > 0u) {
@@ -395,20 +847,22 @@ static bool unwind_exception(VmState *vm, EraValue thrown) {
     }
 
     if (thrown.kind == (uint8_t)ERA_VAL_OBJECT_REF && thrown.as.obj != NULL) {
-        if (thrown.as.obj->kind == (uint8_t)ERA_OBJ_STRING) {
-            const EraStringObj *s = (const EraStringObj *)thrown.as.obj;
+        if (thrown.as.obj->kind == (uint8_t)VM_OBJ_STRING) {
+            const VmStringData *s = vm_str_data_const(thrown.as.obj);
             vm_set_error(vm, s->data);
             return false;
         }
-        if (thrown.as.obj->kind == (uint8_t)ERA_OBJ_INSTANCE) {
-            const EraInstanceObj *inst = (const EraInstanceObj *)thrown.as.obj;
-            if (inst->field_count > 0u &&
-                inst->fields[0].kind == (uint8_t)ERA_VAL_OBJECT_REF &&
-                inst->fields[0].as.obj != NULL &&
-                inst->fields[0].as.obj->kind == (uint8_t)ERA_OBJ_STRING) {
-                const EraStringObj *msg = (const EraStringObj *)inst->fields[0].as.obj;
-                vm_set_error(vm, msg->data);
-                return false;
+        if (thrown.as.obj->kind == (uint8_t)VM_OBJ_INSTANCE) {
+            const VmInstanceMeta *inst = vm_inst_meta_const(thrown.as.obj);
+            if (inst->field_count > 0u) {
+                VmVal f0 = vm_inst_get_field(thrown.as.obj, 0u);
+                if (f0.kind == (uint8_t)ERA_VAL_OBJECT_REF &&
+                    f0.as.obj != NULL &&
+                    f0.as.obj->kind == (uint8_t)VM_OBJ_STRING) {
+                    const VmStringData *msg = vm_str_data_const(f0.as.obj);
+                    vm_set_error(vm, msg->data);
+                    return false;
+                }
             }
         }
     }
@@ -486,42 +940,58 @@ static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
     const EraTypeDesc *td = &vm->module->types[type_id];
     char trace_buf[1024];
     format_stack_trace(vm, trace_buf, sizeof(trace_buf));
-    bool saved_stress = vm->heap.stress_mode;
-    vm->heap.stress_mode = false;
-    EraInstanceObj *inst = era_gc_alloc_instance(&vm->heap, (uint32_t)type_id, td->field_count, vm_scan_roots, vm);
+
+    uint32_t saved_roots = vm->temp_root_count;
+    EraGenObj *inst = vm_alloc_instance(vm, (uint32_t)type_id, td->field_count);
     if (inst == NULL) {
-        vm->heap.stress_mode = saved_stress;
         vm_set_error(vm, msg);
         return;
     }
-    EraStringObj *s_msg = (td->field_count > 0u) ? era_gc_alloc_cstr(&vm->heap, msg, vm_scan_roots, vm) : NULL;
-    EraStringObj *s_kind = (td->field_count > 1u) ? era_gc_alloc_cstr(&vm->heap, error_type_name, vm_scan_roots, vm) : NULL;
-    EraStringObj *s_stack = (td->field_count > 2u) ? era_gc_alloc_cstr(&vm->heap, trace_buf, vm_scan_roots, vm) : NULL;
-    vm->heap.stress_mode = saved_stress;
-    if (td->field_count > 0u && s_msg != NULL) inst->fields[0] = era_val_obj(&s_msg->header);
-    if (td->field_count > 1u && s_kind != NULL) inst->fields[1] = era_val_obj(&s_kind->header);
-    if (td->field_count > 2u && s_stack != NULL) inst->fields[2] = era_val_obj(&s_stack->header);
-    unwind_exception(vm, era_val_obj(&inst->header));
+    for (uint32_t f = 0u; f < td->field_count; f++) {
+        vm_inst_set_field(vm, inst, f, default_value_for_kind(td->fields[f].kind));
+    }
+    uint32_t r_inst = vm_push_temp_root(vm, inst);
+    if (td->field_count > 0u) {
+        EraGenObj *s_msg = vm_alloc_cstr(vm, msg);
+        if (s_msg != NULL) vm_inst_set_field(vm, vm->temp_roots[r_inst], 0u, vm_val_obj(s_msg));
+    }
+    if (td->field_count > 1u) {
+        EraGenObj *s_kind = vm_alloc_cstr(vm, error_type_name);
+        if (s_kind != NULL) vm_inst_set_field(vm, vm->temp_roots[r_inst], 1u, vm_val_obj(s_kind));
+    }
+    if (td->field_count > 2u) {
+        EraGenObj *s_stack = vm_alloc_cstr(vm, trace_buf);
+        if (s_stack != NULL) vm_inst_set_field(vm, vm->temp_roots[r_inst], 2u, vm_val_obj(s_stack));
+    }
+    EraGenObj *final_inst = vm->temp_roots[r_inst];
+    vm_pop_temp_roots(vm, saved_roots);
+    unwind_exception(vm, vm_val_obj(final_inst));
 }
 
-static const EraStringObj *require_string(VmState *vm, EraValue v, const char *err_msg) {
+static EraGenObj *require_string_obj(VmState *vm, VmVal v, const char *err_msg) {
     if (v.kind != (uint8_t)ERA_VAL_OBJECT_REF ||
         v.as.obj == NULL ||
-        v.as.obj->kind != (uint8_t)ERA_OBJ_STRING) {
+        v.as.obj->kind != (uint8_t)VM_OBJ_STRING) {
         vm_set_error(vm, err_msg);
         return NULL;
     }
-    return (const EraStringObj *)v.as.obj;
+    return v.as.obj;
 }
 
-static EraListObj *require_list(VmState *vm, EraValue v, const char *err_msg) {
+static const VmStringData *require_string(VmState *vm, VmVal v, const char *err_msg) {
+    EraGenObj *obj = require_string_obj(vm, v, err_msg);
+    if (obj == NULL) return NULL;
+    return vm_str_data_const(obj);
+}
+
+static EraGenObj *require_list(VmState *vm, VmVal v, const char *err_msg) {
     if (v.kind != (uint8_t)ERA_VAL_OBJECT_REF ||
         v.as.obj == NULL ||
-        v.as.obj->kind != (uint8_t)ERA_OBJ_LIST) {
+        v.as.obj->kind != (uint8_t)VM_OBJ_LIST) {
         vm_set_error(vm, err_msg);
         return NULL;
     }
-    return (EraListObj *)v.as.obj;
+    return v.as.obj;
 }
 
 static bool is_ascii_space(unsigned char ch) {
@@ -543,7 +1013,7 @@ static uint32_t utf8_seq_len(const char *data, uint32_t len, uint32_t pos) {
     return step;
 }
 
-static bool parse_strict_i64(const EraStringObj *s, int64_t *out_val) {
+static bool parse_strict_i64(const VmStringData *s, int64_t *out_val) {
     if (s == NULL) return false;
     uint32_t start = 0u;
     uint32_t end = s->byte_len;
@@ -578,7 +1048,7 @@ static bool parse_strict_i64(const EraStringObj *s, int64_t *out_val) {
     return true;
 }
 
-static bool parse_strict_f64(const EraStringObj *s, double *out_val) {
+static bool parse_strict_f64(const VmStringData *s, double *out_val) {
     if (s == NULL) return false;
     uint32_t start = 0u;
     uint32_t end = s->byte_len;
@@ -1154,7 +1624,7 @@ static void vm_set_nebula_error(VmState *vm, EraNebulaHost *host, EraNebulaStatu
     vm_set_error(vm, msg);
 }
 
-static bool is_empty_nebula_args_json(const EraStringObj *s) {
+static bool is_empty_nebula_args_json(const VmStringData *s) {
     if (s == NULL) {
         return true;
     }
@@ -1235,7 +1705,7 @@ static bool cbuf_append(char **buf, size_t *len, size_t *cap, const char *src, s
 #endif
 
 static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
-    EraValue *regs = (cf->reg_count > 0u) ? (vm->reg_stack + cf->reg_base) : NULL;
+    VmVal *regs = (cf->reg_count > 0u) ? (vm->reg_stack + cf->reg_base) : NULL;
     uint16_t id = ins.b;
     uint16_t c = ins.c;
     FILE *out = vm->opts.stdout_file != NULL ? vm->opts.stdout_file : stdout;
@@ -1246,25 +1716,25 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             vm->exit_code = (int)regs[c].as.number;
             return true;
         case 1: /* _sys_clock_millis */
-            regs[ins.a] = era_val_number((double)time(NULL) * 1000.0);
+            regs[ins.a] = vm_val_number((double)time(NULL) * 1000.0);
             return true;
         case 2: /* _sys_clock_nanos */
-            regs[ins.a] = era_val_number(((double)clock() / (double)CLOCKS_PER_SEC) * 1e9);
+            regs[ins.a] = vm_val_number(((double)clock() / (double)CLOCKS_PER_SEC) * 1e9);
             return true;
         case 3: { /* _sys_getenv */
-            const EraStringObj *k = (const EraStringObj *)regs[c].as.obj;
+            const VmStringData *k = (regs[c].as.obj != NULL) ? vm_str_data_const(regs[c].as.obj) : NULL;
             const char *val = (k != NULL) ? getenv(k->data) : NULL;
             if (val == NULL) {
-                regs[ins.a] = era_val_null();
+                regs[ins.a] = vm_val_null();
             } else {
-                EraStringObj *s = era_gc_alloc_cstr(&vm->heap, val, vm_scan_roots, vm);
+                EraGenObj *s = vm_alloc_cstr(vm, val);
                 if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&s->header);
+                regs[ins.a] = vm_val_obj(s);
             }
             return true;
         }
         case 4: /* _sys_arg_count */
-            regs[ins.a] = era_val_number((double)vm->opts.argc);
+            regs[ins.a] = vm_val_number((double)vm->opts.argc);
             return true;
         case 5: { /* _sys_arg_get */
             int idx = (int)regs[c].as.number;
@@ -1272,13 +1742,13 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_trap(vm, "IndexOutOfBoundsError", "Program argument index out of bounds.");
                 return !vm->has_error;
             }
-            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, vm->opts.argv[idx], vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_cstr(vm, vm->opts.argv[idx]);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 6: { /* _io_print */
-            const EraStringObj *s = (const EraStringObj *)regs[c].as.obj;
+            const VmStringData *s = (regs[c].as.obj != NULL) ? vm_str_data_const(regs[c].as.obj) : NULL;
             if (s != NULL && s->byte_len > 0u) {
                 fwrite(s->data, 1u, s->byte_len, out);
             }
@@ -1334,13 +1804,13 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             if (!saw_any) {
                 free(buf);
-                regs[ins.a] = era_val_null();
+                regs[ins.a] = vm_val_null();
                 return true;
             }
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, (len > 0u) ? buf : "", (uint32_t)len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, (len > 0u) ? buf : "", (uint32_t)len);
             free(buf);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 8: { /* _io_read_byte */
@@ -1349,7 +1819,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, "I/O error reading from stdin.");
                 return false;
             }
-            regs[ins.a] = era_val_number((double)(ch == EOF ? -1 : ch));
+            regs[ins.a] = vm_val_number((double)(ch == EOF ? -1 : ch));
             return true;
         }
         case 9: { /* _io_write_byte */
@@ -1366,10 +1836,10 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             return true;
         }
         case 10: { /* _file_exists */
-            const EraStringObj *path = require_string(vm, regs[c], "file_exists requires non-null path.");
+            const VmStringData *path = require_string(vm, regs[c], "file_exists requires non-null path.");
             if (path == NULL) return false;
             if (memchr(path->data, '\0', path->byte_len) != NULL) {
-                regs[ins.a] = era_val_bool(false);
+                regs[ins.a] = vm_val_bool(false);
                 return true;
             }
 #if defined(__unix__) || defined(__APPLE__)
@@ -1380,11 +1850,11 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             bool exists = (fp != NULL);
             if (fp != NULL) fclose(fp);
 #endif
-            regs[ins.a] = era_val_bool(exists);
+            regs[ins.a] = vm_val_bool(exists);
             return true;
         }
         case 11: { /* _file_read_text */
-            const EraStringObj *path = require_string(vm, regs[c], "file_read_text requires non-null path.");
+            const VmStringData *path = require_string(vm, regs[c], "file_read_text requires non-null path.");
             if (path == NULL) return false;
             if (memchr(path->data, '\0', path->byte_len) != NULL) {
                 vm_set_error(vm, "File I/O error: path contains NUL byte.");
@@ -1449,21 +1919,21 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, "File I/O error: file is too large.");
                 return false;
             }
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, payload, (uint32_t)payload_len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, payload, (uint32_t)payload_len);
             free(buf);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 12: /* _file_write_text */
         case 13: { /* _file_append_text */
             const char *mode = (id == 12) ? "wb" : "ab";
-            const EraStringObj *path = require_string(
+            const VmStringData *path = require_string(
                 vm,
                 regs[c],
                 (id == 12) ? "file_write_text requires non-null path." : "file_append_text requires non-null path.");
             if (path == NULL) return false;
-            const EraStringObj *content = require_string(
+            const VmStringData *content = require_string(
                 vm,
                 regs[c + 1u],
                 (id == 12) ? "file_write_text requires non-null content." : "file_append_text requires non-null content.");
@@ -1493,7 +1963,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             return true;
         }
         case 14: { /* _file_delete */
-            const EraStringObj *path = require_string(vm, regs[c], "file_delete requires non-null path.");
+            const VmStringData *path = require_string(vm, regs[c], "file_delete requires non-null path.");
             if (path == NULL) return false;
             if (memchr(path->data, '\0', path->byte_len) != NULL) {
                 vm_set_error(vm, "File I/O error: path contains NUL byte.");
@@ -1503,7 +1973,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             struct stat st;
             if (stat(path->data, &st) != 0) {
                 if (errno == ENOENT || errno == ENOTDIR) {
-                    regs[ins.a] = era_val_bool(false);
+                    regs[ins.a] = vm_val_bool(false);
                     return true;
                 }
                 char msg[256];
@@ -1512,16 +1982,16 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 return false;
             }
             if (S_ISDIR(st.st_mode)) {
-                regs[ins.a] = era_val_bool(false);
+                regs[ins.a] = vm_val_bool(false);
                 return true;
             }
 #endif
             if (remove(path->data) == 0) {
-                regs[ins.a] = era_val_bool(true);
+                regs[ins.a] = vm_val_bool(true);
                 return true;
             }
             if (errno == ENOENT) {
-                regs[ins.a] = era_val_bool(false);
+                regs[ins.a] = vm_val_bool(false);
                 return true;
             }
             {
@@ -1532,7 +2002,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
         }
         case 15: { /* _file_read_bytes */
-            const EraStringObj *path = require_string(vm, regs[c], "file_read_bytes requires non-null path.");
+            const VmStringData *path = require_string(vm, regs[c], "file_read_bytes requires non-null path.");
             if (path == NULL) return false;
             if (memchr(path->data, '\0', path->byte_len) != NULL) {
                 vm_set_error(vm, "File I/O error: path contains NUL byte.");
@@ -1592,34 +2062,37 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, "File I/O error: failed to read file.");
                 return false;
             }
-            EraListObj *list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_NUMBER, vm_scan_roots, vm);
+            uint32_t saved_roots = vm->temp_root_count;
+            EraGenObj *list = vm_alloc_list(vm, (uint8_t)ERA_VAL_NUMBER);
             if (list == NULL) {
                 free(buf);
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
-            regs[ins.a] = era_val_obj(&list->header);
+            uint32_t r_list = vm_push_temp_root(vm, list);
             for (size_t i = 0u; i < len; i++) {
-                EraListObj *cur_list = (EraListObj *)regs[ins.a].as.obj;
-                if (!era_list_push(&vm->heap, cur_list, era_val_number((double)buf[i]))) {
+                if (!vm_list_push(vm, vm->temp_roots[r_list], vm_val_number((double)buf[i]))) {
+                    vm_pop_temp_roots(vm, saved_roots);
                     free(buf);
                     vm_set_error(vm, "Out of memory.");
                     return false;
                 }
             }
+            vm_set_obj(&regs[ins.a], vm->temp_roots[r_list]);
+            vm_pop_temp_roots(vm, saved_roots);
             free(buf);
             return true;
         }
         case 16: { /* _file_write_bytes */
-            const EraStringObj *path = require_string(vm, regs[c], "file_write_bytes requires non-null path.");
+            const VmStringData *path = require_string(vm, regs[c], "file_write_bytes requires non-null path.");
             if (path == NULL) return false;
-            EraListObj *list = require_list(vm, regs[c + 1u], "file_write_bytes requires List<number>.");
+            EraGenObj *list = require_list(vm, regs[c + 1u], "file_write_bytes requires List<number>.");
             if (list == NULL) return false;
             if (memchr(path->data, '\0', path->byte_len) != NULL) {
                 vm_set_error(vm, "File I/O error: path contains NUL byte.");
                 return false;
             }
-            uint32_t count = list->len;
+            uint32_t count = vm_list_hdr_const(list)->len;
             unsigned char *bytes = NULL;
             if (count > 0u) {
                 bytes = (unsigned char *)malloc((size_t)count);
@@ -1628,12 +2101,13 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     return false;
                 }
                 for (uint32_t i = 0u; i < count; i++) {
-                    if (list->items[i].kind != (uint8_t)ERA_VAL_NUMBER) {
+                    VmVal elem = vm_list_get_elem(list, i);
+                    if (elem.kind != (uint8_t)ERA_VAL_NUMBER) {
                         free(bytes);
                         vm_set_error(vm, "file_write_bytes requires numeric byte elements.");
                         return false;
                     }
-                    double n = list->items[i].as.number;
+                    double n = elem.as.number;
                     if (isnan(n) || isinf(n) || n < 0.0 || n > 255.0) {
                         free(bytes);
                         vm_set_error(vm, "Byte value out of range (0..255).");
@@ -1665,18 +2139,18 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             return true;
         }
-        case 17: regs[ins.a] = era_val_number(sqrt(regs[c].as.number)); return true;
-        case 18: regs[ins.a] = era_val_number(pow(regs[c].as.number, regs[c + 1u].as.number)); return true;
-        case 19: regs[ins.a] = era_val_number(sin(regs[c].as.number)); return true;
-        case 20: regs[ins.a] = era_val_number(cos(regs[c].as.number)); return true;
-        case 21: regs[ins.a] = era_val_number(tan(regs[c].as.number)); return true;
-        case 22: regs[ins.a] = era_val_number(atan2(regs[c].as.number, regs[c + 1u].as.number)); return true;
-        case 23: regs[ins.a] = era_val_number(log(regs[c].as.number)); return true;
-        case 24: regs[ins.a] = era_val_number(exp(regs[c].as.number)); return true;
-        case 25: regs[ins.a] = era_val_number(floor(regs[c].as.number)); return true;
-        case 26: regs[ins.a] = era_val_number(ceil(regs[c].as.number)); return true;
-        case 27: regs[ins.a] = era_val_number(round(regs[c].as.number)); return true;
-        case 28: regs[ins.a] = era_val_number((double)rand() / ((double)RAND_MAX + 1.0)); return true;
+        case 17: regs[ins.a] = vm_val_number(sqrt(regs[c].as.number)); return true;
+        case 18: regs[ins.a] = vm_val_number(pow(regs[c].as.number, regs[c + 1u].as.number)); return true;
+        case 19: regs[ins.a] = vm_val_number(sin(regs[c].as.number)); return true;
+        case 20: regs[ins.a] = vm_val_number(cos(regs[c].as.number)); return true;
+        case 21: regs[ins.a] = vm_val_number(tan(regs[c].as.number)); return true;
+        case 22: regs[ins.a] = vm_val_number(atan2(regs[c].as.number, regs[c + 1u].as.number)); return true;
+        case 23: regs[ins.a] = vm_val_number(log(regs[c].as.number)); return true;
+        case 24: regs[ins.a] = vm_val_number(exp(regs[c].as.number)); return true;
+        case 25: regs[ins.a] = vm_val_number(floor(regs[c].as.number)); return true;
+        case 26: regs[ins.a] = vm_val_number(ceil(regs[c].as.number)); return true;
+        case 27: regs[ins.a] = vm_val_number(round(regs[c].as.number)); return true;
+        case 28: regs[ins.a] = vm_val_number((double)rand() / ((double)RAND_MAX + 1.0)); return true;
         case 29: { /* _str_from_number */
             char buf[64];
             double v = regs[c].as.number;
@@ -1684,26 +2158,27 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             else if (isnan(v)) strcpy(buf, "NaN");
             else if (isinf(v)) strcpy(buf, v < 0.0 ? "-Infinity" : "Infinity");
             else snprintf(buf, sizeof(buf), "%.15g", v);
-            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_cstr(vm, buf);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 30: { /* _str_from_byte */
             char ch = (char)((uint8_t)regs[c].as.number);
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, &ch, 1u, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, &ch, 1u);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 31: { /* _str_join */
-            const EraListObj *list = require_list(vm, regs[c], "str_join requires non-null List<string>.");
+            const EraGenObj *list = require_list(vm, regs[c], "str_join requires non-null List<string>.");
             if (list == NULL) return false;
-            const EraStringObj *sep = require_string(vm, regs[c + 1u], "str_join requires non-null separator string.");
+            const VmStringData *sep = require_string(vm, regs[c + 1u], "str_join requires non-null separator string.");
             if (sep == NULL) return false;
+            uint32_t list_len = vm_list_hdr_const(list)->len;
             size_t total = 0u;
-            for (uint32_t i = 0u; i < list->len; i++) {
-                const EraStringObj *part = require_string(vm, list->items[i], "str_join elements must be non-null strings.");
+            for (uint32_t i = 0u; i < list_len; i++) {
+                const VmStringData *part = require_string(vm, vm_list_get_elem(list, i), "str_join elements must be non-null strings.");
                 if (part == NULL) return false;
                 if (i > 0u) {
                     if (sep->byte_len > SIZE_MAX - total) { vm_set_error(vm, "Out of memory."); return false; }
@@ -1714,45 +2189,46 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             if (total > (size_t)UINT32_MAX) { vm_set_error(vm, "Out of memory."); return false; }
             if (total == 0u) {
-                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                EraGenObj *empty = vm_alloc_string(vm, "", 0u);
                 if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&empty->header);
+                regs[ins.a] = vm_val_obj(empty);
                 return true;
             }
             char *tmp = (char *)malloc(total);
             if (tmp == NULL) { vm_set_error(vm, "Out of memory."); return false; }
             size_t pos = 0u;
-            for (uint32_t i = 0u; i < list->len; i++) {
+            for (uint32_t i = 0u; i < list_len; i++) {
                 if (i > 0u && sep->byte_len > 0u) {
                     memcpy(tmp + pos, sep->data, sep->byte_len);
                     pos += (size_t)sep->byte_len;
                 }
-                const EraStringObj *part = (const EraStringObj *)list->items[i].as.obj;
+                VmVal elem = vm_list_get_elem(list, i);
+                const VmStringData *part = vm_str_data_const(elem.as.obj);
                 if (part->byte_len > 0u) {
                     memcpy(tmp + pos, part->data, part->byte_len);
                     pos += (size_t)part->byte_len;
                 }
             }
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, tmp, (uint32_t)total, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, tmp, (uint32_t)total);
             free(tmp);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 32: { /* _str_from_int */
             char buf[32];
             snprintf(buf, sizeof(buf), "%" PRId32, regs[c].as.i32);
-            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_cstr(vm, buf);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 33: { /* _str_from_long */
             char buf[32];
             snprintf(buf, sizeof(buf), "%" PRId64, regs[c].as.i64);
-            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_cstr(vm, buf);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 34: { /* _str_from_float */
@@ -1762,82 +2238,86 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             else if (isnan(v)) strcpy(buf, "NaN");
             else if (isinf(v)) strcpy(buf, v < 0.0f ? "-Infinity" : "Infinity");
             else snprintf(buf, sizeof(buf), "%.7g", (double)v);
-            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_cstr(vm, buf);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 35: { /* _str_from_bool */
-            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, regs[c].as.b ? "true" : "false", vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_cstr(vm, regs[c].as.b ? "true" : "false");
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 36: { /* _str_upper */
-            const EraStringObj *src = require_string(vm, regs[c], "str_upper requires non-null string.");
+            const VmStringData *src = require_string(vm, regs[c], "str_upper requires non-null string.");
             if (src == NULL) return false;
-            if (src->byte_len == 0u) {
-                EraStringObj *s = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+            uint32_t len = src->byte_len;
+            if (len == 0u) {
+                EraGenObj *s = vm_alloc_string(vm, "", 0u);
                 if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&s->header);
+                regs[ins.a] = vm_val_obj(s);
                 return true;
             }
-            char *tmp = (char *)malloc(src->byte_len);
+            char *tmp = (char *)malloc(len);
             if (tmp == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            for (uint32_t i = 0u; i < src->byte_len; i++) {
+            for (uint32_t i = 0u; i < len; i++) {
                 unsigned char ch = (unsigned char)src->data[i];
                 tmp[i] = (ch >= 'a' && ch <= 'z') ? (char)(ch - ('a' - 'A')) : (char)ch;
             }
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, tmp, src->byte_len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, tmp, len);
             free(tmp);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 37: { /* _str_lower */
-            const EraStringObj *src = require_string(vm, regs[c], "str_lower requires non-null string.");
+            const VmStringData *src = require_string(vm, regs[c], "str_lower requires non-null string.");
             if (src == NULL) return false;
-            if (src->byte_len == 0u) {
-                EraStringObj *s = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+            uint32_t len = src->byte_len;
+            if (len == 0u) {
+                EraGenObj *s = vm_alloc_string(vm, "", 0u);
                 if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&s->header);
+                regs[ins.a] = vm_val_obj(s);
                 return true;
             }
-            char *tmp = (char *)malloc(src->byte_len);
+            char *tmp = (char *)malloc(len);
             if (tmp == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            for (uint32_t i = 0u; i < src->byte_len; i++) {
+            for (uint32_t i = 0u; i < len; i++) {
                 unsigned char ch = (unsigned char)src->data[i];
                 tmp[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch + ('a' - 'A')) : (char)ch;
             }
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, tmp, src->byte_len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, tmp, len);
             free(tmp);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 38: { /* _str_trim */
-            const EraStringObj *src = require_string(vm, regs[c], "str_trim requires non-null string.");
-            if (src == NULL) return false;
+            EraGenObj *src_obj = require_string_obj(vm, regs[c], "str_trim requires non-null string.");
+            if (src_obj == NULL) return false;
+            const VmStringData *src = vm_str_data_const(src_obj);
             uint32_t start = 0u;
             uint32_t end = src->byte_len;
             while (start < end && is_ascii_space((unsigned char)src->data[start])) start++;
             while (end > start && is_ascii_space((unsigned char)src->data[end - 1u])) end--;
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, src->data + start, end - start, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string_slice(vm, src_obj, start, end - start);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 39: { /* _str_replace */
-            const EraStringObj *src = require_string(vm, regs[c], "str_replace requires non-null string.");
-            if (src == NULL) return false;
-            const EraStringObj *old_s = require_string(vm, regs[c + 1u], "str_replace requires non-null target string.");
+            EraGenObj *src_obj = require_string_obj(vm, regs[c], "str_replace requires non-null string.");
+            if (src_obj == NULL) return false;
+            const VmStringData *src = vm_str_data_const(src_obj);
+            const VmStringData *old_s = require_string(vm, regs[c + 1u], "str_replace requires non-null target string.");
             if (old_s == NULL) return false;
-            const EraStringObj *new_s = require_string(vm, regs[c + 2u], "str_replace requires non-null replacement string.");
+            const VmStringData *new_s = require_string(vm, regs[c + 2u], "str_replace requires non-null replacement string.");
             if (new_s == NULL) return false;
             if (old_s->byte_len == 0u || old_s->byte_len > src->byte_len) {
-                EraStringObj *copy = era_gc_alloc_string(&vm->heap, src->data, src->byte_len, vm_scan_roots, vm);
+                EraGenObj *copy = vm_alloc_string_slice(vm, src_obj, 0u, src->byte_len);
                 if (copy == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&copy->header);
+                regs[ins.a] = vm_val_obj(copy);
                 return true;
             }
             size_t matches = 0u;
@@ -1853,9 +2333,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 }
             }
             if (matches == 0u) {
-                EraStringObj *copy = era_gc_alloc_string(&vm->heap, src->data, src->byte_len, vm_scan_roots, vm);
+                EraGenObj *copy = vm_alloc_string_slice(vm, src_obj, 0u, src->byte_len);
                 if (copy == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&copy->header);
+                regs[ins.a] = vm_val_obj(copy);
                 return true;
             }
             size_t kept = (size_t)src->byte_len - matches * (size_t)old_s->byte_len;
@@ -1869,9 +2349,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 return false;
             }
             if (total == 0u) {
-                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                EraGenObj *empty = vm_alloc_string(vm, "", 0u);
                 if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&empty->header);
+                regs[ins.a] = vm_val_obj(empty);
                 return true;
             }
             char *tmp = (char *)malloc(total);
@@ -1898,23 +2378,23 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 memcpy(tmp + dst, src->data + i, tail);
                 dst += tail;
             }
-            EraStringObj *res = era_gc_alloc_string(&vm->heap, tmp, (uint32_t)dst, vm_scan_roots, vm);
+            EraGenObj *res = vm_alloc_string(vm, tmp, (uint32_t)dst);
             free(tmp);
             if (res == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&res->header);
+            regs[ins.a] = vm_val_obj(res);
             return true;
         }
         case 40: { /* _str_index_of */
-            const EraStringObj *src = require_string(vm, regs[c], "str_index_of requires non-null string.");
+            const VmStringData *src = require_string(vm, regs[c], "str_index_of requires non-null string.");
             if (src == NULL) return false;
-            const EraStringObj *needle = require_string(vm, regs[c + 1u], "str_index_of requires non-null search string.");
+            const VmStringData *needle = require_string(vm, regs[c + 1u], "str_index_of requires non-null search string.");
             if (needle == NULL) return false;
             if (needle->byte_len == 0u) {
-                regs[ins.a] = era_val_i32(0);
+                regs[ins.a] = vm_val_i32(0);
                 return true;
             }
             if (needle->byte_len > src->byte_len) {
-                regs[ins.a] = era_val_i32(-1);
+                regs[ins.a] = vm_val_i32(-1);
                 return true;
             }
             uint32_t max_start = src->byte_len - needle->byte_len;
@@ -1924,28 +2404,28 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                         vm_set_error(vm, "String index exceeds 32-bit range.");
                         return false;
                     }
-                    regs[ins.a] = era_val_i32((int32_t)i);
+                    regs[ins.a] = vm_val_i32((int32_t)i);
                     return true;
                 }
             }
-            regs[ins.a] = era_val_i32(-1);
+            regs[ins.a] = vm_val_i32(-1);
             return true;
         }
         case 41: { /* _str_last_index_of */
-            const EraStringObj *src = require_string(vm, regs[c], "str_last_index_of requires non-null string.");
+            const VmStringData *src = require_string(vm, regs[c], "str_last_index_of requires non-null string.");
             if (src == NULL) return false;
-            const EraStringObj *needle = require_string(vm, regs[c + 1u], "str_last_index_of requires non-null search string.");
+            const VmStringData *needle = require_string(vm, regs[c + 1u], "str_last_index_of requires non-null search string.");
             if (needle == NULL) return false;
             if (needle->byte_len == 0u) {
                 if (src->byte_len > (uint32_t)INT32_MAX) {
                     vm_set_error(vm, "String index exceeds 32-bit range.");
                     return false;
                 }
-                regs[ins.a] = era_val_i32((int32_t)src->byte_len);
+                regs[ins.a] = vm_val_i32((int32_t)src->byte_len);
                 return true;
             }
             if (needle->byte_len > src->byte_len) {
-                regs[ins.a] = era_val_i32(-1);
+                regs[ins.a] = vm_val_i32(-1);
                 return true;
             }
             uint32_t pos = src->byte_len - needle->byte_len;
@@ -1955,19 +2435,19 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                         vm_set_error(vm, "String index exceeds 32-bit range.");
                         return false;
                     }
-                    regs[ins.a] = era_val_i32((int32_t)pos);
+                    regs[ins.a] = vm_val_i32((int32_t)pos);
                     return true;
                 }
                 if (pos == 0u) break;
                 pos--;
             }
-            regs[ins.a] = era_val_i32(-1);
+            regs[ins.a] = vm_val_i32(-1);
             return true;
         }
         case 42: { /* _str_split */
-            const EraStringObj *src = require_string(vm, regs[c], "str_split requires non-null string.");
+            const VmStringData *src = require_string(vm, regs[c], "str_split requires non-null string.");
             if (src == NULL) return false;
-            const EraStringObj *sep = require_string(vm, regs[c + 1u], "str_split requires non-null separator string.");
+            const VmStringData *sep = require_string(vm, regs[c + 1u], "str_split requires non-null separator string.");
             if (sep == NULL) return false;
 
             /* Copy inputs off the GC heap so allocating the result list and parts is
@@ -1991,21 +2471,23 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 memcpy(sep_copy, sep->data, sep_len);
             }
 
-            EraListObj *list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_OBJECT_REF, vm_scan_roots, vm);
+            uint32_t saved_roots = vm->temp_root_count;
+            EraGenObj *list = vm_alloc_list(vm, (uint8_t)ERA_VAL_OBJECT_REF);
             if (list == NULL) {
                 free(src_copy);
                 free(sep_copy);
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
-            regs[ins.a] = era_val_obj(&list->header);
+            uint32_t r_list = vm_push_temp_root(vm, list);
 
             if (sep_len == 0u) {
                 uint32_t pos = 0u;
                 while (pos < src_len) {
                     uint32_t step = utf8_seq_len(src_copy, src_len, pos);
-                    EraStringObj *part = era_gc_alloc_string(&vm->heap, src_copy + pos, step, vm_scan_roots, vm);
-                    if (part == NULL || !era_list_push(&vm->heap, list, era_val_obj(&part->header))) {
+                    EraGenObj *part = vm_alloc_string(vm, src_copy + pos, step);
+                    if (part == NULL || !vm_list_push(vm, vm->temp_roots[r_list], vm_val_obj(part))) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         free(src_copy);
                         free(sep_copy);
                         vm_set_error(vm, "Out of memory.");
@@ -2020,8 +2502,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     if (memcmp(src_copy + pos, sep_copy, sep_len) == 0) {
                         uint32_t part_len = pos - part_start;
                         const char *part_ptr = (part_len > 0u) ? (src_copy + part_start) : "";
-                        EraStringObj *part = era_gc_alloc_string(&vm->heap, part_ptr, part_len, vm_scan_roots, vm);
-                        if (part == NULL || !era_list_push(&vm->heap, list, era_val_obj(&part->header))) {
+                        EraGenObj *part = vm_alloc_string(vm, part_ptr, part_len);
+                        if (part == NULL || !vm_list_push(vm, vm->temp_roots[r_list], vm_val_obj(part))) {
+                            vm_pop_temp_roots(vm, saved_roots);
                             free(src_copy);
                             free(sep_copy);
                             vm_set_error(vm, "Out of memory.");
@@ -2036,8 +2519,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 {
                     uint32_t part_len = src_len - part_start;
                     const char *part_ptr = (part_len > 0u) ? (src_copy + part_start) : "";
-                    EraStringObj *part = era_gc_alloc_string(&vm->heap, part_ptr, part_len, vm_scan_roots, vm);
-                    if (part == NULL || !era_list_push(&vm->heap, list, era_val_obj(&part->header))) {
+                    EraGenObj *part = vm_alloc_string(vm, part_ptr, part_len);
+                    if (part == NULL || !vm_list_push(vm, vm->temp_roots[r_list], vm_val_obj(part))) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         free(src_copy);
                         free(sep_copy);
                         vm_set_error(vm, "Out of memory.");
@@ -2046,73 +2530,76 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 }
             }
 
+            vm_set_obj(&regs[ins.a], vm->temp_roots[r_list]);
+            vm_pop_temp_roots(vm, saved_roots);
             free(src_copy);
             free(sep_copy);
             return true;
         }
         case 43: { /* _str_to_i64 */
-            const EraStringObj *src = require_string(vm, regs[c], "str_to_i64 requires non-null string.");
+            const VmStringData *src = require_string(vm, regs[c], "str_to_i64 requires non-null string.");
             if (src == NULL) return false;
             int64_t parsed = 0;
             if (!parse_strict_i64(src, &parsed)) {
                 vm_set_error(vm, "Invalid integer string.");
                 return false;
             }
-            regs[ins.a] = era_val_i64(parsed);
+            regs[ins.a] = vm_val_i64(parsed);
             return true;
         }
         case 44: { /* _str_is_f64 */
-            EraValue v = regs[c];
+            VmVal v = regs[c];
             if (v.kind == (uint8_t)ERA_VAL_OBJECT_REF && v.as.obj == NULL) {
-                regs[ins.a] = era_val_bool(false);
+                regs[ins.a] = vm_val_bool(false);
                 return true;
             }
-            const EraStringObj *src = require_string(vm, v, "str_is_f64 requires string.");
+            const VmStringData *src = require_string(vm, v, "str_is_f64 requires string.");
             if (src == NULL) return false;
             double parsed = 0.0;
-            regs[ins.a] = era_val_bool(parse_strict_f64(src, &parsed));
+            regs[ins.a] = vm_val_bool(parse_strict_f64(src, &parsed));
             return true;
         }
         case 45: { /* _str_to_f64 */
-            const EraStringObj *src = require_string(vm, regs[c], "str_to_f64 requires non-null string.");
+            const VmStringData *src = require_string(vm, regs[c], "str_to_f64 requires non-null string.");
             if (src == NULL) return false;
             double parsed = 0.0;
             if (!parse_strict_f64(src, &parsed)) {
                 vm_set_error(vm, "Invalid floating-point string.");
                 return false;
             }
-            regs[ins.a] = era_val_number(parsed);
+            regs[ins.a] = vm_val_number(parsed);
             return true;
         }
         case 46: { /* _str_is_i64 */
-            EraValue v = regs[c];
+            VmVal v = regs[c];
             if (v.kind == (uint8_t)ERA_VAL_OBJECT_REF && v.as.obj == NULL) {
-                regs[ins.a] = era_val_bool(false);
+                regs[ins.a] = vm_val_bool(false);
                 return true;
             }
-            const EraStringObj *src = require_string(vm, v, "str_is_i64 requires string.");
+            const VmStringData *src = require_string(vm, v, "str_is_i64 requires string.");
             if (src == NULL) return false;
             int64_t parsed = 0;
-            regs[ins.a] = era_val_bool(parse_strict_i64(src, &parsed));
+            regs[ins.a] = vm_val_bool(parse_strict_i64(src, &parsed));
             return true;
         }
         case 47: { /* _list_remove_at */
-            EraListObj *list = (EraListObj *)regs[c].as.obj;
+            EraGenObj *list = regs[c].as.obj;
             int32_t idx = regs[c + 1u].as.i32;
-            if (list == NULL || idx < 0 || (uint32_t)idx >= list->len) {
+            if (list == NULL || list->kind != (uint8_t)VM_OBJ_LIST ||
+                idx < 0 || (uint32_t)idx >= vm_list_hdr_const(list)->len) {
                 vm_set_error(vm, "List removeAt index out of range.");
                 return false;
             }
-            era_list_remove_at(&vm->heap, list, (uint32_t)idx);
+            vm_list_remove_at(vm, list, (uint32_t)idx);
             return true;
         }
         case 48: { /* _list_clear */
-            EraListObj *list = (EraListObj *)regs[c].as.obj;
-            if (list == NULL) {
+            EraGenObj *list = regs[c].as.obj;
+            if (list == NULL || list->kind != (uint8_t)VM_OBJ_LIST) {
                 vm_set_error(vm, "Null reference in list clear.");
                 return false;
             }
-            era_list_clear(&vm->heap, list);
+            vm_list_clear(list);
             return true;
         }
         case 49: { /* _sys_sleep_ms */
@@ -2157,9 +2644,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 tm_utc.tm_min,
                 tm_utc.tm_sec,
                 ms);
-            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_cstr(vm, buf);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 51: { /* _time_utc_part */
@@ -2185,14 +2672,14 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     vm_set_error(vm, "Invalid UTC time part index.");
                     return false;
             }
-            regs[ins.a] = era_val_i32(val);
+            regs[ins.a] = vm_val_i32(val);
             return true;
         }
         case 52: { /* _file_is_dir */
-            const EraStringObj *path = require_string(vm, regs[c], "file_is_dir requires non-null path.");
+            const VmStringData *path = require_string(vm, regs[c], "file_is_dir requires non-null path.");
             if (path == NULL) return false;
             if (memchr(path->data, '\0', path->byte_len) != NULL) {
-                regs[ins.a] = era_val_bool(false);
+                regs[ins.a] = vm_val_bool(false);
                 return true;
             }
 #if defined(__unix__) || defined(__APPLE__)
@@ -2201,11 +2688,11 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
 #else
             bool is_dir = false;
 #endif
-            regs[ins.a] = era_val_bool(is_dir);
+            regs[ins.a] = vm_val_bool(is_dir);
             return true;
         }
         case 53: { /* _file_list_dir */
-            const EraStringObj *path = require_string(vm, regs[c], "file_list_dir requires non-null path.");
+            const VmStringData *path = require_string(vm, regs[c], "file_list_dir requires non-null path.");
             if (path == NULL) return false;
             if (memchr(path->data, '\0', path->byte_len) != NULL) {
                 vm_set_error(vm, "File I/O error: path contains NUL byte.");
@@ -2285,7 +2772,8 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 qsort(names, count, sizeof(char *), cmp_cstr_ordinal);
             }
 
-            EraListObj *list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_OBJECT_REF, vm_scan_roots, vm);
+            uint32_t saved_roots = vm->temp_root_count;
+            EraGenObj *list = vm_alloc_list(vm, (uint8_t)ERA_VAL_OBJECT_REF);
             if (list == NULL) {
                 for (size_t i = 0u; i < count; i++) {
                     free(names[i]);
@@ -2294,21 +2782,13 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
-            regs[ins.a] = era_val_obj(&list->header);
+            uint32_t r_list = vm_push_temp_root(vm, list);
 
             for (size_t i = 0u; i < count; i++) {
                 size_t name_len = strlen(names[i]);
-                EraStringObj *entry_str = era_gc_alloc_string(&vm->heap, names[i], (uint32_t)name_len, vm_scan_roots, vm);
-                if (entry_str == NULL) {
-                    for (size_t k = 0u; k < count; k++) {
-                        free(names[k]);
-                    }
-                    free(names);
-                    vm_set_error(vm, "Out of memory.");
-                    return false;
-                }
-                EraListObj *cur_list = (EraListObj *)regs[ins.a].as.obj;
-                if (!era_list_push(&vm->heap, cur_list, era_val_obj(&entry_str->header))) {
+                EraGenObj *entry_str = vm_alloc_string(vm, names[i], (uint32_t)name_len);
+                if (entry_str == NULL || !vm_list_push(vm, vm->temp_roots[r_list], vm_val_obj(entry_str))) {
+                    vm_pop_temp_roots(vm, saved_roots);
                     for (size_t k = 0u; k < count; k++) {
                         free(names[k]);
                     }
@@ -2317,6 +2797,8 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     return false;
                 }
             }
+            vm_set_obj(&regs[ins.a], vm->temp_roots[r_list]);
+            vm_pop_temp_roots(vm, saved_roots);
             for (size_t i = 0u; i < count; i++) {
                 free(names[i]);
             }
@@ -2328,7 +2810,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
 #endif
         }
         case 54: { /* _file_make_dirs */
-            const EraStringObj *path = require_string(vm, regs[c], "file_make_dirs requires non-null path.");
+            const VmStringData *path = require_string(vm, regs[c], "file_make_dirs requires non-null path.");
             if (path == NULL) return false;
             if (memchr(path->data, '\0', path->byte_len) != NULL) {
                 vm_set_error(vm, "File I/O error: path contains NUL byte.");
@@ -2346,30 +2828,30 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             return false;
 #endif
         }
-        case 55: regs[ins.a] = era_val_number(cbrt(regs[c].as.number)); return true;
-        case 56: regs[ins.a] = era_val_number(hypot(regs[c].as.number, regs[c + 1u].as.number)); return true;
-        case 57: regs[ins.a] = era_val_number(asin(regs[c].as.number)); return true;
-        case 58: regs[ins.a] = era_val_number(acos(regs[c].as.number)); return true;
-        case 59: regs[ins.a] = era_val_number(atan(regs[c].as.number)); return true;
-        case 60: regs[ins.a] = era_val_i64((int64_t)time(NULL) * 1000LL); return true;
-        case 61: regs[ins.a] = era_val_i64((int64_t)(((double)clock() / (double)CLOCKS_PER_SEC) * 1e9)); return true;
+        case 55: regs[ins.a] = vm_val_number(cbrt(regs[c].as.number)); return true;
+        case 56: regs[ins.a] = vm_val_number(hypot(regs[c].as.number, regs[c + 1u].as.number)); return true;
+        case 57: regs[ins.a] = vm_val_number(asin(regs[c].as.number)); return true;
+        case 58: regs[ins.a] = vm_val_number(acos(regs[c].as.number)); return true;
+        case 59: regs[ins.a] = vm_val_number(atan(regs[c].as.number)); return true;
+        case 60: regs[ins.a] = vm_val_i64((int64_t)time(NULL) * 1000LL); return true;
+        case 61: regs[ins.a] = vm_val_i64((int64_t)(((double)clock() / (double)CLOCKS_PER_SEC) * 1e9)); return true;
         case 62: { /* _str_hash_code */
-            const EraStringObj *s = (const EraStringObj *)regs[c].as.obj;
-            regs[ins.a] = era_val_i32(s != NULL ? (int32_t)s->hash : 0);
+            const VmStringData *s = (regs[c].as.obj != NULL) ? vm_str_data_const(regs[c].as.obj) : NULL;
+            regs[ins.a] = vm_val_i32(s != NULL ? (int32_t)s->hash : 0);
             return true;
         }
         case 63: { /* _str_to_hex */
             char buf[32];
             snprintf(buf, sizeof(buf), "%" PRIx64, (uint64_t)regs[c].as.i64);
-            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, buf, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_cstr(vm, buf);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 64: { /* _regex_is_match */
-            const EraStringObj *text = require_string(vm, regs[c], "regex_is_match requires non-null text.");
+            const VmStringData *text = require_string(vm, regs[c], "regex_is_match requires non-null text.");
             if (text == NULL) return false;
-            const EraStringObj *pattern = require_string(vm, regs[c + 1u], "regex_is_match requires non-null pattern.");
+            const VmStringData *pattern = require_string(vm, regs[c + 1u], "regex_is_match requires non-null pattern.");
             if (pattern == NULL) return false;
             if (memchr(text->data, '\0', text->byte_len) != NULL) {
                 vm_set_error(vm, "regex_is_match text must not contain embedded NUL bytes.");
@@ -2410,9 +2892,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
 #endif
         }
         case 65: { /* _regex_find_all */
-            const EraStringObj *text = require_string(vm, regs[c], "regex_find_all requires non-null text.");
+            const VmStringData *text = require_string(vm, regs[c], "regex_find_all requires non-null text.");
             if (text == NULL) return false;
-            const EraStringObj *pattern = require_string(vm, regs[c + 1u], "regex_find_all requires non-null pattern.");
+            const VmStringData *pattern = require_string(vm, regs[c + 1u], "regex_find_all requires non-null pattern.");
             if (pattern == NULL) return false;
             if (memchr(text->data, '\0', text->byte_len) != NULL) {
                 vm_set_error(vm, "regex_find_all text must not contain embedded NUL bytes.");
@@ -2439,14 +2921,15 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             text_copy[text_len] = '\0';
 
-            EraListObj *list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_OBJECT_REF, vm_scan_roots, vm);
+            uint32_t saved_roots = vm->temp_root_count;
+            EraGenObj *list = vm_alloc_list(vm, (uint8_t)ERA_VAL_OBJECT_REF);
             if (list == NULL) {
                 free(text_copy);
                 regfree(&re);
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
-            vm_set_obj(&regs[ins.a], &list->header);
+            uint32_t r_list = vm_push_temp_root(vm, list);
 
             size_t offset = 0u;
             for (;;) {
@@ -2461,6 +2944,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     char msg[256];
                     regerror(rc, &re, reg_err, sizeof(reg_err));
                     snprintf(msg, sizeof(msg), "Regex execution error: %s", reg_err);
+                    vm_pop_temp_roots(vm, saved_roots);
                     free(text_copy);
                     regfree(&re);
                     vm_set_error(vm, msg);
@@ -2470,19 +2954,18 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 size_t m_end = offset + (size_t)pm.rm_eo;
                 size_t m_len = m_end - m_start;
                 if (m_len > (size_t)UINT32_MAX) {
+                    vm_pop_temp_roots(vm, saved_roots);
                     free(text_copy);
                     regfree(&re);
                     vm_set_error(vm, "Regex match exceeds maximum string length.");
                     return false;
                 }
-                EraStringObj *m_str = era_gc_alloc_string(
-                    &vm->heap,
+                EraGenObj *m_str = vm_alloc_string(
+                    vm,
                     (m_len > 0u) ? (text_copy + m_start) : "",
-                    (uint32_t)m_len,
-                    vm_scan_roots,
-                    vm);
-                EraListObj *cur_list = (EraListObj *)regs[ins.a].as.obj;
-                if (m_str == NULL || !era_list_push(&vm->heap, cur_list, era_val_obj(&m_str->header))) {
+                    (uint32_t)m_len);
+                if (m_str == NULL || !vm_list_push(vm, vm->temp_roots[r_list], vm_val_obj(m_str))) {
+                    vm_pop_temp_roots(vm, saved_roots);
                     free(text_copy);
                     regfree(&re);
                     vm_set_error(vm, "Out of memory.");
@@ -2497,6 +2980,8 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     offset = m_end;
                 }
             }
+            vm_set_obj(&regs[ins.a], vm->temp_roots[r_list]);
+            vm_pop_temp_roots(vm, saved_roots);
             free(text_copy);
             regfree(&re);
             return true;
@@ -2506,11 +2991,11 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
 #endif
         }
         case 66: { /* _regex_replace */
-            const EraStringObj *text = require_string(vm, regs[c], "regex_replace requires non-null text.");
+            const VmStringData *text = require_string(vm, regs[c], "regex_replace requires non-null text.");
             if (text == NULL) return false;
-            const EraStringObj *pattern = require_string(vm, regs[c + 1u], "regex_replace requires non-null pattern.");
+            const VmStringData *pattern = require_string(vm, regs[c + 1u], "regex_replace requires non-null pattern.");
             if (pattern == NULL) return false;
-            const EraStringObj *replacement = require_string(vm, regs[c + 2u], "regex_replace requires non-null replacement.");
+            const VmStringData *replacement = require_string(vm, regs[c + 2u], "regex_replace requires non-null replacement.");
             if (replacement == NULL) return false;
             if (memchr(text->data, '\0', text->byte_len) != NULL) {
                 vm_set_error(vm, "regex_replace text must not contain embedded NUL bytes.");
@@ -2589,18 +3074,16 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 }
             }
             regfree(&re);
-            EraStringObj *res = era_gc_alloc_string(
-                &vm->heap,
+            EraGenObj *res = vm_alloc_string(
+                vm,
                 (out_len > 0u) ? out_buf : "",
-                (uint32_t)out_len,
-                vm_scan_roots,
-                vm);
+                (uint32_t)out_len);
             free(out_buf);
             if (res == NULL) {
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
-            vm_set_obj(&regs[ins.a], &res->header);
+            vm_set_obj(&regs[ins.a], res);
             return true;
 #else
             vm_set_error(vm, "regex_replace is not supported on this platform.");
@@ -2608,9 +3091,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
 #endif
         }
         case 67: { /* _regex_split */
-            const EraStringObj *text = require_string(vm, regs[c], "regex_split requires non-null text.");
+            const VmStringData *text = require_string(vm, regs[c], "regex_split requires non-null text.");
             if (text == NULL) return false;
-            const EraStringObj *pattern = require_string(vm, regs[c + 1u], "regex_split requires non-null pattern.");
+            const VmStringData *pattern = require_string(vm, regs[c + 1u], "regex_split requires non-null pattern.");
             if (pattern == NULL) return false;
             if (memchr(text->data, '\0', text->byte_len) != NULL) {
                 vm_set_error(vm, "regex_split text must not contain embedded NUL bytes.");
@@ -2637,14 +3120,15 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             text_copy[text_len] = '\0';
 
-            EraListObj *list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_OBJECT_REF, vm_scan_roots, vm);
+            uint32_t saved_roots = vm->temp_root_count;
+            EraGenObj *list = vm_alloc_list(vm, (uint8_t)ERA_VAL_OBJECT_REF);
             if (list == NULL) {
                 free(text_copy);
                 regfree(&re);
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
-            vm_set_obj(&regs[ins.a], &list->header);
+            uint32_t r_list = vm_push_temp_root(vm, list);
 
             size_t part_start = 0u;
             size_t offset = 0u;
@@ -2660,6 +3144,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     char msg[256];
                     regerror(rc, &re, reg_err, sizeof(reg_err));
                     snprintf(msg, sizeof(msg), "Regex execution error: %s", reg_err);
+                    vm_pop_temp_roots(vm, saved_roots);
                     free(text_copy);
                     regfree(&re);
                     vm_set_error(vm, msg);
@@ -2669,14 +3154,12 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 size_t m_end = offset + (size_t)pm.rm_eo;
                 size_t m_len = m_end - m_start;
                 size_t part_len = m_start - part_start;
-                EraStringObj *part = era_gc_alloc_string(
-                    &vm->heap,
+                EraGenObj *part = vm_alloc_string(
+                    vm,
                     (part_len > 0u) ? (text_copy + part_start) : "",
-                    (uint32_t)part_len,
-                    vm_scan_roots,
-                    vm);
-                EraListObj *cur_list = (EraListObj *)regs[ins.a].as.obj;
-                if (part == NULL || !era_list_push(&vm->heap, cur_list, era_val_obj(&part->header))) {
+                    (uint32_t)part_len);
+                if (part == NULL || !vm_list_push(vm, vm->temp_roots[r_list], vm_val_obj(part))) {
+                    vm_pop_temp_roots(vm, saved_roots);
                     free(text_copy);
                     regfree(&re);
                     vm_set_error(vm, "Out of memory.");
@@ -2694,20 +3177,20 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             {
                 size_t tail_len = (size_t)text_len - part_start;
-                EraStringObj *tail = era_gc_alloc_string(
-                    &vm->heap,
+                EraGenObj *tail = vm_alloc_string(
+                    vm,
                     (tail_len > 0u) ? (text_copy + part_start) : "",
-                    (uint32_t)tail_len,
-                    vm_scan_roots,
-                    vm);
-                EraListObj *cur_list = (EraListObj *)regs[ins.a].as.obj;
-                if (tail == NULL || !era_list_push(&vm->heap, cur_list, era_val_obj(&tail->header))) {
+                    (uint32_t)tail_len);
+                if (tail == NULL || !vm_list_push(vm, vm->temp_roots[r_list], vm_val_obj(tail))) {
+                    vm_pop_temp_roots(vm, saved_roots);
                     free(text_copy);
                     regfree(&re);
                     vm_set_error(vm, "Out of memory.");
                     return false;
                 }
             }
+            vm_set_obj(&regs[ins.a], vm->temp_roots[r_list]);
+            vm_pop_temp_roots(vm, saved_roots);
             free(text_copy);
             regfree(&re);
             return true;
@@ -2717,29 +3200,29 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
 #endif
         }
         case 68: { /* _sec_sha256 */
-            const EraStringObj *src = require_string(vm, regs[c], "sec_sha256 requires non-null input.");
+            const VmStringData *src = require_string(vm, regs[c], "sec_sha256 requires non-null input.");
             if (src == NULL) return false;
             char hex[65];
             sha256_hex_digest((const uint8_t *)src->data, (size_t)src->byte_len, hex);
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, hex, 64u, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, hex, 64u);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 69: { /* _sec_sha512 */
-            const EraStringObj *src = require_string(vm, regs[c], "sec_sha512 requires non-null input.");
+            const VmStringData *src = require_string(vm, regs[c], "sec_sha512 requires non-null input.");
             if (src == NULL) return false;
             char hex[129];
             sha512_hex_digest((const uint8_t *)src->data, (size_t)src->byte_len, hex);
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, hex, 128u, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, hex, 128u);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 70: { /* _sec_hmac_sha256 */
-            const EraStringObj *key = require_string(vm, regs[c], "sec_hmac_sha256 requires non-null key.");
+            const VmStringData *key = require_string(vm, regs[c], "sec_hmac_sha256 requires non-null key.");
             if (key == NULL) return false;
-            const EraStringObj *msg = require_string(vm, regs[c + 1u], "sec_hmac_sha256 requires non-null message.");
+            const VmStringData *msg = require_string(vm, regs[c + 1u], "sec_hmac_sha256 requires non-null message.");
             if (msg == NULL) return false;
             char hex[65];
             hmac_sha256_hex_digest(
@@ -2748,19 +3231,19 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 (const uint8_t *)msg->data,
                 (size_t)msg->byte_len,
                 hex);
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, hex, 64u, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, hex, 64u);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 71: { /* _sec_base64_encode */
-            const EraStringObj *src = require_string(vm, regs[c], "sec_base64_encode requires non-null input.");
+            const VmStringData *src = require_string(vm, regs[c], "sec_base64_encode requires non-null input.");
             if (src == NULL) return false;
             size_t in_len = (size_t)src->byte_len;
             if (in_len == 0u) {
-                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                EraGenObj *empty = vm_alloc_string(vm, "", 0u);
                 if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&empty->header);
+                regs[ins.a] = vm_val_obj(empty);
                 return true;
             }
             size_t groups = (in_len - 1u) / 3u + 1u;
@@ -2772,14 +3255,14 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             char *encoded = (char *)malloc(out_len);
             if (encoded == NULL) { vm_set_error(vm, "Out of memory."); return false; }
             base64_encode((const uint8_t *)src->data, in_len, encoded);
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, encoded, (uint32_t)out_len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, encoded, (uint32_t)out_len);
             free(encoded);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 72: { /* _sec_base64_decode */
-            const EraStringObj *src = require_string(vm, regs[c], "sec_base64_decode requires non-null input.");
+            const VmStringData *src = require_string(vm, regs[c], "sec_base64_decode requires non-null input.");
             if (src == NULL) return false;
             size_t in_len = (size_t)src->byte_len;
             size_t non_ws = 0u;
@@ -2789,9 +3272,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 }
             }
             if (non_ws == 0u) {
-                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                EraGenObj *empty = vm_alloc_string(vm, "", 0u);
                 if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&empty->header);
+                regs[ins.a] = vm_val_obj(empty);
                 return true;
             }
             if ((non_ws % 4u) != 0u) {
@@ -2857,10 +3340,10 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, "Invalid Base64 string.");
                 return false;
             }
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, (const char *)decoded, (uint32_t)out_len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, (const char *)decoded, (uint32_t)out_len);
             free(decoded);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 73: { /* _sec_uuid_v4 */
@@ -2882,9 +3365,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 uuid[pos++] = hex_digits[raw[i] & 0x0Fu];
             }
             uuid[pos] = '\0';
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, uuid, 36u, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, uuid, 36u);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 74: { /* _sec_random_hex */
@@ -2900,9 +3383,9 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 return false;
             }
             if (count == 0) {
-                EraStringObj *empty = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                EraGenObj *empty = vm_alloc_string(vm, "", 0u);
                 if (empty == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&empty->header);
+                regs[ins.a] = vm_val_obj(empty);
                 return true;
             }
             size_t byte_len = (size_t)count;
@@ -2922,10 +3405,10 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             }
             bytes_to_lower_hex(raw, byte_len, hex);
             free(raw);
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, hex, (uint32_t)hex_len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, hex, (uint32_t)hex_len);
             free(hex);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 75: /* _compiler_check_source */
@@ -2954,15 +3437,15 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 buf[len++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
                 buf[len++] = (char)(0x80u | (cp & 0x3Fu));
             }
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, buf, len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, buf, len);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 79: { /* _nebula_open */
-            const EraStringObj *nebula_id = require_string(vm, regs[c], "_nebula_open requires non-null nebulaId.");
+            const VmStringData *nebula_id = require_string(vm, regs[c], "_nebula_open requires non-null nebulaId.");
             if (nebula_id == NULL) return false;
-            const EraStringObj *config_json = NULL;
+            const VmStringData *config_json = NULL;
             if (regs[c + 1u].kind != (uint8_t)ERA_VAL_OBJECT_REF || regs[c + 1u].as.obj != NULL) {
                 config_json = require_string(vm, regs[c + 1u], "_nebula_open requires string configJson.");
                 if (config_json == NULL) return false;
@@ -2990,14 +3473,14 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_nebula_error(vm, host, st);
                 return false;
             }
-            regs[ins.a] = era_val_i64((int64_t)handle);
+            regs[ins.a] = vm_val_i64((int64_t)handle);
             return true;
         }
         case 80: { /* _nebula_call */
             EraNebulaHandle handle = (EraNebulaHandle)regs[c].as.i64;
-            const EraStringObj *op = require_string(vm, regs[c + 1u], "_nebula_call requires non-null op.");
+            const VmStringData *op = require_string(vm, regs[c + 1u], "_nebula_call requires non-null op.");
             if (op == NULL) return false;
-            const EraStringObj *args_json = NULL;
+            const VmStringData *args_json = NULL;
             if (regs[c + 2u].kind != (uint8_t)ERA_VAL_OBJECT_REF || regs[c + 2u].as.obj != NULL) {
                 args_json = require_string(vm, regs[c + 2u], "_nebula_call requires string argsJson.");
                 if (args_json == NULL) return false;
@@ -3026,20 +3509,20 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_nebula_error(vm, host, st);
                 return false;
             }
-            EraStringObj *out_str = NULL;
+            EraGenObj *out_str = NULL;
             switch (res.kind) {
                 case ERA_NEBULA_VAL_NULL:
-                    out_str = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                    out_str = vm_alloc_string(vm, "", 0u);
                     break;
                 case ERA_NEBULA_VAL_BOOL: {
                     const char *bstr = res.as.b ? "true" : "false";
-                    out_str = era_gc_alloc_string(&vm->heap, bstr, (uint32_t)strlen(bstr), vm_scan_roots, vm);
+                    out_str = vm_alloc_string(vm, bstr, (uint32_t)strlen(bstr));
                     break;
                 }
                 case ERA_NEBULA_VAL_I64: {
                     char buf[32];
                     int n = snprintf(buf, sizeof(buf), "%" PRId64, res.as.i64);
-                    out_str = (n >= 0) ? era_gc_alloc_string(&vm->heap, buf, (uint32_t)n, vm_scan_roots, vm) : NULL;
+                    out_str = (n >= 0) ? vm_alloc_string(vm, buf, (uint32_t)n) : NULL;
                     break;
                 }
                 case ERA_NEBULA_VAL_F64: {
@@ -3052,13 +3535,13 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     } else {
                         n = snprintf(buf, sizeof(buf), "%.17g", res.as.f64);
                     }
-                    out_str = (n >= 0) ? era_gc_alloc_string(&vm->heap, buf, (uint32_t)n, vm_scan_roots, vm) : NULL;
+                    out_str = (n >= 0) ? vm_alloc_string(vm, buf, (uint32_t)n) : NULL;
                     break;
                 }
                 case ERA_NEBULA_VAL_HANDLE: {
                     char buf[32];
                     int n = snprintf(buf, sizeof(buf), "%" PRIu64, (uint64_t)res.as.handle);
-                    out_str = (n >= 0) ? era_gc_alloc_string(&vm->heap, buf, (uint32_t)n, vm_scan_roots, vm) : NULL;
+                    out_str = (n >= 0) ? vm_alloc_string(vm, buf, (uint32_t)n) : NULL;
                     break;
                 }
                 case ERA_NEBULA_VAL_UTF8: {
@@ -3069,7 +3552,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                         return false;
                     }
                     const char *ptr = (res.as.utf8.len > 0u) ? res.as.utf8.data : "";
-                    out_str = era_gc_alloc_string(&vm->heap, ptr, (uint32_t)res.as.utf8.len, vm_scan_roots, vm);
+                    out_str = vm_alloc_string(vm, ptr, (uint32_t)res.as.utf8.len);
                     break;
                 }
                 case ERA_NEBULA_VAL_BYTES:
@@ -3084,16 +3567,16 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
-            regs[ins.a] = era_val_obj(&out_str->header);
+            regs[ins.a] = vm_val_obj(out_str);
             return true;
         }
         case 81: { /* _nebula_call_bin */
             EraNebulaHandle handle = (EraNebulaHandle)regs[c].as.i64;
-            const EraStringObj *op = require_string(vm, regs[c + 1u], "_nebula_call_bin requires non-null op.");
+            const VmStringData *op = require_string(vm, regs[c + 1u], "_nebula_call_bin requires non-null op.");
             if (op == NULL) return false;
-            const EraListObj *input_list = require_list(vm, regs[c + 2u], "_nebula_call_bin requires List<double> data.");
+            const EraGenObj *input_list = require_list(vm, regs[c + 2u], "_nebula_call_bin requires List<double> data.");
             if (input_list == NULL) return false;
-            const EraStringObj *meta_json = NULL;
+            const VmStringData *meta_json = NULL;
             if (regs[c + 3u].kind != (uint8_t)ERA_VAL_OBJECT_REF || regs[c + 3u].as.obj != NULL) {
                 meta_json = require_string(vm, regs[c + 3u], "_nebula_call_bin requires string metaJson.");
                 if (meta_json == NULL) return false;
@@ -3107,11 +3590,12 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, "_nebula_call_bin op must not contain embedded NUL bytes.");
                 return false;
             }
-            if (input_list->elem_kind != (uint8_t)ERA_VAL_NUMBER) {
+            const VmListHeader *in_hdr = vm_list_hdr_const(input_list);
+            if (in_hdr->elem_kind != (uint8_t)ERA_VAL_NUMBER) {
                 vm_set_error(vm, "_nebula_call_bin requires List<double> data.");
                 return false;
             }
-            size_t in_len = (size_t)input_list->len;
+            size_t in_len = (size_t)in_hdr->len;
             double *in_buf = NULL;
             if (in_len > 0u) {
                 if (in_len > SIZE_MAX / sizeof(double)) {
@@ -3124,12 +3608,13 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     return false;
                 }
                 for (size_t i = 0u; i < in_len; i++) {
-                    if (input_list->items[i].kind != (uint8_t)ERA_VAL_NUMBER) {
+                    VmVal elem = vm_list_get_elem(input_list, (uint32_t)i);
+                    if (elem.kind != (uint8_t)ERA_VAL_NUMBER) {
                         free(in_buf);
                         vm_set_error(vm, "_nebula_call_bin requires List<double> data.");
                         return false;
                     }
-                    in_buf[i] = input_list->items[i].as.number;
+                    in_buf[i] = elem.as.number;
                 }
             }
             int64_t shape[1];
@@ -3162,31 +3647,36 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_nebula_error(vm, host, st);
                 return false;
             }
-            EraListObj *out_list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_NUMBER, vm_scan_roots, vm);
+            uint32_t saved_roots = vm->temp_root_count;
+            EraGenObj *out_list = vm_alloc_list(vm, (uint8_t)ERA_VAL_NUMBER);
             if (out_list == NULL) {
                 era_nebula_val_release(&res);
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
+            uint32_t r_list = vm_push_temp_root(vm, out_list);
             switch (res.kind) {
                 case ERA_NEBULA_VAL_NULL:
                     break;
                 case ERA_NEBULA_VAL_F64:
-                    if (!era_list_push(&vm->heap, out_list, era_val_number(res.as.f64))) {
+                    if (!vm_list_push(vm, vm->temp_roots[r_list], vm_val_number(res.as.f64))) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         era_nebula_val_release(&res);
                         vm_set_error(vm, "Out of memory growing list.");
                         return false;
                     }
                     break;
                 case ERA_NEBULA_VAL_I64:
-                    if (!era_list_push(&vm->heap, out_list, era_val_number((double)res.as.i64))) {
+                    if (!vm_list_push(vm, vm->temp_roots[r_list], vm_val_number((double)res.as.i64))) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         era_nebula_val_release(&res);
                         vm_set_error(vm, "Out of memory growing list.");
                         return false;
                     }
                     break;
                 case ERA_NEBULA_VAL_BOOL:
-                    if (!era_list_push(&vm->heap, out_list, era_val_number(res.as.b ? 1.0 : 0.0))) {
+                    if (!vm_list_push(vm, vm->temp_roots[r_list], vm_val_number(res.as.b ? 1.0 : 0.0))) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         era_nebula_val_release(&res);
                         vm_set_error(vm, "Out of memory growing list.");
                         return false;
@@ -3195,12 +3685,14 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 case ERA_NEBULA_VAL_BYTES: {
                     if ((res.as.bytes.len % sizeof(double)) != 0u ||
                         (res.as.bytes.data == NULL && res.as.bytes.len > 0u)) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         era_nebula_val_release(&res);
                         vm_set_error(vm, "Nebula call_bin returned byte buffer not aligned to float64 elements.");
                         return false;
                     }
                     size_t count = res.as.bytes.len / sizeof(double);
                     if (count > (size_t)UINT32_MAX) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         era_nebula_val_release(&res);
                         vm_set_error(vm, "Nebula call_bin byte buffer element count overflow.");
                         return false;
@@ -3208,7 +3700,8 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     for (size_t i = 0u; i < count; i++) {
                         double elem = 0.0;
                         memcpy(&elem, res.as.bytes.data + i * sizeof(double), sizeof(double));
-                        if (!era_list_push(&vm->heap, out_list, era_val_number(elem))) {
+                        if (!vm_list_push(vm, vm->temp_roots[r_list], vm_val_number(elem))) {
+                            vm_pop_temp_roots(vm, saved_roots);
                             era_nebula_val_release(&res);
                             vm_set_error(vm, "Out of memory growing list.");
                             return false;
@@ -3218,6 +3711,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 }
                 case ERA_NEBULA_VAL_TENSOR: {
                     if (res.as.tensor == NULL) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         era_nebula_val_release(&res);
                         vm_set_error(vm, "Nebula call_bin returned null tensor.");
                         return false;
@@ -3229,6 +3723,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                         t->dtype.code != (uint8_t)ERA_DL_FLOAT ||
                         t->dtype.bits != 64u ||
                         t->dtype.lanes != 1u) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         era_nebula_val_release(&res);
                         vm_set_error(vm, "Nebula call_bin returned unsupported tensor format (expected contiguous CPU float64).");
                         return false;
@@ -3236,6 +3731,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     size_t count = 0u;
                     dl_st = era_dl_tensor_element_count(t, &count);
                     if (dl_st != ERA_DL_OK || count > (size_t)UINT32_MAX) {
+                        vm_pop_temp_roots(vm, saved_roots);
                         era_nebula_val_release(&res);
                         vm_set_error(vm, "Nebula call_bin tensor element count overflow.");
                         return false;
@@ -3245,7 +3741,8 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                         for (size_t i = 0u; i < count; i++) {
                             double elem = 0.0;
                             memcpy(&elem, base + i * sizeof(double), sizeof(double));
-                            if (!era_list_push(&vm->heap, out_list, era_val_number(elem))) {
+                            if (!vm_list_push(vm, vm->temp_roots[r_list], vm_val_number(elem))) {
+                                vm_pop_temp_roots(vm, saved_roots);
                                 era_nebula_val_release(&res);
                                 vm_set_error(vm, "Out of memory growing list.");
                                 return false;
@@ -3255,12 +3752,14 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                     break;
                 }
                 default:
+                    vm_pop_temp_roots(vm, saved_roots);
                     era_nebula_val_release(&res);
                     vm_set_error(vm, "Nebula call_bin returned unsupported value kind.");
                     return false;
             }
             era_nebula_val_release(&res);
-            regs[ins.a] = era_val_obj(&out_list->header);
+            vm_set_obj(&regs[ins.a], vm->temp_roots[r_list]);
+            vm_pop_temp_roots(vm, saved_roots);
             return true;
         }
         case 82: { /* _nebula_close */
@@ -3278,7 +3777,7 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             return true;
         }
         case 83: { /* _nebula_info */
-            const EraStringObj *nebula_id = require_string(vm, regs[c], "_nebula_info requires non-null nebulaId.");
+            const VmStringData *nebula_id = require_string(vm, regs[c], "_nebula_info requires non-null nebulaId.");
             if (nebula_id == NULL) return false;
             EraNebulaHost *host = vm->opts.nebula_host;
             if (host == NULL) {
@@ -3322,24 +3821,24 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
                 vm_set_error(vm, "Nebula info exceeds maximum string length.");
                 return false;
             }
-            EraStringObj *s = era_gc_alloc_string(&vm->heap, buf, (uint32_t)info_len, vm_scan_roots, vm);
+            EraGenObj *s = vm_alloc_string(vm, buf, (uint32_t)info_len);
             free(buf);
             if (s == NULL) {
                 vm_set_error(vm, "Out of memory.");
                 return false;
             }
-            regs[ins.a] = era_val_obj(&s->header);
+            regs[ins.a] = vm_val_obj(s);
             return true;
         }
         case 84: { /* _nebula_available */
-            const EraStringObj *nebula_id = require_string(vm, regs[c], "_nebula_available requires non-null nebulaId.");
+            const VmStringData *nebula_id = require_string(vm, regs[c], "_nebula_available requires non-null nebulaId.");
             if (nebula_id == NULL) return false;
             EraNebulaHost *host = vm->opts.nebula_host;
             if (host == NULL || memchr(nebula_id->data, '\0', (size_t)nebula_id->byte_len) != NULL) {
-                regs[ins.a] = era_val_bool(false);
+                regs[ins.a] = vm_val_bool(false);
                 return true;
             }
-            regs[ins.a] = era_val_bool(era_nebula_available(host, nebula_id->data));
+            regs[ins.a] = vm_val_bool(era_nebula_available(host, nebula_id->data));
             return true;
         }
         default: {
@@ -3374,12 +3873,33 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
     if (vm.opts.max_steps == 0u) vm.opts.max_steps = ERA_VM_DEFAULT_MAX_STEPS;
     FILE *out = vm.opts.stdout_file != NULL ? vm.opts.stdout_file : stdout;
 
-    era_gc_init(&vm.heap, vm.opts.max_heap_bytes, vm.opts.gc_stress, vm.opts.verify_heap);
+    EraGenConfig gc_cfg = era_gen_config_default();
+    if (vm.opts.max_heap_bytes > 0u) {
+        gc_cfg.max_heap_bytes = vm.opts.max_heap_bytes;
+    }
+    if (vm.opts.gc_nursery_bytes > 0u) {
+        gc_cfg.nursery_bytes = vm.opts.gc_nursery_bytes;
+        if (gc_cfg.nursery_bytes < gc_cfg.min_nursery_bytes) {
+            gc_cfg.min_nursery_bytes = gc_cfg.nursery_bytes;
+        }
+        if (gc_cfg.nursery_bytes > gc_cfg.max_nursery_bytes) {
+            gc_cfg.max_nursery_bytes = gc_cfg.nursery_bytes;
+        }
+    }
+    gc_cfg.adaptive_enabled = vm.opts.gc_adaptive_set ? vm.opts.gc_adaptive : true;
+    gc_cfg.stress_mode = vm.opts.gc_stress;
+
+    if (!era_gen_init(&vm.heap, &gc_cfg)) {
+        out_result->ok = false;
+        out_result->exit_code = 1;
+        snprintf(out_result->error_message, sizeof(out_result->error_message), "Out of memory initializing generational heap.");
+        return false;
+    }
 
     if (!push_frame(&vm, (uint32_t)module->entry_func_index, false, 0u, NULL, 0u, 0u)) {
         out_result->ok = false;
         snprintf(out_result->error_message, sizeof(out_result->error_message), "%s", vm.error_msg);
-        era_gc_free(&vm.heap);
+        era_gen_free(&vm.heap);
         free(vm.reg_stack);
         free(vm.frames);
         return false;
@@ -3409,7 +3929,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
     const uint64_t max_steps = vm.opts.max_steps;
     uint64_t steps = vm.steps;
     CallFrame *cf = NULL;
-    EraValue *regs = NULL;
+    VmVal *regs = NULL;
     uint32_t code_offset = 0u;
     uint32_t code_length = 0u;
     uint32_t ip_rel = 0u;
@@ -3659,18 +4179,18 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(LOADS) {
                 uint32_t sym_idx = module->constants[ins.b].as.string_sym_idx;
                 const EraSymbol *sym = &module->symbols[sym_idx];
-                VM_SYNC_FRAME();
-                EraStringObj *s = era_gc_alloc_string(&vm.heap, sym->data, sym->byte_len, vm_scan_roots, &vm);
+                EraGenObj *s = vm_alloc_string(&vm, sym->data, sym->byte_len);
                 if (s == NULL) {
+                    VM_SYNC_FRAME();
                     vm_set_error(&vm, "Out of memory.");
                     goto vm_exit;
                 }
-                vm_set_obj(&regs[ins.a], &s->header);
+                vm_set_obj(&regs[ins.a], s);
                 VM_DISPATCH();
             }
             VM_OP(STRCONCAT) {
-                const EraStringObj *a = (const EraStringObj *)regs[ins.b].as.obj;
-                const EraStringObj *b = (const EraStringObj *)regs[ins.c].as.obj;
+                const VmStringData *a = (regs[ins.b].as.obj != NULL) ? vm_str_data_const(regs[ins.b].as.obj) : NULL;
+                const VmStringData *b = (regs[ins.c].as.obj != NULL) ? vm_str_data_const(regs[ins.c].as.obj) : NULL;
                 uint32_t la = (a != NULL) ? a->byte_len : 0u;
                 uint32_t lb = (b != NULL) ? b->byte_len : 0u;
                 if (lb > UINT32_MAX - la) {
@@ -3689,38 +4209,39 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 if (la > 0u) memcpy(tmp, a->data, la);
                 if (lb > 0u) memcpy(tmp + la, b->data, lb);
                 tmp[total] = '\0';
-                VM_SYNC_FRAME();
-                EraStringObj *s = era_gc_alloc_string(&vm.heap, tmp, total, vm_scan_roots, &vm);
+                EraGenObj *s = vm_alloc_string(&vm, tmp, total);
                 if (tmp != stack_buf) free(tmp);
                 if (s == NULL) {
+                    VM_SYNC_FRAME();
                     vm_set_error(&vm, "Out of memory.");
                     goto vm_exit;
                 }
-                vm_set_obj(&regs[ins.a], &s->header);
+                vm_set_obj(&regs[ins.a], s);
                 VM_DISPATCH();
             }
             VM_OP(STRLEN) {
-                const EraStringObj *s = (const EraStringObj *)regs[ins.b].as.obj;
-                if (s == NULL) {
+                const EraGenObj *s_obj = regs[ins.b].as.obj;
+                if (s_obj == NULL) {
                     VM_SYNC_FRAME();
                     vm_trap(&vm, "NullReferenceError", "Null reference: cannot read length of null string.");
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
-                vm_set_num(&regs[ins.a], (double)s->byte_len);
+                vm_set_num(&regs[ins.a], (double)vm_str_data_const(s_obj)->byte_len);
                 VM_DISPATCH();
             }
             VM_OP(STRBYTE) {
-                const EraStringObj *s = (const EraStringObj *)regs[ins.b].as.obj;
+                const EraGenObj *s_obj = regs[ins.b].as.obj;
                 int64_t idx = (int64_t)regs[ins.c].as.number;
-                if (s == NULL) {
+                if (s_obj == NULL) {
                     VM_SYNC_FRAME();
                     vm_trap(&vm, "NullReferenceError", "Null reference in STRBYTE.");
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
+                const VmStringData *s = vm_str_data_const(s_obj);
                 if (idx < 0 || (uint64_t)idx >= s->byte_len) {
                     VM_SYNC_FRAME();
                     vm_trap(&vm, "IndexOutOfBoundsError", "String index out of range.");
@@ -3732,48 +4253,49 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 VM_DISPATCH();
             }
             VM_OP(STRSLICE) {
-                const EraStringObj *s = (const EraStringObj *)regs[ins.b].as.obj;
+                EraGenObj *s_obj = regs[ins.b].as.obj;
                 int64_t start = (int64_t)regs[ins.c].as.number;
                 int64_t len = (int64_t)regs[ins.c + 1u].as.number;
-                if (s == NULL) {
+                if (s_obj == NULL) {
                     VM_SYNC_FRAME();
                     vm_trap(&vm, "NullReferenceError", "Null reference in STRSLICE.");
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
+                const VmStringData *s = vm_str_data_const(s_obj);
                 if (start < 0 || len < 0 || (uint64_t)start > s->byte_len || (uint64_t)len > (s->byte_len - (uint64_t)start)) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "String slice range out of bounds.");
                     goto vm_exit;
                 }
-                VM_SYNC_FRAME();
-                EraStringObj *sub = era_gc_alloc_string(&vm.heap, s->data + start, (uint32_t)len, vm_scan_roots, &vm);
+                EraGenObj *sub = vm_alloc_string_slice(&vm, s_obj, (uint32_t)start, (uint32_t)len);
                 if (sub == NULL) {
+                    VM_SYNC_FRAME();
                     vm_set_error(&vm, "Out of memory.");
                     goto vm_exit;
                 }
-                vm_set_obj(&regs[ins.a], &sub->header);
+                vm_set_obj(&regs[ins.a], sub);
                 VM_DISPATCH();
             }
             VM_OP(NEWLIST) {
-                VM_SYNC_FRAME();
-                EraListObj *list = era_gc_alloc_list(&vm.heap, ins.aux, vm_scan_roots, &vm);
+                EraGenObj *list = vm_alloc_list(&vm, ins.aux);
                 if (list == NULL) {
+                    VM_SYNC_FRAME();
                     vm_set_error(&vm, "Out of memory.");
                     goto vm_exit;
                 }
-                vm_set_obj(&regs[ins.a], &list->header);
+                vm_set_obj(&regs[ins.a], list);
                 VM_DISPATCH();
             }
             VM_OP(LISTADD) {
-                EraListObj *list = (EraListObj *)regs[ins.a].as.obj;
+                EraGenObj *list = regs[ins.a].as.obj;
                 if (list == NULL) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Null reference in LISTADD.");
                     goto vm_exit;
                 }
-                if (!era_list_push(&vm.heap, list, regs[ins.b])) {
+                if (!vm_list_push(&vm, list, regs[ins.b])) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Out of memory growing list.");
                     goto vm_exit;
@@ -3781,7 +4303,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 VM_DISPATCH();
             }
             VM_OP(LISTGET) {
-                const EraListObj *list = (const EraListObj *)regs[ins.b].as.obj;
+                const EraGenObj *list = regs[ins.b].as.obj;
                 int64_t idx = (int64_t)regs[ins.c].as.number;
                 if (list == NULL) {
                     VM_SYNC_FRAME();
@@ -3790,20 +4312,21 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
-                if (idx < 0 || (uint64_t)idx >= list->len) {
+                const VmListHeader *hdr = vm_list_hdr_const(list);
+                if (idx < 0 || (uint64_t)idx >= hdr->len) {
                     char msg[96];
-                    snprintf(msg, sizeof(msg), "List index out of range: index %" PRId64 ", list size %" PRIu32 ".", idx, list->len);
+                    snprintf(msg, sizeof(msg), "List index out of range: index %" PRId64 ", list size %" PRIu32 ".", idx, hdr->len);
                     VM_SYNC_FRAME();
                     vm_trap(&vm, "IndexOutOfBoundsError", msg);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
-                regs[ins.a] = list->items[idx];
+                regs[ins.a] = vm_list_get_elem(list, (uint32_t)idx);
                 VM_DISPATCH();
             }
             VM_OP(LISTSET) {
-                EraListObj *list = (EraListObj *)regs[ins.a].as.obj;
+                EraGenObj *list = regs[ins.a].as.obj;
                 int64_t idx = (int64_t)regs[ins.b].as.number;
                 if (list == NULL) {
                     VM_SYNC_FRAME();
@@ -3812,68 +4335,69 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
-                if (idx < 0 || (uint64_t)idx >= list->len) {
+                const VmListHeader *hdr = vm_list_hdr_const(list);
+                if (idx < 0 || (uint64_t)idx >= hdr->len) {
                     char msg[96];
-                    snprintf(msg, sizeof(msg), "List index out of range: index %" PRId64 ", list size %" PRIu32 ".", idx, list->len);
+                    snprintf(msg, sizeof(msg), "List index out of range: index %" PRId64 ", list size %" PRIu32 ".", idx, hdr->len);
                     VM_SYNC_FRAME();
                     vm_trap(&vm, "IndexOutOfBoundsError", msg);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
-                list->items[idx] = regs[ins.c];
+                vm_list_set_elem(&vm, list, (uint32_t)idx, regs[ins.c]);
                 VM_DISPATCH();
             }
             VM_OP(LISTLEN) {
-                const EraListObj *list = (const EraListObj *)regs[ins.b].as.obj;
+                const EraGenObj *list = regs[ins.b].as.obj;
                 if (list == NULL) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Null reference in LISTLEN.");
                     goto vm_exit;
                 }
-                vm_set_num(&regs[ins.a], (double)list->len);
+                vm_set_num(&regs[ins.a], (double)vm_list_hdr_const(list)->len);
                 VM_DISPATCH();
             }
             VM_OP(NEWOBJ) {
                 const EraTypeDesc *td = &module->types[ins.b];
-                VM_SYNC_FRAME();
-                EraInstanceObj *inst = era_gc_alloc_instance(&vm.heap, ins.b, td->field_count, vm_scan_roots, &vm);
+                EraGenObj *inst = vm_alloc_instance(&vm, ins.b, td->field_count);
                 if (inst == NULL) {
+                    VM_SYNC_FRAME();
                     vm_set_error(&vm, "Out of memory.");
                     goto vm_exit;
                 }
                 for (uint32_t f = 0u; f < td->field_count; f++) {
-                    inst->fields[f] = default_value_for_kind(td->fields[f].kind);
+                    vm_inst_set_field(&vm, inst, f, default_value_for_kind(td->fields[f].kind));
                 }
-                vm_set_obj(&regs[ins.a], &inst->header);
+                vm_set_obj(&regs[ins.a], inst);
                 VM_DISPATCH();
             }
             VM_OP(GETFIELD) {
-                const EraInstanceObj *inst = (const EraInstanceObj *)regs[ins.b].as.obj;
+                const EraGenObj *inst = regs[ins.b].as.obj;
                 if (inst == NULL) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Null reference: cannot read field.");
                     goto vm_exit;
                 }
-                regs[ins.a] = inst->fields[ins.c];
+                regs[ins.a] = vm_inst_get_field(inst, ins.c);
                 VM_DISPATCH();
             }
             VM_OP(SETFIELD) {
-                EraInstanceObj *inst = (EraInstanceObj *)regs[ins.a].as.obj;
+                EraGenObj *inst = regs[ins.a].as.obj;
                 if (inst == NULL) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Null reference: cannot set field.");
                     goto vm_exit;
                 }
-                inst->fields[ins.b] = regs[ins.c];
+                vm_inst_set_field(&vm, inst, ins.b, regs[ins.c]);
                 VM_DISPATCH();
             }
             VM_OP(ISTYPE) {
                 bool matches = false;
                 if (regs[ins.b].kind == (uint8_t)ERA_VAL_OBJECT_REF &&
                     regs[ins.b].as.obj != NULL &&
-                    regs[ins.b].as.obj->kind == (uint8_t)ERA_OBJ_INSTANCE) {
-                    const EraInstanceObj *inst = (const EraInstanceObj *)regs[ins.b].as.obj;
+                    regs[ins.b].as.obj->kind == (uint8_t)VM_OBJ_INSTANCE) {
+                    const VmInstanceMeta *inst = vm_inst_meta_const(regs[ins.b].as.obj);
                     matches = (inst->type_id == (uint32_t)ins.c);
                 }
                 vm_set_bool(&regs[ins.a], matches);
@@ -3884,8 +4408,8 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                     vm_set_null(&regs[ins.a]);
                     VM_DISPATCH();
                 }
-                if (regs[ins.b].as.obj->kind != (uint8_t)ERA_OBJ_INSTANCE ||
-                    ((const EraInstanceObj *)regs[ins.b].as.obj)->type_id != (uint32_t)ins.c) {
+                if (regs[ins.b].as.obj->kind != (uint8_t)VM_OBJ_INSTANCE ||
+                    vm_inst_meta_const(regs[ins.b].as.obj)->type_id != (uint32_t)ins.c) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Invalid type cast.");
                     goto vm_exit;
@@ -3894,33 +4418,34 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 VM_DISPATCH();
             }
             VM_OP(MKCLOSURE) {
-                VM_SYNC_FRAME();
-                EraClosureObj *cl = era_gc_alloc_closure(&vm.heap, ins.b, ins.aux, vm_scan_roots, &vm);
+                EraGenObj *cl = vm_alloc_closure(&vm, ins.b, ins.aux);
                 if (cl == NULL) {
+                    VM_SYNC_FRAME();
                     vm_set_error(&vm, "Out of memory.");
                     goto vm_exit;
                 }
+                /* Read regs[ins.c + k] AFTER allocation so relocated pointers are fresh. */
                 for (uint32_t k = 0u; k < ins.aux; k++) {
-                    cl->captures[k] = regs[ins.c + k];
+                    vm_closure_set_capture(&vm, cl, k, regs[ins.c + k]);
                 }
-                vm_set_obj(&regs[ins.a], &cl->header);
+                vm_set_obj(&regs[ins.a], cl);
                 VM_DISPATCH();
             }
             VM_OP(GETCAPTURE) {
                 if (regs[ins.b].kind != (uint8_t)ERA_VAL_OBJECT_REF ||
                     regs[ins.b].as.obj == NULL ||
-                    regs[ins.b].as.obj->kind != (uint8_t)ERA_OBJ_CLOSURE) {
+                    regs[ins.b].as.obj->kind != (uint8_t)VM_OBJ_CLOSURE) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Null reference: cannot read capture from a null closure.");
                     goto vm_exit;
                 }
-                const EraClosureObj *cl = (const EraClosureObj *)regs[ins.b].as.obj;
-                if ((uint32_t)ins.c >= cl->capture_count) {
+                const EraGenObj *cl = regs[ins.b].as.obj;
+                if ((uint32_t)ins.c >= vm_closure_meta_const(cl)->capture_count) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Closure capture index out of bounds.");
                     goto vm_exit;
                 }
-                regs[ins.a] = cl->captures[ins.c];
+                regs[ins.a] = vm_closure_get_capture(cl, ins.c);
                 VM_DISPATCH();
             }
             VM_OP(CALL) {
@@ -3942,18 +4467,19 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 }
                 if (regs[ins.b].kind != (uint8_t)ERA_VAL_OBJECT_REF ||
                     regs[ins.b].as.obj == NULL ||
-                    regs[ins.b].as.obj->kind != (uint8_t)ERA_OBJ_CLOSURE) {
+                    regs[ins.b].as.obj->kind != (uint8_t)VM_OBJ_CLOSURE) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Null reference in indirect call.");
                     goto vm_exit;
                 }
                 const EraFuncSig *sig = &module->signatures[ins.aux];
-                EraClosureObj *cl = (EraClosureObj *)regs[ins.b].as.obj;
+                EraGenObj *cl = regs[ins.b].as.obj;
+                uint32_t callee_func_index = vm_closure_meta_const(cl)->func_index;
                 bool has_ret = (sig->return_kind != (uint8_t)ERA_RET_VOID);
                 uint16_t arg_count = (uint16_t)sig->param_count;
                 uint32_t caller_arg_base = cf->reg_base + (uint32_t)ins.c;
                 VM_SYNC_FRAME();
-                if (!push_frame(&vm, cl->func_index, has_ret, ins.a, &cl->header, caller_arg_base, arg_count)) {
+                if (!push_frame(&vm, callee_func_index, has_ret, ins.a, cl, caller_arg_base, arg_count)) {
                     goto vm_exit;
                 }
                 VM_LOAD_FRAME();
@@ -3961,7 +4487,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             }
             VM_OP(RET) {
                 bool has_val = (ins.aux != 0u);
-                EraValue ret_val = has_val ? regs[ins.a] : era_val_void();
+                VmVal ret_val = has_val ? regs[ins.a] : vm_val_void();
                 bool has_dest = cf->has_ret_dest;
                 uint16_t dest_reg = cf->ret_dest_reg;
                 vm.reg_top = cf->reg_base;
@@ -4135,21 +4661,30 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 }
                 VM_DISPATCH();
             VM_OP(THROW) {
-                EraValue thrown = regs[ins.a];
+                VmVal thrown = regs[ins.a];
                 VM_SYNC_FRAME();
                 if (thrown.kind == (uint8_t)ERA_VAL_OBJECT_REF &&
                     thrown.as.obj != NULL &&
-                    thrown.as.obj->kind == (uint8_t)ERA_OBJ_INSTANCE) {
-                    EraInstanceObj *inst = (EraInstanceObj *)thrown.as.obj;
-                    if (inst->field_count > 2u &&
-                        (inst->fields[2].kind != (uint8_t)ERA_VAL_OBJECT_REF ||
-                         inst->fields[2].as.obj == NULL ||
-                         (inst->fields[2].as.obj->kind == (uint8_t)ERA_OBJ_STRING &&
-                          ((const EraStringObj *)inst->fields[2].as.obj)->byte_len == 0u))) {
-                        char trace_buf[1024];
-                        format_stack_trace(&vm, trace_buf, sizeof(trace_buf));
-                        EraStringObj *st = era_gc_alloc_cstr(&vm.heap, trace_buf, vm_scan_roots, &vm);
-                        if (st != NULL) vm_set_obj(&inst->fields[2], &st->header);
+                    thrown.as.obj->kind == (uint8_t)VM_OBJ_INSTANCE) {
+                    EraGenObj *inst = thrown.as.obj;
+                    if (vm_inst_meta_const(inst)->field_count > 2u) {
+                        VmVal f2 = vm_inst_get_field(inst, 2u);
+                        if (f2.kind != (uint8_t)ERA_VAL_OBJECT_REF ||
+                            f2.as.obj == NULL ||
+                            (f2.as.obj->kind == (uint8_t)VM_OBJ_STRING &&
+                             vm_str_data_const(f2.as.obj)->byte_len == 0u)) {
+                            char trace_buf[1024];
+                            format_stack_trace(&vm, trace_buf, sizeof(trace_buf));
+                            uint32_t saved_roots = vm.temp_root_count;
+                            uint32_t r_inst = vm_push_temp_root(&vm, inst);
+                            EraGenObj *st = vm_alloc_cstr(&vm, trace_buf);
+                            inst = vm.temp_roots[r_inst];
+                            vm_pop_temp_roots(&vm, saved_roots);
+                            thrown.as.obj = inst;
+                            if (st != NULL) {
+                                vm_inst_set_field(&vm, inst, 2u, vm_val_obj(st));
+                            }
+                        }
                     }
                 }
                 if (!unwind_exception(&vm, thrown) || vm.has_error || vm.frame_count == 0u) {
@@ -4181,28 +4716,19 @@ vm_exit:
 
     if (!vm.has_error && vm.opts.verify_heap) {
         char verify_err[128];
-        if (!era_gc_verify(&vm.heap, verify_err, sizeof(verify_err))) {
+        if (!era_gen_verify(&vm.heap, verify_err, sizeof(verify_err))) {
             vm_set_error(&vm, verify_err);
         }
     }
 
     if (vm.opts.gc_stats) {
-        EraGcStats st = era_gc_get_stats(&vm.heap);
         FILE *err_out = (vm.opts.stderr_file != NULL) ? vm.opts.stderr_file : stderr;
-        fprintf(
-            err_out,
-            "[era-c gc] mode=mark-sweep allocated=%" PRIu64 " freed=%" PRIu64 " collections=%" PRIu64 " live=%" PRIu64 " live_bytes=%zu steps=%" PRIu64 "\n",
-            st.total_allocated,
-            st.total_freed,
-            st.collections,
-            st.live_objects,
-            st.live_bytes,
-            vm.steps);
+        era_gen_print_stats(&vm.heap, err_out);
     }
 
     free(vm.reg_stack);
     free(vm.frames);
-    era_gc_free(&vm.heap);
+    era_gen_free(&vm.heap);
 
     out_result->steps_executed = vm.steps;
     out_result->exited_explicitly = vm.exited;

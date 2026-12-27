@@ -2,9 +2,54 @@
 #include "era/gc_gen.h"
 #include "era/vm.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static bool parse_size_bytes(const char *s, size_t *out_bytes) {
+    if (s == NULL || s[0] == '\0' || out_bytes == NULL) {
+        return false;
+    }
+    if (s[0] == '-' || s[0] == '+') {
+        return false;
+    }
+    errno = 0;
+    char *end = NULL;
+    unsigned long long val = strtoull(s, &end, 10);
+    if (errno == ERANGE || end == s || val == 0ULL) {
+        return false;
+    }
+    size_t mult = 1u;
+    if (*end != '\0') {
+        char u = *end++;
+        if (u == 'k' || u == 'K') {
+            mult = 1024u;
+        } else if (u == 'm' || u == 'M') {
+            mult = 1024u * 1024u;
+        } else if (u == 'g' || u == 'G') {
+            mult = 1024u * 1024u * 1024u;
+        } else if (u == 'b' || u == 'B') {
+            mult = 1u;
+        } else {
+            return false;
+        }
+        if (*end == 'b' || *end == 'B') {
+            if (u == 'b' || u == 'B') {
+                return false;
+            }
+            end++;
+        }
+        if (*end != '\0') {
+            return false;
+        }
+    }
+    if (val > (unsigned long long)(SIZE_MAX / mult)) {
+        return false;
+    }
+    *out_bytes = (size_t)val * mult;
+    return true;
+}
 
 static void print_error_line(const char *msg) {
     if (msg == NULL || msg[0] == '\0') {
@@ -64,7 +109,18 @@ static int run_gc_bench(int argc, char **argv) {
 
     for (int i = 2; i < argc; i++) {
         if (strncmp(argv[i], "--gc-nursery=", 13) == 0) {
-            cfg.nursery_bytes = (size_t)strtoull(argv[i] + 13, NULL, 10);
+            size_t parsed = 0u;
+            if (!parse_size_bytes(argv[i] + 13, &parsed)) {
+                print_error_line("invalid value for --gc-nursery");
+                return 1;
+            }
+            cfg.nursery_bytes = parsed;
+            if (cfg.nursery_bytes < cfg.min_nursery_bytes) {
+                cfg.min_nursery_bytes = cfg.nursery_bytes;
+            }
+            if (cfg.nursery_bytes > cfg.max_nursery_bytes) {
+                cfg.max_nursery_bytes = cfg.nursery_bytes;
+            }
         } else if (strcmp(argv[i], "--gc-adaptive=off") == 0) {
             cfg.adaptive_enabled = false;
         } else if (strcmp(argv[i], "--gc-adaptive=on") == 0) {
@@ -156,8 +212,28 @@ int main(int argc, char **argv) {
                 vm_opts.verify_heap = true;
             } else if (strcmp(argv[i], "--gc-stats") == 0) {
                 vm_opts.gc_stats = true;
+            } else if (strcmp(argv[i], "--gc-gen") == 0) {
+                /* Generational GC is always active; accepted as a compatibility flag. */
+            } else if (strncmp(argv[i], "--gc-nursery=", 13) == 0) {
+                size_t parsed = 0u;
+                if (!parse_size_bytes(argv[i] + 13, &parsed)) {
+                    print_error_line("invalid value for --gc-nursery");
+                    return 1;
+                }
+                vm_opts.gc_nursery_bytes = parsed;
+            } else if (strcmp(argv[i], "--gc-adaptive=on") == 0) {
+                vm_opts.gc_adaptive_set = true;
+                vm_opts.gc_adaptive = true;
+            } else if (strcmp(argv[i], "--gc-adaptive=off") == 0) {
+                vm_opts.gc_adaptive_set = true;
+                vm_opts.gc_adaptive = false;
+            } else if (strncmp(argv[i], "--gc-adaptive=", 14) == 0) {
+                print_error_line("invalid value for --gc-adaptive (expected 'on' or 'off')");
+                return 1;
             } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
                 vm_opts.max_steps = (uint64_t)strtoull(argv[++i], NULL, 10);
+            } else if (strncmp(argv[i], "--max-steps=", 12) == 0) {
+                vm_opts.max_steps = (uint64_t)strtoull(argv[i] + 12, NULL, 10);
             } else if (path == NULL) {
                 path = argv[i];
             } else {

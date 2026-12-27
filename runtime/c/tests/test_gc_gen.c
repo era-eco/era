@@ -385,6 +385,77 @@ static void test_external_memory_accounting(void) {
     era_gen_free(&heap);
 }
 
+/* 8. Promotion into a freed old-gen slot inside a dirty card must never double-evacuate. */
+static void test_promotion_into_dirty_card_free_slot(void) {
+    EraGenConfig cfg = era_gen_config_default();
+    cfg.nursery_bytes = 64u * 1024u;
+    cfg.min_nursery_bytes = 16u * 1024u;
+    cfg.max_nursery_bytes = 256u * 1024u;
+    cfg.promote_age = 2u;
+    cfg.adaptive_enabled = false;
+
+    EraGenHeap heap;
+    check(era_gen_init(&heap, &cfg), "init heap for dirty-card free-slot promotion test");
+
+    /* Allocate two small containers that will share card 0 once promoted to old-gen. */
+    EraGenObj *o0 = era_gen_alloc(&heap, 1u, 1u, sizeof(uint64_t), noop_scanner, NULL);
+    EraGenObj *o_dead = era_gen_alloc(&heap, 1u, 1u, sizeof(uint64_t), noop_scanner, NULL);
+    check(o0 != NULL && o_dead != NULL, "alloc o0 and o_dead");
+    write_u64(o0, 111ull);
+    write_u64(o_dead, 222ull);
+
+    EraGenObj *roots[2] = { o0, o_dead };
+    RootArray ra = { roots, 2u };
+    era_gen_minor_gc(&heap, array_scanner, &ra);
+    era_gen_minor_gc(&heap, array_scanner, &ra);
+    check(roots[0]->gen == ERA_GEN_OLD && roots[1]->gen == ERA_GEN_OLD, "o0 and o_dead promoted to old-gen");
+
+    /* Drop o_dead and run major GC to leave a free slot inside card 0 right after o0. */
+    roots[1] = NULL;
+    era_gen_major_gc(&heap, array_scanner, &ra);
+    check_verify(&heap, "verify after major GC creates free slot in card 0");
+
+    /* Allocate nursery parent P (same size as o_dead) and age it to 1 via minor GC. */
+    EraGenObj *parent = era_gen_alloc(&heap, 1u, 1u, sizeof(uint64_t), array_scanner, &ra);
+    check(parent != NULL && parent->gen == ERA_GEN_NURSERY, "alloc nursery parent P");
+    write_u64(parent, 333ull);
+    check(era_gen_set_ref(&heap, roots[0], 0u, parent), "link o0->P (dirty card 0)");
+
+    era_gen_minor_gc(&heap, array_scanner, &ra);
+    check_verify(&heap, "verify after aging P to 1");
+    parent = era_gen_get_ref(roots[0], 0u);
+    check(parent != NULL && parent->gen == ERA_GEN_NURSERY && parent->age == 1u, "P aged to 1 in nursery");
+
+    /* Attach a brand-new age-0 nursery child C to P. */
+    EraGenObj *child = era_gen_alloc(&heap, 2u, 0u, sizeof(uint64_t), array_scanner, &ra);
+    check(child != NULL && child->gen == ERA_GEN_NURSERY, "alloc nursery child C");
+    write_u64(child, 0xDEADBEEFull);
+    parent = era_gen_get_ref(roots[0], 0u);
+    check(era_gen_set_ref(&heap, parent, 0u, child), "link P->C");
+
+    /* Next minor GC scans o0 in card 0, promotes P into the free slot in card 0 right
+       after o0, and must NOT double-evacuate C when scanning both card 0 and promoted_stack. */
+    era_gen_minor_gc(&heap, array_scanner, &ra);
+    check_verify(&heap, "verify after promoting P into dirty card 0 free slot");
+
+    EraGenObj *promoted_p = era_gen_get_ref(roots[0], 0u);
+    check(promoted_p != NULL && promoted_p->gen == ERA_GEN_OLD && read_u64(promoted_p) == 333ull,
+          "P promoted to old-gen with payload intact");
+    EraGenObj *survived_c = era_gen_get_ref(promoted_p, 0u);
+    check(survived_c != NULL && survived_c->gen == ERA_GEN_NURSERY && survived_c->age == 1u,
+          "C survived in nursery with age 1 (not double-evacuated)");
+    check(read_u64(survived_c) == 0xDEADBEEFull, "C payload intact");
+
+    /* One more minor GC promotes C cleanly as well. */
+    era_gen_minor_gc(&heap, array_scanner, &ra);
+    check_verify(&heap, "verify after promoting C");
+    EraGenObj *promoted_c = era_gen_get_ref(promoted_p, 0u);
+    check(promoted_c != NULL && promoted_c->gen == ERA_GEN_OLD && read_u64(promoted_c) == 0xDEADBEEFull,
+          "C promoted to old-gen cleanly");
+
+    era_gen_free(&heap);
+}
+
 int main(void) {
     test_nursery_and_minor_gc();
     test_promotion_to_old_gen();
@@ -393,6 +464,7 @@ int main(void) {
     test_adaptive_and_fixed_mode();
     test_stress_mode();
     test_external_memory_accounting();
+    test_promotion_into_dirty_card_free_slot();
 
     if (g_failures > 0) {
         fprintf(stderr, "test_gc_gen: %d failure(s)\n", g_failures);
