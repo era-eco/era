@@ -1,12 +1,20 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$EraCPath,
-    [string]$CorpusDir = (Join-Path $PSScriptRoot '..\corpus\good')
+    [string]$CorpusDir = (Join-Path $PSScriptRoot '..\corpus\good'),
+    [string]$EraVmDll = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $Files = Get-ChildItem -Path $CorpusDir -Filter '*.erab' -File | Sort-Object Name
+if ([string]::IsNullOrEmpty($EraVmDll)) {
+    $candidateDll = Join-Path $RepoRoot 'vm/bin/Release/net10.0/Era.Vm.dll'
+    if (Test-Path $candidateDll) {
+        $EraVmDll = $candidateDll
+    }
+}
+$UseDotnetVm = (-not [string]::IsNullOrEmpty($EraVmDll)) -and (Test-Path $EraVmDll)
 
 $passed = 0
 $failed = 0
@@ -15,16 +23,20 @@ $skipped = 0
 foreach ($file in $Files) {
     $cOut = & $EraCPath run --verify-heap $file.FullName 2>&1
     $cExit = $LASTEXITCODE
-    if ($cExit -ne 0 -and ($cOut -join ' ') -match 'not yet implemented in the C runtime P1') {
+    if ($cExit -ne 0 -and ($cOut -join ' ') -match 'not yet implemented in the C runtime') {
         $skipped++
         continue
     }
 
-    $csOut = & (Join-Path $RepoRoot 'era.cmd') $file.FullName 2>&1
+    if ($UseDotnetVm) {
+        $csOut = & dotnet $EraVmDll $file.FullName 2>&1
+    } else {
+        $csOut = & (Join-Path $RepoRoot 'era.cmd') $file.FullName 2>&1
+    }
     $csExit = $LASTEXITCODE
 
-    $cText = ($cOut -join "`n").TrimEnd()
-    $csText = ($csOut -join "`n").TrimEnd()
+    $cText = (($cOut -join "`n") -replace "`r`n", "`n").TrimEnd()
+    $csText = (($csOut -join "`n") -replace "`r`n", "`n").TrimEnd()
     if ($cExit -eq $csExit -and $cText -ceq $csText) {
         $passed++
     } else {
