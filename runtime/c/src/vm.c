@@ -2780,7 +2780,16 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
 
 bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, EraVmResult *out_result) {
     memset(out_result, 0, sizeof(*out_result));
-    if (module == NULL || module->entry_func_index < 0 || (uint32_t)module->entry_func_index >= module->function_count) {
+    if (module == NULL) {
+        snprintf(out_result->error_message, sizeof(out_result->error_message), "Module is null.");
+        return false;
+    }
+    if (module->entry_func_index == -1) {
+        out_result->ok = true;
+        out_result->exit_code = 0;
+        return true;
+    }
+    if (module->entry_func_index < 0 || (uint32_t)module->entry_func_index >= module->function_count) {
         snprintf(out_result->error_message, sizeof(out_result->error_message), "Module has no valid entry function.");
         return false;
     }
@@ -2838,11 +2847,11 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 regs[ins.a] = era_val_number(regs[ins.b].as.number * regs[ins.c].as.number);
                 break;
             case ERA_OP_DIV:
-                if (regs[ins.c].as.number == 0.0) { vm_set_error(&vm, "Division by zero."); break; }
+                if (module->minor_version < ERA_ERAB_V13_MINOR_VERSION && regs[ins.c].as.number == 0.0) { vm_set_error(&vm, "Division by zero."); break; }
                 regs[ins.a] = era_val_number(regs[ins.b].as.number / regs[ins.c].as.number);
                 break;
             case ERA_OP_MOD:
-                if (regs[ins.c].as.number == 0.0) { vm_set_error(&vm, "Modulo by zero."); break; }
+                if (module->minor_version < ERA_ERAB_V13_MINOR_VERSION && regs[ins.c].as.number == 0.0) { vm_set_error(&vm, "Modulo by zero."); break; }
                 regs[ins.a] = era_val_number(fmod(regs[ins.b].as.number, regs[ins.c].as.number));
                 break;
             case ERA_OP_NEG:
@@ -3090,7 +3099,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 exec_syscall(&vm, cf, ins);
                 break;
             case ERA_OP_LOADI32:
-                regs[ins.a] = era_val_i32((int32_t)(((uint32_t)ins.b << 16) | (uint32_t)ins.c));
+                regs[ins.a] = era_val_i32((int32_t)((uint32_t)ins.b | ((uint32_t)ins.c << 16)));
                 break;
             case ERA_OP_LOADI64:
                 regs[ins.a] = era_val_i64(module->constants[ins.b].as.int64_value);
