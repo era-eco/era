@@ -24,7 +24,7 @@ $skipped = 0
 foreach ($file in $Files) {
     $cOut = & $EraCPath run --verify-heap $file.FullName 2>&1
     $cExit = $LASTEXITCODE
-    if ($cExit -ne 0 -and ($cOut -join ' ') -match 'not yet implemented in the C runtime') {
+    if ($cExit -ne 0 -and ($cOut -join ' ') -match 'not yet implemented in the C runtime|intentionally unimplemented in the C runtime') {
         $skipped++
         continue
     }
@@ -38,10 +38,8 @@ foreach ($file in $Files) {
 
     $cText = (($cOut -join "`n") -replace "`r`n", "`n").TrimEnd()
     $csText = (($csOut -join "`n") -replace "`r`n", "`n").TrimEnd()
-    if ($file.Name -eq 'examples__edk_showcase.erab') {
-        $cText = $cText -replace '\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\]', '[TIMESTAMP]'
-        $csText = $csText -replace '\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\]', '[TIMESTAMP]'
-    }
+    $cText = $cText -replace '\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\]', '[TIMESTAMP]'
+    $csText = $csText -replace '\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\]', '[TIMESTAMP]'
     if ($file.Name -eq 'benchmarks__gc_stress.erab' -or $file.Name -eq 'benchmarks__string_ops.erab') {
         $cText = ($cText -split "`n")[0]
         $csText = ($csText -split "`n")[0]

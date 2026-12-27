@@ -8,7 +8,7 @@
 - **Native backend:** A native machine-code JIT/AOT backend (`Pass 4D`) is an **open decision** ([DECISIONS.md](docs/decisions/DECISIONS.md), "Explicitly open"). The Windows x64 AOT prototype (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) is frozen for reference.
 - **Latest release:** `v0.3.0` ([CHANGELOG.md](CHANGELOG.md)).
 - **Unreleased on `preview-0.2`:** structured error handling, extra primitive and big-number types, `.erab v1.4`–`v1.6`, readable runtime errors, Guardian v1, the VS Code extension package, and the package subsystem (Space Phases 1–2, renamed to Cosmos / Nebula / Star on 2026-12-21) (see [CHANGELOG.md](CHANGELOG.md#unreleased)). The version number for the next release has not been decided.
-- **Latest verification:** see the dated section "C runtime full VM parity & benchmarks — 2026-12-27" below. All three GitHub Actions workflows passed **100% green** on `preview-0.2` at `ffe59f5` (CTest 21/21 including TSan, VM differential parity **131 exact + 43 error-exit, 0 failed, 3 skipped**, loader **295/295**, M1 **207/207**, benchmarks **~4.63x median / up to 8.06x**), and local UDE passed **13/13**.
+- **Latest verification:** see the dated section "C runtime P3 ≥5.00x PASSED (`7.805x` median) & Wave 4 foundations — 2026-12-27" below. CTest **24/24** (Release/ASan+UBSan/TSan), **benchmark median `7.805x` (up to `13.81x`)**, standalone `scripts/package.ps1` verified exit `0`, and `Wave4FoundationsTests` passed **4/4**.
 - **Beta target:** January 1, 2027 (target, not a promise). Work order before the beta: [BETA_SEQUENCING_DECISION_2026-12-21.md](docs/decisions/BETA_SEQUENCING_DECISION_2026-12-21.md); the product owner sets the release date on 2026-12-30.
 
 Decision records in [docs/decisions/](docs/decisions/) are the source of truth for accepted direction. The dated sections below form an append-only history; the earliest ones describe a native AOT direction that is no longer the active runtime.
@@ -127,4 +127,20 @@ Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX
   - **C vs C# Benchmarks (`benchmark_compare.sh`, 6/6 `MATCH`):** `integer_loop` **1.27x** (`671.8` vs `527.1` ms), `fib30` **3.10x** (`572.3` vs `184.4` ms), `list_growth` **4.09x** (`466.6` vs `114.1` ms), `gc_stress` **5.17x** (`426.1` vs `82.4` ms), `matrix_mul` **5.32x** (`438.8` vs `82.5` ms), `string_ops` **8.06x** (`329.9` vs `40.9` ms) — median **~4.63x** (before computed goto or `gc_gen` integration).
 - **C Runtime Differential & Fuzz** ([run 52038776290](https://github.com/era-eco/era/actions/runs/52038776290)): **295 passed, 0 failed** (`177/177` good, `118/118` bad).
 - **ERA Linux CI** ([run 52038776206](https://github.com/era-eco/era/actions/runs/52038776206)): `dotnet build Era.sln --configuration Release` **0 Warning(s), 0 Error(s)**; M1 suite **207 passed, 0 failed, 207 total** (21.1s); CLI/packaging and benchmark smoke checks passed.
-- **Next:** push past the P3 **≥5.00x median** target (computed goto / hot-loop dispatch + `gc_gen` live VM integration), run the 60-minute fuzz run if needed before switching default `era`, and complete December 30 product-owner decisions.
+- **Next:** complete December 30 product-owner decisions (release version, `SECURITY.md` contacts, Nebula hosting, code-signing cert, AI model `G4`, default `era` switch approval), run the 60-minute P1–P5 AFL++ fuzz run, and integrate `gc_gen` into live `vm.c` + real external C/C++ Nebula.
+
+## C runtime P3 ≥5.00x PASSED (`7.805x` median) & Wave 4 foundations — 2026-12-27
+
+- **Commits:** `59b8541` (`DECISIONS.md` sync), `345e39d` (`Matrix`/`Vector`, `http_codec`, `Wave4FoundationsTests` **4/4**), `4967936` / `1ac187d` (computed-goto, hoisted locals, contiguous `reg_stack`, inline `vm_set_*`, small-string `STRCONCAT`, POSIX regex `64..67`, `test_v17_float32.c`).
+- **Standalone packaging (`scripts/package.ps1`):** exit `0` outside `e:\Era`; `era 0.3.0`, `erac 0.3.0`, `hello_era.era`, `oop_showcase.era`, and `wave1_stdlib_showcase.era` all passed with `ERA_EDK_DIR`/`ERA_STDLIB_DIR` cleared.
+- **C Runtime CI on `1ac187d`** ([run 52041971693](https://github.com/era-eco/era/actions/runs/52041971693)): Release **8/8**, ASan + UBSan **8/8**, **TSan 8/8** (including `test_v17_float32` covering `.erab v1.7`, all 13 float32 opcodes, and regex `64..67`).
+- **C vs C# Benchmarks (`benchmark_compare.sh`, 6/6 `MATCH`):**
+  - `integer_loop`: **3.46x** (`553.227` vs `160.059` ms, up from `1.27x`)
+  - `fib30`: **3.18x** (`488.931` vs `153.649` ms)
+  - `list_growth`: **7.99x** (`356.910` vs `44.695` ms, up from `4.09x`)
+  - `gc_stress`: **7.62x** (`368.270` vs `48.317` ms, up from `5.17x`)
+  - `matrix_mul`: **10.23x** (`319.453` vs `31.229` ms, up from `5.32x`)
+  - `string_ops`: **13.81x** (`266.059` vs `19.267` ms, up from `8.06x`)
+  - **Median: `7.805x` (P3 target `≥ 5.00x`: PASS)**
+- **Other Linux CI on `1ac187d`:** `C Runtime Differential & Fuzz` ([run 52041971839](https://github.com/era-eco/era/actions/runs/52041971839)) passed; `ERA Linux CI` ([run 52041971771](https://github.com/era-eco/era/actions/runs/52041971771)) passed.
+- **Not yet done:** 60-minute P1–P5 AFL++ fuzz run, wiring `gc_gen` into live `vm.c`, real external C/C++ Nebula adapter, VS Code `.vsix` re-package (`npx @vscode/vsce package`), and switching default `era` to C runtime (requires product-owner sign-off).
