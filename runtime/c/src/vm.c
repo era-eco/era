@@ -202,7 +202,7 @@ static void print_utf8_char(FILE *out, int32_t code) {
     fputc('\n', out);
 }
 
-static void print_object(FILE *out, const EraObj *obj) {
+static void print_object(FILE *out, const EraErabModule *module, const EraObj *obj) {
     if (obj == NULL) {
         fputs("null\n", out);
         return;
@@ -218,7 +218,13 @@ static void print_object(FILE *out, const EraObj *obj) {
         fprintf(out, "<list len=%" PRIu32 ">\n", l->len);
     } else if (obj->kind == (uint8_t)ERA_OBJ_INSTANCE) {
         const EraInstanceObj *inst = (const EraInstanceObj *)obj;
-        fprintf(out, "<instance type=%" PRIu32 ">\n", inst->type_id);
+        if (module != NULL && inst->type_id < module->type_count &&
+            module->types[inst->type_id].name_sym_idx < module->symbol_count) {
+            const EraSymbol *sym = &module->symbols[module->types[inst->type_id].name_sym_idx];
+            fprintf(out, "<%.*s>\n", (int)sym->byte_len, sym->data);
+        } else {
+            fprintf(out, "<instance type=%" PRIu32 ">\n", inst->type_id);
+        }
     } else if (obj->kind == (uint8_t)ERA_OBJ_CLOSURE) {
         const EraClosureObj *cl = (const EraClosureObj *)obj;
         fprintf(out, "<closure func=%" PRIu32 ">\n", cl->func_index);
@@ -339,6 +345,59 @@ static bool unwind_exception(VmState *vm, EraValue thrown) {
     }
     vm_set_error(vm, "Uncaught exception.");
     return false;
+}
+
+static bool has_matching_handler(const VmState *vm, int32_t type_id) {
+    if (vm->module->exception_handler_count == 0u || vm->frame_count == 0u) return false;
+    for (uint32_t f = vm->frame_count; f > 0u; f--) {
+        const CallFrame *cf = &vm->frames[f - 1u];
+        uint32_t cur_rel = (cf->ip_rel > 0u) ? (cf->ip_rel - 1u) : 0u;
+        for (uint32_t h = 0u; h < vm->module->exception_handler_count; h++) {
+            const EraExceptionHandler *eh = &vm->module->exception_handlers[h];
+            if (eh->func_index != cf->func_index) continue;
+            if (cur_rel < eh->try_start_offset || cur_rel >= eh->try_end_offset) continue;
+            if (eh->catch_type_id == -1 || eh->catch_type_id == type_id) return true;
+        }
+    }
+    return false;
+}
+
+static int32_t find_type_id_by_name(const EraErabModule *mod, const char *name) {
+    size_t name_len = strlen(name);
+    for (uint32_t i = 0u; i < mod->type_count; i++) {
+        uint32_t sym_idx = mod->types[i].name_sym_idx;
+        if (sym_idx >= mod->symbol_count) continue;
+        const EraSymbol *sym = &mod->symbols[sym_idx];
+        if ((size_t)sym->byte_len == name_len && memcmp(sym->data, name, name_len) == 0) {
+            return (int32_t)i;
+        }
+    }
+    return -1;
+}
+
+static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
+    int32_t type_id = find_type_id_by_name(vm->module, error_type_name);
+    if (type_id < 0 || !has_matching_handler(vm, type_id)) {
+        vm_set_error(vm, msg);
+        return;
+    }
+    const EraTypeDesc *td = &vm->module->types[type_id];
+    bool saved_stress = vm->heap.stress_mode;
+    vm->heap.stress_mode = false;
+    EraInstanceObj *inst = era_gc_alloc_instance(&vm->heap, (uint32_t)type_id, td->field_count, vm_scan_roots, vm);
+    if (inst == NULL) {
+        vm->heap.stress_mode = saved_stress;
+        vm_set_error(vm, msg);
+        return;
+    }
+    EraStringObj *s_msg = (td->field_count > 0u) ? era_gc_alloc_cstr(&vm->heap, msg, vm_scan_roots, vm) : NULL;
+    EraStringObj *s_kind = (td->field_count > 1u) ? era_gc_alloc_cstr(&vm->heap, error_type_name, vm_scan_roots, vm) : NULL;
+    EraStringObj *s_stack = (td->field_count > 2u) ? era_gc_alloc_cstr(&vm->heap, "", vm_scan_roots, vm) : NULL;
+    vm->heap.stress_mode = saved_stress;
+    if (td->field_count > 0u && s_msg != NULL) inst->fields[0] = era_val_obj(&s_msg->header);
+    if (td->field_count > 1u && s_kind != NULL) inst->fields[1] = era_val_obj(&s_kind->header);
+    if (td->field_count > 2u && s_stack != NULL) inst->fields[2] = era_val_obj(&s_stack->header);
+    unwind_exception(vm, era_val_obj(&inst->header));
 }
 
 static const EraStringObj *require_string(VmState *vm, EraValue v, const char *err_msg) {
@@ -1058,12 +1117,12 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
         case 5: { /* _sys_arg_get */
             int idx = (int)regs[c].as.number;
             if (idx < 0 || idx >= vm->opts.argc) {
-                regs[ins.a] = era_val_null();
-            } else {
-                EraStringObj *s = era_gc_alloc_cstr(&vm->heap, vm->opts.argv[idx], vm_scan_roots, vm);
-                if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
-                regs[ins.a] = era_val_obj(&s->header);
+                vm_trap(vm, "IndexOutOfBoundsError", "Program argument index out of bounds.");
+                return !vm->has_error;
             }
+            EraStringObj *s = era_gc_alloc_cstr(&vm->heap, vm->opts.argv[idx], vm_scan_roots, vm);
+            if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
+            regs[ins.a] = era_val_obj(&s->header);
             return true;
         }
         case 6: { /* _io_print */
@@ -2847,11 +2906,11 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 regs[ins.a] = era_val_number(regs[ins.b].as.number * regs[ins.c].as.number);
                 break;
             case ERA_OP_DIV:
-                if (module->minor_version < ERA_ERAB_V13_MINOR_VERSION && regs[ins.c].as.number == 0.0) { vm_set_error(&vm, "Division by zero."); break; }
+                if (module->minor_version < ERA_ERAB_V13_MINOR_VERSION && regs[ins.c].as.number == 0.0) { vm_trap(&vm, "ArithmeticError", "Division by zero."); break; }
                 regs[ins.a] = era_val_number(regs[ins.b].as.number / regs[ins.c].as.number);
                 break;
             case ERA_OP_MOD:
-                if (module->minor_version < ERA_ERAB_V13_MINOR_VERSION && regs[ins.c].as.number == 0.0) { vm_set_error(&vm, "Modulo by zero."); break; }
+                if (module->minor_version < ERA_ERAB_V13_MINOR_VERSION && regs[ins.c].as.number == 0.0) { vm_trap(&vm, "ArithmeticError", "Modulo by zero."); break; }
                 regs[ins.a] = era_val_number(fmod(regs[ins.b].as.number, regs[ins.c].as.number));
                 break;
             case ERA_OP_NEG:
@@ -2896,7 +2955,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 break;
             case ERA_OP_PRINT_STR:
             case ERA_OP_PRINT_OBJ:
-                print_object(out, regs[ins.a].as.obj);
+                print_object(out, module, regs[ins.a].as.obj);
                 break;
             case ERA_OP_PRINT_I32:
                 fprintf(out, "%" PRId32 "\n", regs[ins.a].as.i32);
@@ -2982,16 +3041,16 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             case ERA_OP_LISTGET: {
                 const EraListObj *list = (const EraListObj *)regs[ins.b].as.obj;
                 int64_t idx = (int64_t)regs[ins.c].as.number;
-                if (list == NULL) { vm_set_error(&vm, "Null reference in LISTGET."); break; }
-                if (idx < 0 || (uint64_t)idx >= list->len) { vm_set_error(&vm, "List index out of range."); break; }
+                if (list == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference in LISTGET."); break; }
+                if (idx < 0 || (uint64_t)idx >= list->len) { vm_trap(&vm, "IndexOutOfBoundsError", "List index out of range."); break; }
                 regs[ins.a] = list->items[idx];
                 break;
             }
             case ERA_OP_LISTSET: {
                 EraListObj *list = (EraListObj *)regs[ins.a].as.obj;
                 int64_t idx = (int64_t)regs[ins.b].as.number;
-                if (list == NULL) { vm_set_error(&vm, "Null reference in LISTSET."); break; }
-                if (idx < 0 || (uint64_t)idx >= list->len) { vm_set_error(&vm, "List index out of range."); break; }
+                if (list == NULL) { vm_trap(&vm, "NullReferenceError", "Null reference in LISTSET."); break; }
+                if (idx < 0 || (uint64_t)idx >= list->len) { vm_trap(&vm, "IndexOutOfBoundsError", "List index out of range."); break; }
                 list->items[idx] = regs[ins.c];
                 break;
             }
@@ -3134,12 +3193,12 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 regs[ins.a] = era_val_i32((int32_t)((uint32_t)regs[ins.b].as.i32 * (uint32_t)regs[ins.c].as.i32));
                 break;
             case ERA_OP_DIVI:
-                if (regs[ins.c].as.i32 == 0) { vm_set_error(&vm, "Division by zero."); break; }
+                if (regs[ins.c].as.i32 == 0) { vm_trap(&vm, "ArithmeticError", "Division by zero."); break; }
                 if (regs[ins.b].as.i32 == INT32_MIN && regs[ins.c].as.i32 == -1) { regs[ins.a] = era_val_i32(INT32_MIN); break; }
                 regs[ins.a] = era_val_i32(regs[ins.b].as.i32 / regs[ins.c].as.i32);
                 break;
             case ERA_OP_MODI:
-                if (regs[ins.c].as.i32 == 0) { vm_set_error(&vm, "Modulo by zero."); break; }
+                if (regs[ins.c].as.i32 == 0) { vm_trap(&vm, "ArithmeticError", "Modulo by zero."); break; }
                 if (regs[ins.b].as.i32 == INT32_MIN && regs[ins.c].as.i32 == -1) { regs[ins.a] = era_val_i32(0); break; }
                 regs[ins.a] = era_val_i32(regs[ins.b].as.i32 % regs[ins.c].as.i32);
                 break;
@@ -3156,12 +3215,12 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 regs[ins.a] = era_val_i64((int64_t)((uint64_t)regs[ins.b].as.i64 * (uint64_t)regs[ins.c].as.i64));
                 break;
             case ERA_OP_DIVL:
-                if (regs[ins.c].as.i64 == 0) { vm_set_error(&vm, "Division by zero."); break; }
+                if (regs[ins.c].as.i64 == 0) { vm_trap(&vm, "ArithmeticError", "Division by zero."); break; }
                 if (regs[ins.b].as.i64 == INT64_MIN && regs[ins.c].as.i64 == -1) { regs[ins.a] = era_val_i64(INT64_MIN); break; }
                 regs[ins.a] = era_val_i64(regs[ins.b].as.i64 / regs[ins.c].as.i64);
                 break;
             case ERA_OP_MODL:
-                if (regs[ins.c].as.i64 == 0) { vm_set_error(&vm, "Modulo by zero."); break; }
+                if (regs[ins.c].as.i64 == 0) { vm_trap(&vm, "ArithmeticError", "Modulo by zero."); break; }
                 if (regs[ins.b].as.i64 == INT64_MIN && regs[ins.c].as.i64 == -1) { regs[ins.a] = era_val_i64(0); break; }
                 regs[ins.a] = era_val_i64(regs[ins.b].as.i64 % regs[ins.c].as.i64);
                 break;
