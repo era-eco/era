@@ -8,7 +8,7 @@
 - **Native backend:** A native machine-code JIT/AOT backend (`Pass 4D`) is an **open decision** ([DECISIONS.md](docs/decisions/DECISIONS.md), "Explicitly open"). The Windows x64 AOT prototype (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) is frozen for reference.
 - **Latest release:** `v0.3.0` ([CHANGELOG.md](CHANGELOG.md)).
 - **Unreleased on `preview-0.2`:** structured error handling, extra primitive and big-number types, `.erab v1.4`–`v1.6`, readable runtime errors, Guardian v1, the VS Code extension package, and the package subsystem (Space Phases 1–2, renamed to Cosmos / Nebula / Star on 2026-12-21) (see [CHANGELOG.md](CHANGELOG.md#unreleased)). The version number for the next release has not been decided.
-- **Latest verification:** see the dated section "C runtime P1/P2 Linux CI — 2026-12-27" below. All three GitHub Actions workflows passed on `preview-0.2` at `f1f8e41`; release packaging, the 60-minute fuzz run, and `differential_vm.ps1` have not yet been run on the P1/P2 code.
+- **Latest verification:** see the dated section "C runtime P1–P5 & Wave 1 Linux CI — 2026-12-27" below. All three GitHub Actions workflows passed on `preview-0.2` at `ceb2b3d` (including TSan 7/7 and M1 207/207), and local UDE passed 13/13; release packaging, the 60-minute fuzz run, `differential_vm.ps1`, and `benchmark_compare.sh` have not yet been run on the P1–P5 code.
 - **Beta target:** January 1, 2027 (target, not a promise). Work order before the beta: [BETA_SEQUENCING_DECISION_2026-12-21.md](docs/decisions/BETA_SEQUENCING_DECISION_2026-12-21.md); the product owner sets the release date on 2026-12-30.
 
 Decision records in [docs/decisions/](docs/decisions/) are the source of truth for accepted direction. The dated sections below form an append-only history; the earliest ones describe a native AOT direction that is no longer the active runtime.
@@ -107,4 +107,12 @@ Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX
 - **C Runtime CI** ([run 52015638307](https://github.com/era-eco/era/actions/runs/52015638307)): Release **5/5 passed** (`erab_reader`, `erab_validator`, `era_c_cli`, `vm_gc`, `gc_gen`); ASan + UBSan **5/5 passed** (zero warnings, zero leaks, zero UB).
 - **C Runtime Differential & Fuzz** ([run 52015638260](https://github.com/era-eco/era/actions/runs/52015638260)): **177/177** good files identical, **118/118** bad files rejected by both (**295/295 passed**).
 - **ERA Linux CI** ([run 52015638305](https://github.com/era-eco/era/actions/runs/52015638305)): `dotnet build Era.sln --configuration Release` **0 Warning(s), 0 Error(s)**; M1 suite **189 passed, 0 failed, 189 total** (23.4s).
-- **Not yet run:** the 60-minute fuzz run and `differential_vm.ps1` have not yet been run on the P1/P2 code; release packaging has not been run.
+## C runtime P1–P5 & Wave 1 Linux CI — 2026-12-27
+
+- **Commit:** `preview-0.2` at `ceb2b3d`.
+- **C Runtime CI** ([run 52034809739](https://github.com/era-eco/era/actions/runs/52034809739)): Release **7/7 passed**, ASan + UBSan **7/7 passed**, **ThreadSanitizer (TSan) 7/7 passed** (`erab_reader`, `erab_validator`, `era_c_cli`, `vm_gc`, `gc_gen`, `isolate`, `nebula_abi`) — zero warnings, zero leaks, zero UB, zero data races.
+- **C Runtime Differential & Fuzz** ([run 52034810026](https://github.com/era-eco/era/actions/runs/52034810026)): **177/177** good files identical, **118/118** bad files rejected by both (**295/295 passed**).
+- **ERA Linux CI** ([run 52034809802](https://github.com/era-eco/era/actions/runs/52034809802)): `dotnet build Era.sln --configuration Release` **0 Warning(s), 0 Error(s)**; M1 suite **207 passed, 0 failed, 207 total** (17.3s); CLI/packaging and benchmark smoke checks passed.
+- **Local Windows UDE suite:** `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**.
+- **Not yet run:** the 60-minute fuzz run, `differential_vm.ps1`, `benchmark_compare.sh`, and release packaging have not yet been run on the P1–P5 code.
+- **Local WSL note:** Microsoft Store Ubuntu `2604.1.75.0_x64` is installed and BIOS virtualization is enabled (`AMD Ryzen 7 7730U`), but WSL 2 cannot start until the Windows optional feature "Virtual Machine Platform" is enabled from an elevated PowerShell (`wsl.exe --install --no-distribution`) followed by a reboot.

@@ -1,6 +1,6 @@
 # ERA Standard Library & Built-In Reference (`v0.2.0` + Wave 1 Pure-ERA Additions)
 
-This reference documents every **compiler built-in** (`String`, `List`, primitive conversions), the core **pure-ERA standard library modules** (`System`, `Convert`, `Math`, `Io`, `StringBuilder`, `Scanner`, `File`, `Collections`, `Map`, `Set`, `Optional`, `Stack`, `Queue`, `Deque`, `StringMap`, `StringSet`, `Random`, `Stream`, `Time`, `DateTime`, `Duration`, `Stopwatch`, `Errors`, `Types`, `Stats`, `Text`, `Paths`, `IterTools`, `TestReport`, `Assertions`, `Graph`, `DiGraph`, `CliParser`, `CliArgs`, `Validate`), and the **EDK `era.data` modules** (`Ini`, `Toml`, `Xml`, plus `Csv` and `Json`).
+This reference documents every **compiler built-in** (`String`, `List`, primitive conversions), the core **pure-ERA standard library modules** (`System`, `Convert`, `Math`, `Io`, `StringBuilder`, `Scanner`, `File`, `Collections`, `Map`, `Set`, `OrderedMap`, `Counter`, `PriorityQueue`, `Optional`, `Stack`, `Queue`, `Deque`, `StringMap`, `StringSet`, `Random`, `Stream`, `Time`, `DateTime`, `Duration`, `Stopwatch`, `Errors`, `Types`, `Stats`, `Text`, `Paths`, `IterTools`, `TestReport`, `Assertions`, `Graph`, `DiGraph`, `CliParser`, `CliArgs`, `Validate`), and the **EDK `era.data` modules** (`Ini`, `Toml`, `Xml`, plus `Csv` and `Json`).
 
 > **Verification Status:** Built-in compiler methods (`String`, `List`, and `.toInt`/`.toLong`/`.toFloat`/`.toDouble`/`.toString`) are verified directly against Wave 1 `erac`/`era`. Post-Wave-2 integration gate PASSED on `preview-0.2`: `compiler\m1\build.ps1` exit `0`, `tests\m1\run_tests.ps1` `116 passed, 0 failed, 116 total` (including `10` `V02SyntaxAndTypesTests` + `4` `V02StdlibTests`), `ude\tests\run_ude_tests.ps1` `8 passed, 0 failed, 8 total`, `dotnet build Era.sln --configuration Release` `0 Warning(s), 0 Error(s)`, and `scripts\package.ps1` standalone bundle examples exit `0`. Linux CI execution remains unverified locally until pushed to GitHub Actions. Pure-ERA Wave 1 modules added after `v0.2.0` are documented from the current repository source and demonstrated in [examples/wave1_stdlib_showcase.era](../examples/wave1_stdlib_showcase.era).
 
@@ -14,7 +14,7 @@ This reference documents every **compiler built-in** (`String`, `List`, primitiv
 | System & Convert | `use System` | `System`, `Convert` | `0..5, 43..46, 49, 60..61, 63` |
 | Math | `use Math` | `Math` | `17..28, 55..59` + pure ERA helpers |
 | I/O & Files | `use Io` | `StringBuilder`, `Io`, `Scanner`, `File` | `6..16, 29..35, 52..54` |
-| Collections | `use Collections` *(auto-resolved for `Map`, `Set`, `Collections.*`)* | `Optional of T`, `Stack of T`, `Queue of T`, `Deque of T`, `StringMap of V`, `StringSet`, `Map of K and V`, `Set of T`, `Random`, `Collections` | `28, 47..48` |
+| Collections | `use Collections` *(auto-resolved for `Map`, `Set`, `Collections.*`)* | `Optional of T`, `Stack of T`, `Queue of T`, `Deque of T`, `StringMap of V`, `StringSet`, `Map of K and V`, `Set of T`, `OrderedMap of K and V`, `Counter of T`, `PriorityQueue of T`, `Random`, `Collections` | `28, 47..48` |
 | Stream | `use Stream` | `Stream of T` | Pure ERA over `List` / `Optional` |
 | Time & DateTime | `use Time` | `Time`, `DateTime`, `Duration`, `Stopwatch` | `49..51, 60..61` + pure ERA |
 | Errors | `use Errors` *(auto-resolved for error types / `try`/`catch`/`throw`)* | `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError`, `NebulaError`, `SpaceError` | Pure ERA (OOP inheritance) |
@@ -296,7 +296,7 @@ function main {
 
 ---
 
-## 7. `Collections`, `Map`, `Set`, `Optional`, `Stack`, `Queue`, `Deque`, `Random` (`use Collections`)
+## 7. `Collections`, `Map`, `Set`, `OrderedMap`, `Counter`, `PriorityQueue`, `Optional`, `Stack`, `Queue`, `Deque`, `Random` (`use Collections`)
 
 Source: `stdlib/collections/collections.era`
 
@@ -350,6 +350,58 @@ Source: `stdlib/collections/collections.era`
 | `Collections.frequency` | `List of T, T item` | `int` | `Collections.frequency(list, item)` |
 | `Collections.sum` / `sumInts` / `sumLongs` | `List of double` / `int` / `long` | `double` / `int` / `long` | Numeric summation |
 | `Collections.min` / `max` / `minInt` / `maxInt` | `List of double` / `int` | `double` / `int` | Numeric min/max (empty list traps) |
+
+### `OrderedMap<K, V>` (Insertion-Order Map)
+
+Keys are indexed by `key + ""` in an internal `StringMap<int>` while maintaining parallel key and value lists to preserve insertion order.
+
+| Constructor / Method | Exact Signature | Return Type | Notes |
+|---|---|---|---|
+| `new OrderedMap<K, V>()` | `OrderedMap` | `OrderedMap<K, V>` | Creates an empty insertion-order map. |
+| `.put` | `put using K key and V value returns void` | `void` | Inserts a new entry at the end or updates value in place (order unchanged). |
+| `.get` | `get using K key returns V` | `V` | Returns stored value; traps if `key` is missing (use `containsKey` or `getOrDefault`). |
+| `.getOrDefault` | `getOrDefault using K key and V fallback returns V` | `V` | Returns `fallback` when `key` is absent. |
+| `.containsKey` | `containsKey using K key returns bool` | `bool` | Membership test. |
+| `.remove` | `remove using K key returns bool` | `bool` | Removes entry and shifts/re-indexes subsequent entries to preserve insertion order; returns `false` if absent. |
+| `.keys` | `keys returns List of K` | `List of K` | Copy of keys in insertion order. |
+| `.values` | `values returns List of V` | `List of V` | Copy of values in insertion order. |
+| `.size` | `size returns int` | `int` | Number of entries. |
+| `.isEmpty` | `isEmpty returns bool` | `bool` | `true` when size is `0`. |
+| `.clear` | `clear returns void` | `void` | Removes all entries. |
+
+### `Counter<T>` (Frequency Counter)
+
+Tracks integer counts per key in a backing `Map<T, int>` along with the running sum of increments.
+
+| Constructor / Method | Exact Signature | Return Type | Notes |
+|---|---|---|---|
+| `new Counter<T>()` | `Counter` | `Counter<T>` | Creates an empty counter. |
+| `.increment` | `increment using T item returns void` | `void` | Calls `incrementBy(item, 1)`. |
+| `.incrementBy` | `incrementBy using T item and int delta returns void` | `void` | Adds `delta` to `item`'s count and `total`. |
+| `.count` | `count using T item returns int` | `int` | Current count for `item` (`0` if absent). |
+| `.contains` | `contains using T item returns bool` | `bool` | `true` if `item` has been recorded. |
+| `.total` | `total returns int` | `int` | Sum of all deltas recorded since construction or last `clear`. |
+| `.keys` | `keys returns List of T` | `List of T` | Copy of distinct recorded keys. |
+| `.mostCommon` | `mostCommon using int k returns List of T` | `List of T` | Up to `k` keys sorted by descending count (empty list if `k <= 0` or counter is empty). |
+| `.size` | `size returns int` | `int` | Number of distinct keys. |
+| `.clear` | `clear returns void` | `void` | Clears all counts and resets `total` to `0`. |
+
+### `PriorityQueue<T>` (Binary Heap Priority Queue)
+
+Stores `(value, int priority)` pairs in a binary heap configurable as a min-heap (`true`) or max-heap (`false`).
+
+| Constructor / Factory / Method | Exact Signature | Return Type | Notes |
+|---|---|---|---|
+| `new PriorityQueue<T>(minHeap)` | `PriorityQueue using bool minHeap` | `PriorityQueue<T>` | `true` for min-heap (smallest priority first), `false` for max-heap (largest priority first). |
+| `PriorityQueue.minQueue` | `static function minQueue<E> returns PriorityQueue<E>` | `PriorityQueue<E>` | Creates a min-heap (`new PriorityQueue<E>(true)`). |
+| `PriorityQueue.maxQueue` | `static function maxQueue<E> returns PriorityQueue<E>` | `PriorityQueue<E>` | Creates a max-heap (`new PriorityQueue<E>(false)`). |
+| `.push` | `push using T value and int priority returns void` | `void` | Inserts `value` with integer `priority` and sifts up. |
+| `.pop` | `pop returns T throws StateError` | `T` | Removes and returns highest-priority value; throws `StateError("PriorityQueue is empty")` if empty. |
+| `.peek` | `peek returns T throws StateError` | `T` | Returns highest-priority value without removing; throws `StateError("PriorityQueue is empty")` if empty. |
+| `.peekPriority` | `peekPriority returns int throws StateError` | `int` | Returns priority of top element without removing; throws `StateError("PriorityQueue is empty")` if empty. |
+| `.size` | `size returns int` | `int` | Number of queued entries. |
+| `.isEmpty` | `isEmpty returns bool` | `bool` | `true` when empty. |
+| `.clear` | `clear returns void` | `void` | Removes all entries. |
 
 ---
 

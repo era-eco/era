@@ -1,11 +1,11 @@
 {
   "name": "ERA Development Kit (EDK)",
   "version": "0.3.0",
-  "bytecodeAbi": "v1.3",
+  "bytecodeAbi": "v1.7",
   "modules": [
     {
       "name": "era.base",
-      "description": "Core runtime primitives, math, collections, streams, file I/O, time, and regex.",
+      "description": "Core runtime primitives, math, collections, streams, file I/O, time, regex, error hierarchy, and extended numeric types.",
       "files": [
         "system.era",
         "math.era",
@@ -13,7 +13,9 @@
         "collections.era",
         "stream.era",
         "time.era",
-        "regex.era"
+        "regex.era",
+        "errors.era",
+        "types.era"
       ]
     },
     {
@@ -25,10 +27,13 @@
     },
     {
       "name": "era.data",
-      "description": "Pure-ERA structured data codecs: JSON parser/serializer and RFC-4180 CSV.",
+      "description": "Pure-ERA structured data codecs: JSON parser/serializer, RFC-4180 CSV, INI, TOML, and XML.",
       "files": [
         "json.era",
-        "csv.era"
+        "csv.era",
+        "ini.era",
+        "toml.era",
+        "xml.era"
       ]
     },
     {

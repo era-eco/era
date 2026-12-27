@@ -76,7 +76,12 @@ Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`,
   - **C Runtime CI** ([run 52015638307](https://github.com/era-eco/era/actions/runs/52015638307)): Release **5/5 passed** (`erab_reader`, `erab_validator`, `era_c_cli`, `vm_gc`, `gc_gen`); ASan + UBSan **5/5 passed** (zero warnings, zero leaks, zero UB).
   - **C Runtime Differential & Fuzz** ([run 52015638260](https://github.com/era-eco/era/actions/runs/52015638260)): **177/177** good files identical, **118/118** bad files rejected by both (**295/295 passed**).
   - **ERA Linux CI** ([run 52015638305](https://github.com/era-eco/era/actions/runs/52015638305)): `dotnet build Era.sln --configuration Release` **0 Warning(s), 0 Error(s)**; M1 suite **189 passed, 0 failed, 189 total** (23.4s).
-- Not verified for this work: release packaging; the 60-minute fuzz run and `differential_vm.ps1` have not yet been run on the P1/P2 code.
+- GitHub Actions on `preview-0.2` at `ceb2b3d`, 2026-12-27 (covering Wave 1 complete, OOP error hierarchy, EDK `era.base` sync, `--gc-stats` / `gc-bench`, syscalls `7..9`/`69`/`70`/`73`/`74`, P4 isolates, P5 `nebula-abi-1`/DLPack, and TSan CI):
+  - **C Runtime CI** ([run 52034809739](https://github.com/era-eco/era/actions/runs/52034809739)): Release **7/7 passed**, ASan + UBSan **7/7 passed**, **ThreadSanitizer (TSan) 7/7 passed** (`erab_reader`, `erab_validator`, `era_c_cli`, `vm_gc`, `gc_gen`, `isolate`, `nebula_abi`) — zero warnings, zero leaks, zero UB, zero data races.
+  - **C Runtime Differential & Fuzz** ([run 52034810026](https://github.com/era-eco/era/actions/runs/52034810026)): **177/177** good files identical, **118/118** bad files rejected by both (**295/295 passed**).
+  - **ERA Linux CI** ([run 52034809802](https://github.com/era-eco/era/actions/runs/52034809802)): `dotnet build Era.sln --configuration Release` **0 Warning(s), 0 Error(s)**; M1 suite **207 passed, 0 failed, 207 total** (17.3s); CLI/packaging and benchmark smoke checks passed.
+  - **Local Windows UDE suite:** `ude\tests\run_ude_tests.ps1` **13 passed, 0 failed, 13 total**.
+- Not verified for this work: release packaging; the 60-minute fuzz run, `differential_vm.ps1`, and `benchmark_compare.sh` have not yet been run on the P1–P5 code.
 
 ### Known limitations
 - `era load <name>` without `--from` finds the bundled Nebulae only from a folder inside the ERA repository or with `ERA_ROOT` set to it. The EDK zip does not include `nebulae/` yet, and there is no online catalogue.
