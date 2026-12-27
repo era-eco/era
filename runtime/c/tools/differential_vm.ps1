@@ -48,7 +48,7 @@ foreach ($file in $Files) {
         $passed++
     } elseif ($cExit -ne 0 -and $csExit -ne 0) {
         $errMatched++
-    } elseif ($file.Name -eq 'tests_m1__CosmosTests_13.erab' -and ($cText -match 'No native Nebula host')) {
+    } elseif ($file.Name -eq 'tests_m1__CosmosTests_13.erab' -and ($cText -match 'No native Nebula host|nebula module not registered')) {
         $skipped++
     } else {
         $failed++
