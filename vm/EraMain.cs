@@ -668,6 +668,60 @@ namespace Era.M1.Vm
             }
         }
 
+#if NET5_0_OR_GREATER
+        private static bool RequiresManagedVm(ErabModule module, CosmosRuntimePolicy policy)
+        {
+            // The native CLI does not enforce Cosmos policy flags. Never drop them.
+            if (policy != null && (policy.Frozen || policy.NoExperimental || (policy.AllowedNebulae != null && policy.AllowedNebulae.Count != 0)))
+            {
+                return true;
+            }
+
+            foreach (Instruction ins in module.Instructions)
+            {
+                if (ins.Op != Opcode.SYSCALL) continue;
+                // Compiler services remain in C# under D7. Existing Cosmos
+                // projects also require the managed adapter registry.
+                if ((ins.B >= NativeSyscalls.CompilerCheckSource && ins.B <= NativeSyscalls.CompilerRunFile) ||
+                    (ins.B >= NativeSyscalls.NebulaOpen && ins.B <= NativeSyscalls.NebulaAvailable))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static int ExecuteNative(string runtime, string bytecodePath, long maxSteps)
+        {
+            // Inherit stdin, stdout and stderr. Never retry a failed program
+            // in the other VM as it may have performed observable work already.
+            ProcessStartInfo start = new ProcessStartInfo(runtime);
+            start.UseShellExecute = false;
+            start.ArgumentList.Add("run");
+            start.ArgumentList.Add("--max-steps");
+            start.ArgumentList.Add(maxSteps.ToString(CultureInfo.InvariantCulture));
+            start.ArgumentList.Add(Path.GetFullPath(bytecodePath));
+            try
+            {
+                using (Process process = Process.Start(start))
+                {
+                    if (process == null)
+                    {
+                        Console.Error.WriteLine("era: could not start bundled era-c");
+                        return 1;
+                    }
+                    process.WaitForExit();
+                    return process.ExitCode;
+                }
+            }
+            catch (Win32Exception ex)
+            {
+                Console.Error.WriteLine("era: could not start bundled era-c: " + ex.Message);
+                return 1;
+            }
+        }
+#endif
+
         private static int ExecuteBytecodeFile(string bytecodePath, bool enableProfile, long maxSteps, CosmosRuntimePolicy cosmosPolicy, string sourceSearchDir)
         {
             ErabModule module = null;
@@ -676,6 +730,16 @@ namespace Era.M1.Vm
             {
                 module = ErabReader.Read(bytecodePath);
                 ErabValidator.Validate(module);
+#if NET5_0_OR_GREATER
+                if (!enableProfile && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+                {
+                    string runtime = Path.Combine(AppContext.BaseDirectory, "era-c");
+                    if (File.Exists(runtime) && !RequiresManagedVm(module, cosmosPolicy))
+                    {
+                        return ExecuteNative(runtime, bytecodePath, maxSteps);
+                    }
+                }
+#endif
                 vm = new VirtualMachine(
                     module,
                     Console.Out,

@@ -105,6 +105,7 @@ for cand in afl-gcc-fast afl-clang-fast afl-cc; do
         -DERA_AFL_PERSISTENT \
         -I"$RUNTIME_C_DIR/include" -I"$RUNTIME_C_DIR/src" \
         "$SCRIPT_DIR/fuzz_validate.c" "${LIB_SRCS[@]}" \
+        -lm -pthread \
         -o "$FUZZ_BIN" 2>"$WORK_DIR/build_${cand}_persistent.err"; then
         if [ "$("$FUZZ_BIN" --mode 2>/dev/null || true)" = "persistent" ] && \
            "$FUZZ_BIN" "$FIRST_SEED" >/dev/null 2>&1; then
@@ -125,6 +126,7 @@ if [ "$PERSISTENT_MODE" -eq 0 ]; then
         if "$cand" -std=c11 -Wall -Wextra -Werror -O2 -g \
             -I"$RUNTIME_C_DIR/include" -I"$RUNTIME_C_DIR/src" \
             "$SCRIPT_DIR/fuzz_validate.c" "${LIB_SRCS[@]}" \
+            -lm -pthread \
             -o "$FUZZ_BIN" 2>"$WORK_DIR/build_${cand}_file.err"; then
             if "$FUZZ_BIN" "$FIRST_SEED" >/dev/null 2>&1; then
                 AFL_CC="$cand"
@@ -221,6 +223,7 @@ if [ -d "$CRASH_DIR" ]; then
         gcc -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
             -I"$RUNTIME_C_DIR/include" -I"$RUNTIME_C_DIR/src" \
             "$RUNTIME_C_DIR/src/era_c.c" "${LIB_SRCS[@]}" \
+            -lm -pthread \
             -o "$REPRO_BIN" || true
 
         for cf in "${CRASH_FILES[@]}"; do

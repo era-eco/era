@@ -3,6 +3,8 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
+RUN apt-get update && apt-get install -y --no-install-recommends cmake gcc libc6-dev make
+
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
     DOTNET_NOLOGO=1
@@ -25,6 +27,7 @@ ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
 COPY --from=build /opt/era /opt/era
 
 RUN chmod +x /opt/era/era /opt/era/erac \
+    && test -x /opt/era/bin/era-c \
     && test "$(era --version)" = "era 0.3.0" \
     && test "$(erac --version)" = "erac 0.3.0"
 

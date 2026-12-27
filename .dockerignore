@@ -15,8 +15,15 @@ dist/
 *.suo
 *.user
 ude/
+!ude/core/*.cs
+!ude/lsp/*.cs
+!ude/lsp/Era.Lsp.csproj
 compiler/stage0/
 compiler/bootstrap/
 runtime/
+!runtime/c/CMakeLists.txt
+!runtime/c/src/**
+!runtime/c/include/**
+!runtime/c/nebulae/**
 examples/legacy/
 docs/

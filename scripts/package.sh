@@ -76,6 +76,32 @@ else
     esac
 fi
 
+# The C runtime is a host executable. Do not put a host binary into a bundle
+# for a different OS or CPU just because dotnet can cross-publish the CLI.
+NATIVE_RID=""
+case "$(uname -s)" in
+    Linux) NATIVE_RID=linux ;;
+    Darwin) NATIVE_RID=osx ;;
+esac
+case "$(uname -m)" in
+    x86_64|amd64) NATIVE_RID="$NATIVE_RID-x64" ;;
+    arm64|aarch64) NATIVE_RID="$NATIVE_RID-arm64" ;;
+    *) NATIVE_RID="$NATIVE_RID-$(uname -m)" ;;
+esac
+case "${RUNTIME:-$NATIVE_RID}" in
+    linux-*|osx-*)
+        if [ -n "$RUNTIME" ] && [ "$RUNTIME" != "$NATIVE_RID" ]; then
+            echo "package.sh: build $RUNTIME on a matching host (this host is $NATIVE_RID)" >&2
+            exit 2
+        fi
+        NATIVE_BUILD="$REPO_ROOT/build/package-$NATIVE_RID"
+        cmake -S "$REPO_ROOT/runtime/c" -B "$NATIVE_BUILD" \
+            -DCMAKE_BUILD_TYPE="$CONFIGURATION" -DBUILD_TESTING=OFF
+        cmake --build "$NATIVE_BUILD" --config "$CONFIGURATION" --target era-c
+        ;;
+    *) NATIVE_BUILD="" ;;
+esac
+
 export DOTNET_CLI_TELEMETRY_OPTOUT="${DOTNET_CLI_TELEMETRY_OPTOUT:-1}"
 export DOTNET_SKIP_FIRST_TIME_EXPERIENCE="${DOTNET_SKIP_FIRST_TIME_EXPERIENCE:-1}"
 export DOTNET_NOLOGO="${DOTNET_NOLOGO:-1}"
@@ -127,6 +153,14 @@ dotnet publish "$REPO_ROOT/vm/Era.Vm.csproj" "${PUBLISH_ARGS[@]}"
 
 echo "Publishing Era.Lsp -> $BIN_DIR"
 dotnet publish "$REPO_ROOT/ude/lsp/Era.Lsp.csproj" "${PUBLISH_ARGS[@]}"
+
+if [ -n "$NATIVE_BUILD" ]; then
+    NATIVE_CLI="$NATIVE_BUILD/era-c"
+    if [ ! -x "$NATIVE_CLI" ]; then
+        NATIVE_CLI="$NATIVE_BUILD/$CONFIGURATION/era-c"
+    fi
+    install -m 755 "$NATIVE_CLI" "$BIN_DIR/era-c"
+fi
 
 if [ -d "$REPO_ROOT/edk" ]; then
     cp -R "$REPO_ROOT/edk/." "$EDK_OUT/"
@@ -197,6 +231,7 @@ done
 SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 export ERA_EDK_DIR="${ERA_EDK_DIR:-$SCRIPT_DIR/edk}"
 export ERA_STDLIB_DIR="${ERA_STDLIB_DIR:-$SCRIPT_DIR/stdlib}"
+export ERA_COMPILER="${ERA_COMPILER:-$SCRIPT_DIR/bin/Era.Compiler}"
 exec "$SCRIPT_DIR/bin/Era.Vm" "$@"
 EOF
 
