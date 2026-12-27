@@ -319,10 +319,12 @@ static bool push_frame(
             }
             new_cap *= 2u;
         }
+#if SIZE_MAX < UINT64_MAX
         if ((size_t)new_cap > SIZE_MAX / sizeof(EraValue)) {
             vm_set_error(vm, "Out of memory allocating registers.");
             return false;
         }
+#endif
         EraValue *ns = (EraValue *)realloc(vm->reg_stack, (size_t)new_cap * sizeof(EraValue));
         if (ns == NULL) {
             vm_set_error(vm, "Out of memory allocating registers.");
@@ -3530,7 +3532,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
         vm_set_error(&vm, "Unknown opcode in C VM."); \
         goto vm_exit; \
     } \
-    __extension__ goto *dispatch_table[ins.op]; \
+    goto *dispatch_table[ins.op]; \
 } while (0)
 
     VM_DISPATCH();
