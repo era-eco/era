@@ -7,6 +7,8 @@ on:
       - "preview-*"
     paths:
       - "runtime/c/**"
+      - "nebulae/num.numpy/**"
+      - "examples/nebula_openblas.era"
       - ".github/workflows/c-runtime.yml"
   workflow_dispatch:
 
@@ -22,7 +24,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build
+          sudo apt-get install -y cmake ninja-build libopenblas-dev liblapacke-dev
           gcc --version
           cmake --version
           ninja --version
@@ -32,18 +34,20 @@ jobs:
           cmake -S runtime/c -B build/c-release -G Ninja \
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_BUILD_TYPE=Release \
-            -DERA_SANITIZE=OFF
+            -DERA_SANITIZE=OFF \
+            -DERA_NUMPY_OPENBLAS=ON
           cmake --build build/c-release
-          ctest --test-dir build/c-release --output-on-failure
+          OPENBLAS_NUM_THREADS=1 ctest --test-dir build/c-release --output-on-failure
 
       - name: Configure, build, and test (ASan + UBSan)
         run: |
           cmake -S runtime/c -B build/c-sanitize -G Ninja \
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DERA_SANITIZE=ON
+            -DERA_SANITIZE=ON \
+            -DERA_NUMPY_OPENBLAS=ON
           cmake --build build/c-sanitize
-          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+          OPENBLAS_NUM_THREADS=1 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
             ctest --test-dir build/c-sanitize --output-on-failure
 
       - name: Configure, build, and test (ThreadSanitizer)
@@ -51,9 +55,10 @@ jobs:
           cmake -S runtime/c -B build/c-tsan -G Ninja \
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DERA_TSAN=ON
+            -DERA_TSAN=ON \
+            -DERA_NUMPY_OPENBLAS=ON
           cmake --build build/c-tsan
-          TSAN_OPTIONS=halt_on_error=1 \
+          OPENBLAS_NUM_THREADS=1 TSAN_OPTIONS=halt_on_error=1 \
             ctest --test-dir build/c-tsan --output-on-failure
 
   vm-parity-and-bench:
@@ -72,7 +77,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build
+          sudo apt-get install -y cmake ninja-build libopenblas-dev liblapacke-dev
 
       - name: Build Era.sln and era-c (Release)
         id: build_step
@@ -81,12 +86,28 @@ jobs:
           cmake -S runtime/c -B build/c-release -G Ninja \
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_BUILD_TYPE=Release \
-            -DERA_SANITIZE=OFF
+            -DERA_SANITIZE=OFF \
+            -DERA_NUMPY_OPENBLAS=ON
           cmake --build build/c-release
 
       - name: Run era-c gc-bench
         run: |
           ./build/c-release/era-c gc-bench --gc-stats --iters=200000
+
+      - name: Run OpenBLAS/LAPACKE Nebula end-to-end
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          repo="$PWD"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cd "$tmp"
+          ERA_ROOT="$repo" dotnet "$repo/vm/bin/Release/net10.0/Era.Vm.dll" load numpy
+          ERA_ROOT="$repo" dotnet "$repo/compiler/m1/bin/Release/net10.0/Era.Compiler.dll" "$repo/examples/nebula_openblas.era" -o "$tmp/nebula_openblas.erab"
+          out="$(OPENBLAS_NUM_THREADS=1 "$repo/build/c-release/era-c" run "$tmp/nebula_openblas.erab")"
+          echo "$out"
+          test "$out" = "OpenBLAS/LAPACK: true | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3"
 
       - name: Run C vs C# VM differential check
         run: |

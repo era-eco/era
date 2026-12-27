@@ -227,6 +227,29 @@ type NDArray {
             if cols != other.rows {
                 throw new InvalidArgumentError("NDArray.matmul shape mismatch: (" + _str_from_int(rows) + ", " + _str_from_int(cols) + ") x (" + _str_from_int(other.rows) + ", " + _str_from_int(other.cols) + ").");
             }
+            if NumPy.hasNativeOp("matmul") {
+                List of double combined = new List of double;
+                loop int ai = 0; ai < size; ai++ {
+                    combined.add(data.get(ai));
+                }
+                loop int bi = 0; bi < other.size; bi++ {
+                    combined.add(other.data.get(bi));
+                }
+                long handle = 0;
+                List of double prod = new List of double;
+                try {
+                    handle = _nebula_open("num.numpy", "{}");
+                    String meta = "{\"m\":" + _str_from_int(rows) + ",\"k\":" + _str_from_int(cols) + ",\"n\":" + _str_from_int(other.cols) + "}";
+                    prod = _nebula_call_bin(handle, "matmul", combined, meta);
+                } catch NebulaError as err {
+                    throw new InvalidArgumentError(err.getMessage());
+                } finally {
+                    if handle != 0 {
+                        _nebula_close(handle);
+                    }
+                }
+                return new NDArray(rows, other.cols, 2, prod);
+            }
             List of double out = new List of double;
             loop int r = 0; r < rows; r++ {
                 loop int c = 0; c < other.cols; c++ {
@@ -594,6 +617,36 @@ type LinAlg {
             nrhs = b.cols;
         }
 
+        if NumPy.hasNativeOp("solve") {
+            List of double combined = new List of double;
+            loop int ai = 0; ai < a.size; ai++ {
+                combined.add(a.data.get(ai));
+            }
+            loop int bi = 0; bi < b.size; bi++ {
+                combined.add(b.data.get(bi));
+            }
+            long handle = 0;
+            List of double res = new List of double;
+            try {
+                handle = _nebula_open("num.numpy", "{}");
+                String meta = "{\"n\":" + _str_from_int(n) + ",\"nrhs\":" + _str_from_int(nrhs) + "}";
+                res = _nebula_call_bin(handle, "solve", combined, meta);
+            } catch NebulaError as err {
+                if err.getMessage().contains("singular") {
+                    throw new ArithmeticError("LinAlg.solve: matrix is singular.");
+                }
+                throw new InvalidArgumentError(err.getMessage());
+            } finally {
+                if handle != 0 {
+                    _nebula_close(handle);
+                }
+            }
+            if bIs1d {
+                return NDArray.of1d(res);
+            }
+            return NDArray.of2d(n, nrhs, res);
+        }
+
         List of double workA = a.toList();
         List of double workB = b.toList();
 
@@ -678,6 +731,20 @@ type LinAlg {
 type NumPy {
     static function isAvailable returns bool {
         return _nebula_available("num.numpy");
+    }
+
+    static function hasNativeOp using String opName returns bool {
+        if !_nebula_available("num.numpy") {
+            return false;
+        }
+        return _nebula_info("num.numpy").contains("\"" + opName + "\"");
+    }
+
+    static function isOpenBlasAvailable returns bool {
+        if !_nebula_available("num.numpy") {
+            return false;
+        }
+        return _nebula_info("num.numpy").contains("openblas");
     }
 
     static function info returns String {

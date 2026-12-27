@@ -1,6 +1,10 @@
 #include "era/erab.h"
 #include "era/gc_gen.h"
 #include "era/vm.h"
+#ifdef ERA_NUMPY_OPENBLAS
+#include "era/era_nebula.h"
+#include "num_numpy.h"
+#endif
 
 #include <errno.h>
 #include <stdio.h>
@@ -270,8 +274,28 @@ int main(int argc, char **argv) {
             return 1;
         }
     } else if (is_run) {
+#ifdef ERA_NUMPY_OPENBLAS
+        EraNebulaHost *nebula_host = era_nebula_host_create(NULL);
+        if (nebula_host == NULL) {
+            era_erab_module_free(&mod);
+            print_error_line("failed to create Nebula host");
+            return 1;
+        }
+        EraNebulaStatus reg_status = era_nebula_register(nebula_host, era_nebula_entry());
+        if (reg_status != ERA_NEBULA_OK) {
+            const char *reg_err = era_nebula_last_error(nebula_host);
+            print_error_line((reg_err != NULL && reg_err[0] != '\0') ? reg_err : era_nebula_status_str(reg_status));
+            era_nebula_host_destroy(nebula_host);
+            era_erab_module_free(&mod);
+            return 1;
+        }
+        vm_opts.nebula_host = nebula_host;
+#endif
         EraVmResult res;
         bool ok = era_vm_execute(&mod, &vm_opts, &res);
+#ifdef ERA_NUMPY_OPENBLAS
+        era_nebula_host_destroy(nebula_host);
+#endif
         era_erab_module_free(&mod);
         if (!ok) {
             print_error_line(res.error_message);
