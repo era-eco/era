@@ -75,7 +75,10 @@ if(BUILD_TESTING)
     target_link_options(test_cli PRIVATE ${ERA_SANITIZE_FLAGS})
     add_test(NAME era_c_cli COMMAND test_cli $<TARGET_FILE:era-c>)
 
-    add_executable(test_vm_gc tests/test_vm_gc.c)
+    add_executable(test_vm_gc
+        tests/test_vm_gc.c
+        nebulae/echo_native/echo_native.c
+    )
     target_link_libraries(test_vm_gc PRIVATE era_erab)
     target_include_directories(test_vm_gc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_options(test_vm_gc PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})

@@ -1,6 +1,7 @@
 #ifndef ERA_VM_H
 #define ERA_VM_H
 
+#include "era/era_nebula.h"
 #include "era/erab.h"
 #include "era/gc.h"
 
@@ -24,8 +25,9 @@ typedef struct EraVmOptions {
     bool     gc_stats;
     FILE    *stdout_file;
     FILE    *stderr_file;
-    int      argc;
-    char   **argv;
+    int            argc;
+    char         **argv;
+    EraNebulaHost *nebula_host;
 } EraVmOptions;
 
 typedef struct EraVmResult {

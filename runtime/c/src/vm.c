@@ -57,6 +57,7 @@ EraVmOptions era_vm_options_default(void) {
     o.stderr_file = stderr;
     o.argc = 0;
     o.argv = NULL;
+    o.nebula_host = NULL;
     return o;
 }
 
@@ -978,6 +979,48 @@ static void base64_encode(const uint8_t *in, size_t in_len, char *out) {
         out[o++] = alphabet[(triple >> 6) & 0x3Fu];
         out[o++] = '=';
     }
+}
+
+static void vm_set_nebula_error(VmState *vm, EraNebulaHost *host, EraNebulaStatus st) {
+    const char *detail = era_nebula_last_error(host);
+    if (detail == NULL || detail[0] == '\0') {
+        detail = era_nebula_status_str(st);
+    }
+    char msg[384];
+    snprintf(msg, sizeof(msg), "Nebula error: %s", detail);
+    vm_set_error(vm, msg);
+}
+
+static bool is_empty_nebula_args_json(const EraStringObj *s) {
+    if (s == NULL) {
+        return true;
+    }
+    size_t start = 0u;
+    size_t end = (size_t)s->byte_len;
+    while (start < end && is_ascii_space((unsigned char)s->data[start])) start++;
+    while (end > start && is_ascii_space((unsigned char)s->data[end - 1u])) end--;
+    size_t len = end - start;
+    if (len == 0u) {
+        return true;
+    }
+    if (len == 2u && s->data[start] == '[' && s->data[start + 1u] == ']') {
+        return true;
+    }
+    if (len == 4u && memcmp(s->data + start, "null", 4u) == 0) {
+        return true;
+    }
+    return false;
+}
+
+static void vm_free_call_bin_tensor(EraDLManagedTensor *self) {
+    if (self == NULL) {
+        return;
+    }
+    if (self->manager_ctx != NULL) {
+        free(self->manager_ctx);
+        self->manager_ctx = NULL;
+    }
+    self->dl_tensor.data = NULL;
 }
 
 static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
@@ -2343,9 +2386,389 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             regs[ins.a] = era_val_obj(&s->header);
             return true;
         }
-        case 84: /* _nebula_available (native ABI arrives in P5) */
-            regs[ins.a] = era_val_bool(false);
+        case 79: { /* _nebula_open */
+            const EraStringObj *nebula_id = require_string(vm, regs[c], "_nebula_open requires non-null nebulaId.");
+            if (nebula_id == NULL) return false;
+            const EraStringObj *config_json = NULL;
+            if (regs[c + 1u].kind != (uint8_t)ERA_VAL_OBJECT_REF || regs[c + 1u].as.obj != NULL) {
+                config_json = require_string(vm, regs[c + 1u], "_nebula_open requires string configJson.");
+                if (config_json == NULL) return false;
+            }
+            EraNebulaHost *host = vm->opts.nebula_host;
+            if (host == NULL) {
+                vm_set_error(vm, "No native Nebula host is configured.");
+                return false;
+            }
+            if (memchr(nebula_id->data, '\0', (size_t)nebula_id->byte_len) != NULL) {
+                vm_set_error(vm, "_nebula_open nebulaId must not contain embedded NUL bytes.");
+                return false;
+            }
+            const char *cfg_cstr = "";
+            if (config_json != NULL) {
+                if (memchr(config_json->data, '\0', (size_t)config_json->byte_len) != NULL) {
+                    vm_set_error(vm, "_nebula_open configJson must not contain embedded NUL bytes.");
+                    return false;
+                }
+                cfg_cstr = config_json->data;
+            }
+            EraNebulaHandle handle = ERA_NEBULA_HANDLE_INVALID;
+            EraNebulaStatus st = era_nebula_open(host, nebula_id->data, cfg_cstr, &handle);
+            if (st != ERA_NEBULA_OK) {
+                vm_set_nebula_error(vm, host, st);
+                return false;
+            }
+            regs[ins.a] = era_val_i64((int64_t)handle);
             return true;
+        }
+        case 80: { /* _nebula_call */
+            EraNebulaHandle handle = (EraNebulaHandle)regs[c].as.i64;
+            const EraStringObj *op = require_string(vm, regs[c + 1u], "_nebula_call requires non-null op.");
+            if (op == NULL) return false;
+            const EraStringObj *args_json = NULL;
+            if (regs[c + 2u].kind != (uint8_t)ERA_VAL_OBJECT_REF || regs[c + 2u].as.obj != NULL) {
+                args_json = require_string(vm, regs[c + 2u], "_nebula_call requires string argsJson.");
+                if (args_json == NULL) return false;
+            }
+            EraNebulaHost *host = vm->opts.nebula_host;
+            if (host == NULL) {
+                vm_set_error(vm, "No native Nebula host is configured.");
+                return false;
+            }
+            if (memchr(op->data, '\0', (size_t)op->byte_len) != NULL) {
+                vm_set_error(vm, "_nebula_call op must not contain embedded NUL bytes.");
+                return false;
+            }
+            EraNebulaVal arg_vals[1];
+            const EraNebulaVal *call_args = NULL;
+            size_t call_arg_count = 0u;
+            if (!is_empty_nebula_args_json(args_json)) {
+                arg_vals[0] = era_nebula_val_utf8_borrowed(args_json->data, (size_t)args_json->byte_len);
+                call_args = arg_vals;
+                call_arg_count = 1u;
+            }
+            EraNebulaVal res = era_nebula_val_null();
+            EraNebulaStatus st = era_nebula_call(host, handle, op->data, call_args, call_arg_count, &res);
+            if (st != ERA_NEBULA_OK) {
+                era_nebula_val_release(&res);
+                vm_set_nebula_error(vm, host, st);
+                return false;
+            }
+            EraStringObj *out_str = NULL;
+            switch (res.kind) {
+                case ERA_NEBULA_VAL_NULL:
+                    out_str = era_gc_alloc_string(&vm->heap, "", 0u, vm_scan_roots, vm);
+                    break;
+                case ERA_NEBULA_VAL_BOOL: {
+                    const char *bstr = res.as.b ? "true" : "false";
+                    out_str = era_gc_alloc_string(&vm->heap, bstr, (uint32_t)strlen(bstr), vm_scan_roots, vm);
+                    break;
+                }
+                case ERA_NEBULA_VAL_I64: {
+                    char buf[32];
+                    int n = snprintf(buf, sizeof(buf), "%" PRId64, res.as.i64);
+                    out_str = (n >= 0) ? era_gc_alloc_string(&vm->heap, buf, (uint32_t)n, vm_scan_roots, vm) : NULL;
+                    break;
+                }
+                case ERA_NEBULA_VAL_F64: {
+                    char buf[64];
+                    int n;
+                    if (isnan(res.as.f64)) {
+                        n = snprintf(buf, sizeof(buf), "NaN");
+                    } else if (isinf(res.as.f64)) {
+                        n = snprintf(buf, sizeof(buf), "%s", res.as.f64 < 0.0 ? "-Infinity" : "Infinity");
+                    } else {
+                        n = snprintf(buf, sizeof(buf), "%.17g", res.as.f64);
+                    }
+                    out_str = (n >= 0) ? era_gc_alloc_string(&vm->heap, buf, (uint32_t)n, vm_scan_roots, vm) : NULL;
+                    break;
+                }
+                case ERA_NEBULA_VAL_HANDLE: {
+                    char buf[32];
+                    int n = snprintf(buf, sizeof(buf), "%" PRIu64, (uint64_t)res.as.handle);
+                    out_str = (n >= 0) ? era_gc_alloc_string(&vm->heap, buf, (uint32_t)n, vm_scan_roots, vm) : NULL;
+                    break;
+                }
+                case ERA_NEBULA_VAL_UTF8: {
+                    if (res.as.utf8.len > (size_t)UINT32_MAX ||
+                        (res.as.utf8.data == NULL && res.as.utf8.len > 0u)) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Nebula call returned invalid UTF-8 string.");
+                        return false;
+                    }
+                    const char *ptr = (res.as.utf8.len > 0u) ? res.as.utf8.data : "";
+                    out_str = era_gc_alloc_string(&vm->heap, ptr, (uint32_t)res.as.utf8.len, vm_scan_roots, vm);
+                    break;
+                }
+                case ERA_NEBULA_VAL_BYTES:
+                case ERA_NEBULA_VAL_TENSOR:
+                default:
+                    era_nebula_val_release(&res);
+                    vm_set_error(vm, "Nebula call returned unsupported non-string value kind.");
+                    return false;
+            }
+            era_nebula_val_release(&res);
+            if (out_str == NULL) {
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            regs[ins.a] = era_val_obj(&out_str->header);
+            return true;
+        }
+        case 81: { /* _nebula_call_bin */
+            EraNebulaHandle handle = (EraNebulaHandle)regs[c].as.i64;
+            const EraStringObj *op = require_string(vm, regs[c + 1u], "_nebula_call_bin requires non-null op.");
+            if (op == NULL) return false;
+            const EraListObj *input_list = require_list(vm, regs[c + 2u], "_nebula_call_bin requires List<double> data.");
+            if (input_list == NULL) return false;
+            const EraStringObj *meta_json = NULL;
+            if (regs[c + 3u].kind != (uint8_t)ERA_VAL_OBJECT_REF || regs[c + 3u].as.obj != NULL) {
+                meta_json = require_string(vm, regs[c + 3u], "_nebula_call_bin requires string metaJson.");
+                if (meta_json == NULL) return false;
+            }
+            EraNebulaHost *host = vm->opts.nebula_host;
+            if (host == NULL) {
+                vm_set_error(vm, "No native Nebula host is configured.");
+                return false;
+            }
+            if (memchr(op->data, '\0', (size_t)op->byte_len) != NULL) {
+                vm_set_error(vm, "_nebula_call_bin op must not contain embedded NUL bytes.");
+                return false;
+            }
+            if (input_list->elem_kind != (uint8_t)ERA_VAL_NUMBER) {
+                vm_set_error(vm, "_nebula_call_bin requires List<double> data.");
+                return false;
+            }
+            size_t in_len = (size_t)input_list->len;
+            double *in_buf = NULL;
+            if (in_len > 0u) {
+                if (in_len > SIZE_MAX / sizeof(double)) {
+                    vm_set_error(vm, "Out of memory.");
+                    return false;
+                }
+                in_buf = (double *)malloc(in_len * sizeof(double));
+                if (in_buf == NULL) {
+                    vm_set_error(vm, "Out of memory.");
+                    return false;
+                }
+                for (size_t i = 0u; i < in_len; i++) {
+                    if (input_list->items[i].kind != (uint8_t)ERA_VAL_NUMBER) {
+                        free(in_buf);
+                        vm_set_error(vm, "_nebula_call_bin requires List<double> data.");
+                        return false;
+                    }
+                    in_buf[i] = input_list->items[i].as.number;
+                }
+            }
+            int64_t shape[1];
+            shape[0] = (int64_t)in_len;
+            EraDLManagedTensor managed;
+            memset(&managed, 0, sizeof(managed));
+            managed.dl_tensor.data = in_buf;
+            managed.dl_tensor.device.device_type = ERA_DL_CPU;
+            managed.dl_tensor.device.device_id = 0;
+            managed.dl_tensor.ndim = 1;
+            managed.dl_tensor.dtype = era_dl_dtype_make((uint8_t)ERA_DL_FLOAT, 64u, 1u);
+            managed.dl_tensor.shape = shape;
+            managed.dl_tensor.strides = NULL;
+            managed.dl_tensor.byte_offset = 0u;
+            managed.manager_ctx = in_buf;
+            managed.deleter = vm_free_call_bin_tensor;
+
+            EraNebulaVal extra_vals[1];
+            const EraNebulaVal *extra_args = NULL;
+            size_t extra_arg_count = 0u;
+            if (!is_empty_nebula_args_json(meta_json)) {
+                extra_vals[0] = era_nebula_val_utf8_borrowed(meta_json->data, (size_t)meta_json->byte_len);
+                extra_args = extra_vals;
+                extra_arg_count = 1u;
+            }
+            EraNebulaVal res = era_nebula_val_null();
+            EraNebulaStatus st = era_nebula_call_bin(host, handle, op->data, &managed, extra_args, extra_arg_count, &res);
+            if (st != ERA_NEBULA_OK) {
+                era_nebula_val_release(&res);
+                vm_set_nebula_error(vm, host, st);
+                return false;
+            }
+            EraListObj *out_list = era_gc_alloc_list(&vm->heap, (uint8_t)ERA_VAL_NUMBER, vm_scan_roots, vm);
+            if (out_list == NULL) {
+                era_nebula_val_release(&res);
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            switch (res.kind) {
+                case ERA_NEBULA_VAL_NULL:
+                    break;
+                case ERA_NEBULA_VAL_F64:
+                    if (!era_list_push(&vm->heap, out_list, era_val_number(res.as.f64))) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Out of memory growing list.");
+                        return false;
+                    }
+                    break;
+                case ERA_NEBULA_VAL_I64:
+                    if (!era_list_push(&vm->heap, out_list, era_val_number((double)res.as.i64))) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Out of memory growing list.");
+                        return false;
+                    }
+                    break;
+                case ERA_NEBULA_VAL_BOOL:
+                    if (!era_list_push(&vm->heap, out_list, era_val_number(res.as.b ? 1.0 : 0.0))) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Out of memory growing list.");
+                        return false;
+                    }
+                    break;
+                case ERA_NEBULA_VAL_BYTES: {
+                    if ((res.as.bytes.len % sizeof(double)) != 0u ||
+                        (res.as.bytes.data == NULL && res.as.bytes.len > 0u)) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Nebula call_bin returned byte buffer not aligned to float64 elements.");
+                        return false;
+                    }
+                    size_t count = res.as.bytes.len / sizeof(double);
+                    if (count > (size_t)UINT32_MAX) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Nebula call_bin byte buffer element count overflow.");
+                        return false;
+                    }
+                    for (size_t i = 0u; i < count; i++) {
+                        double elem = 0.0;
+                        memcpy(&elem, res.as.bytes.data + i * sizeof(double), sizeof(double));
+                        if (!era_list_push(&vm->heap, out_list, era_val_number(elem))) {
+                            era_nebula_val_release(&res);
+                            vm_set_error(vm, "Out of memory growing list.");
+                            return false;
+                        }
+                    }
+                    break;
+                }
+                case ERA_NEBULA_VAL_TENSOR: {
+                    if (res.as.tensor == NULL) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Nebula call_bin returned null tensor.");
+                        return false;
+                    }
+                    const EraDLTensor *t = &res.as.tensor->dl_tensor;
+                    EraDLStatus dl_st = era_dl_tensor_validate(t, true);
+                    if (dl_st != ERA_DL_OK ||
+                        t->device.device_type != ERA_DL_CPU ||
+                        t->dtype.code != (uint8_t)ERA_DL_FLOAT ||
+                        t->dtype.bits != 64u ||
+                        t->dtype.lanes != 1u) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Nebula call_bin returned unsupported tensor format (expected contiguous CPU float64).");
+                        return false;
+                    }
+                    size_t count = 0u;
+                    dl_st = era_dl_tensor_element_count(t, &count);
+                    if (dl_st != ERA_DL_OK || count > (size_t)UINT32_MAX) {
+                        era_nebula_val_release(&res);
+                        vm_set_error(vm, "Nebula call_bin tensor element count overflow.");
+                        return false;
+                    }
+                    if (count > 0u) {
+                        const uint8_t *base = (const uint8_t *)t->data + (size_t)t->byte_offset;
+                        for (size_t i = 0u; i < count; i++) {
+                            double elem = 0.0;
+                            memcpy(&elem, base + i * sizeof(double), sizeof(double));
+                            if (!era_list_push(&vm->heap, out_list, era_val_number(elem))) {
+                                era_nebula_val_release(&res);
+                                vm_set_error(vm, "Out of memory growing list.");
+                                return false;
+                            }
+                        }
+                    }
+                    break;
+                }
+                default:
+                    era_nebula_val_release(&res);
+                    vm_set_error(vm, "Nebula call_bin returned unsupported value kind.");
+                    return false;
+            }
+            era_nebula_val_release(&res);
+            regs[ins.a] = era_val_obj(&out_list->header);
+            return true;
+        }
+        case 82: { /* _nebula_close */
+            EraNebulaHost *host = vm->opts.nebula_host;
+            if (host == NULL) {
+                vm_set_error(vm, "No native Nebula host is configured.");
+                return false;
+            }
+            EraNebulaHandle handle = (EraNebulaHandle)regs[c].as.i64;
+            EraNebulaStatus st = era_nebula_close(host, handle);
+            if (st != ERA_NEBULA_OK) {
+                vm_set_nebula_error(vm, host, st);
+                return false;
+            }
+            return true;
+        }
+        case 83: { /* _nebula_info */
+            const EraStringObj *nebula_id = require_string(vm, regs[c], "_nebula_info requires non-null nebulaId.");
+            if (nebula_id == NULL) return false;
+            EraNebulaHost *host = vm->opts.nebula_host;
+            if (host == NULL) {
+                vm_set_error(vm, "No native Nebula host is configured.");
+                return false;
+            }
+            if (memchr(nebula_id->data, '\0', (size_t)nebula_id->byte_len) != NULL) {
+                vm_set_error(vm, "_nebula_info nebulaId must not contain embedded NUL bytes.");
+                return false;
+            }
+            size_t cap = 4096u;
+            char *buf = (char *)malloc(cap);
+            if (buf == NULL) {
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            EraNebulaStatus st = ERA_NEBULA_OK;
+            for (;;) {
+                st = era_nebula_info(host, nebula_id->data, buf, cap);
+                if (st != ERA_NEBULA_ERR_OVERFLOW || cap >= 1024u * 1024u) {
+                    break;
+                }
+                size_t new_cap = cap * 2u;
+                char *grown = (char *)realloc(buf, new_cap);
+                if (grown == NULL) {
+                    free(buf);
+                    vm_set_error(vm, "Out of memory.");
+                    return false;
+                }
+                buf = grown;
+                cap = new_cap;
+            }
+            if (st != ERA_NEBULA_OK) {
+                free(buf);
+                vm_set_nebula_error(vm, host, st);
+                return false;
+            }
+            size_t info_len = strlen(buf);
+            if (info_len > (size_t)UINT32_MAX) {
+                free(buf);
+                vm_set_error(vm, "Nebula info exceeds maximum string length.");
+                return false;
+            }
+            EraStringObj *s = era_gc_alloc_string(&vm->heap, buf, (uint32_t)info_len, vm_scan_roots, vm);
+            free(buf);
+            if (s == NULL) {
+                vm_set_error(vm, "Out of memory.");
+                return false;
+            }
+            regs[ins.a] = era_val_obj(&s->header);
+            return true;
+        }
+        case 84: { /* _nebula_available */
+            const EraStringObj *nebula_id = require_string(vm, regs[c], "_nebula_available requires non-null nebulaId.");
+            if (nebula_id == NULL) return false;
+            EraNebulaHost *host = vm->opts.nebula_host;
+            if (host == NULL || memchr(nebula_id->data, '\0', (size_t)nebula_id->byte_len) != NULL) {
+                regs[ins.a] = era_val_bool(false);
+                return true;
+            }
+            regs[ins.a] = era_val_bool(era_nebula_available(host, nebula_id->data));
+            return true;
+        }
         default: {
             char msg[96];
             snprintf(msg, sizeof(msg), "Syscall %" PRIu16 " is not yet implemented in the C runtime P1.", id);
