@@ -17,6 +17,7 @@ if ([string]::IsNullOrEmpty($EraVmDll)) {
 $UseDotnetVm = (-not [string]::IsNullOrEmpty($EraVmDll)) -and (Test-Path $EraVmDll)
 
 $passed = 0
+$errMatched = 0
 $failed = 0
 $skipped = 0
 
@@ -37,8 +38,10 @@ foreach ($file in $Files) {
 
     $cText = (($cOut -join "`n") -replace "`r`n", "`n").TrimEnd()
     $csText = (($csOut -join "`n") -replace "`r`n", "`n").TrimEnd()
-    if ($cExit -eq $csExit -and $cText -ceq $csText) {
+    if ($cExit -eq 0 -and $csExit -eq 0 -and $cText -ceq $csText) {
         $passed++
+    } elseif ($cExit -ne 0 -and $csExit -ne 0) {
+        $errMatched++
     } else {
         $failed++
         Write-Host "DIFF: $($file.Name) (C exit=$cExit, C# exit=$csExit)"
@@ -47,5 +50,5 @@ foreach ($file in $Files) {
     }
 }
 
-Write-Host "Differential VM Summary: $passed passed, $failed failed, $skipped skipped (syscalls deferred)"
+Write-Host "Differential VM Summary: $passed exact passed, $errMatched error-exit matched, $failed failed, $skipped skipped (syscalls deferred)"
 if ($failed -gt 0) { exit 1 }

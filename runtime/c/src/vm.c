@@ -2858,7 +2858,8 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 regs[ins.a] = era_val_number(-regs[ins.b].as.number);
                 break;
             case ERA_OP_LOADB:
-                regs[ins.a] = era_val_bool(ins.aux != 0u);
+                if (ins.b > 1u) { vm_set_error(&vm, "LOADB immediate out of range."); break; }
+                regs[ins.a] = era_val_bool(ins.b != 0u);
                 break;
             case ERA_OP_NOT:
                 regs[ins.a] = era_val_bool(!regs[ins.b].as.b);
