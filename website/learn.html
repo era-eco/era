@@ -24,8 +24,8 @@
         <a href="index.html">Home</a>
         <a href="download.html">Download</a>
         <a href="learn.html" aria-current="page">Learn</a>
-        <a href="https://github.com/era-eco/era/tree/main/docs">Docs</a>
-        <a href="https://github.com/era-eco/era">GitHub</a>
+        <a href="docs.html">Docs</a>
+        <a href="https://github.com/era-eco">GitHub</a>
       </nav>
     </div>
   </header>
@@ -135,8 +135,7 @@ String city = <span class="s">"Chennai"</span>;
     <section class="section section-alt lesson" id="loops">
       <div class="container">
         <h2 class="reveal"><span class="lesson-num">4.</span>Loops</h2>
-        <p class="intro">ERA has an English-style form for each kind of loop, and the classic form you will meet in other languages. Use whichever reads best to you.</p>
-        <p class="note"><strong>Coming in the next preview release.</strong> The <code>from</code>, <code>each</code>, <code>while</code>, and <code>for</code> forms are built and tested on the development branch. Version 0.3.0 supports <code>loop</code> with a condition and the three-part <code>loop</code>.</p>
+        <p class="intro">ERA has an English-style form for each kind of loop, and the classic form you will meet in other languages. Both compile to identical bytecode — use whichever reads best to you.</p>
 
         <h3>Counting</h3>
         <p><code>to</code> includes the last number. <code>until</code> stops just before it, which is handy for list positions.</p>
@@ -202,7 +201,6 @@ String city = <span class="s">"Chennai"</span>;
       <div class="container">
         <h2 class="reveal"><span class="lesson-num">5.</span>Packages: Cosmos, Nebula, and Star</h2>
         <p class="intro">When your program needs extra tools beyond the built-in standard library, ERA loads a <strong>Nebula</strong> (package) into your project's <strong>Cosmos</strong> (environment), and your code imports a <strong>Star</strong> (module) with <code>use</code>.</p>
-        <p class="note"><strong>Coming in the next preview release.</strong> Cosmos, Nebula, and Star commands are built on the development branch (<code>preview-0.2</code>). Earlier <code>Space</code> commands and file names keep working for one release with a one-line migration note.</p>
 
         <h3>Load a Nebula and use a Star</h3>
         <p>Load a Nebula (package) into your project's Cosmos, list what is loaded, then import a Star (module) in your <code>.era</code> file. The bundled Nebulae are in the <code>nebulae/</code> folder of the ERA repository, so run these commands from a folder inside it, or first set <code>ERA_ROOT</code> to the ERA folder. Elsewhere, add <code>--from &lt;path to the Nebula folder&gt;</code>.</p>
@@ -261,9 +259,8 @@ era cosmos list</code></pre>
 
     <section class="section section-alt lesson" id="oop-and-checks">
       <div class="container">
-        <h2 class="reveal"><span class="lesson-num">6.</span>OOP Phase A &amp; Guardian checks</h2>
-        <p class="intro">Structure larger programs with visibility rules, interfaces, enums, runtime type checks, and static checks built right into the CLI.</p>
-        <p class="note"><strong>Built on the development branch (<code>preview-0.2</code>).</strong> OOP Phases A, B, and C (visibility, interfaces, enums, <code>is</code>/<code>as</code>, <code>extends</code>, <code>override</code>, <code>super</code>, <code>abstract</code>, <code>final</code>, <code>match</code>, and generic <code>where</code> constraints) and Guardian v2 (<code>era check</code> / <code>era watch</code>) are implemented.</p>
+        <h2 class="reveal"><span class="lesson-num">6.</span>Object-Oriented Programming &amp; Guardian Checks</h2>
+        <p class="intro">Structure larger programs with visibility rules, interfaces, inheritance, enums, exhaustive <code>match</code>, and static safety checks built right into the CLI.</p>
 
         <h3>Interfaces, visibility, enums, and <code>is</code> / <code>as</code></h3>
         <pre><code><span class="k">enum</span> Priority { Low, Normal, High }
@@ -313,22 +310,22 @@ era watch hello.era</code></pre>
       <div class="container">
         <h2 class="reveal">Keep going. <span class="soft">Guides, examples, and the standard library.</span></h2>
         <div class="feature-cards reveal-group" style="margin-top:40px">
-          <a class="feature compact tint-orange" href="https://github.com/era-eco/era/blob/main/docs/BEGINNERS_GUIDE.md">
+          <a class="feature compact tint-orange" href="docs.html#language">
             <p class="eyebrow">Read the guide</p>
             <h3>Beginner's guide</h3>
             <p>Functions, your own types, lists and maps, and handling errors.</p>
             <span class="plus" aria-hidden="true">+</span>
           </a>
-          <a class="feature compact tint-sand" href="https://github.com/era-eco/era/tree/main/examples">
-            <p class="eyebrow">Browse examples</p>
-            <h3>Examples</h3>
-            <p>Complete programs you can run and change, from hello world to data work.</p>
+          <a class="feature compact tint-sand" href="docs.html#oop">
+            <p class="eyebrow">OOP &amp; Pattern Matching</p>
+            <h3>Classes &amp; match</h3>
+            <p>Interfaces, inheritance, enums, exhaustive match, and generic constraints.</p>
             <span class="plus" aria-hidden="true">+</span>
           </a>
-          <a class="feature compact tint-raised" href="https://github.com/era-eco/era/blob/main/docs/STDLIB_REFERENCE.md">
+          <a class="feature compact tint-raised" href="docs.html#stdlib">
             <p class="eyebrow">See the reference</p>
-            <h3>Standard library</h3>
-            <p>Text, math, collections, stats, graphs, JSON/INI/TOML/XML, and more, built into the EDK.</p>
+            <h3>Standard library &amp; EDK</h3>
+            <p>Text, math, collections, CSV, JSON, SHA-256, and offline OpenBLAS Nebulae.</p>
             <span class="plus" aria-hidden="true">+</span>
           </a>
         </div>
@@ -345,33 +342,33 @@ era watch hello.era</code></pre>
           <ul>
             <li><a href="download.html">Download</a></li>
             <li><a href="learn.html">Learn</a></li>
-            <li><a href="https://github.com/era-eco/era/releases">Release notes</a></li>
+            <li><a href="docs.html#release-notes">Release notes</a></li>
           </ul>
         </div>
         <div>
           <h4>Documentation</h4>
           <ul>
-            <li><a href="https://github.com/era-eco/era/blob/main/docs/INSTALL_EDK.md">Installation guide</a></li>
-            <li><a href="https://github.com/era-eco/era/blob/main/docs/BEGINNERS_GUIDE.md">Beginner's guide</a></li>
-            <li><a href="https://github.com/era-eco/era/blob/main/docs/STDLIB_REFERENCE.md">Standard library</a></li>
+            <li><a href="docs.html#install">Installation guide</a></li>
+            <li><a href="docs.html#language">Beginner's guide</a></li>
+            <li><a href="docs.html#stdlib">Standard library &amp; EDK</a></li>
           </ul>
         </div>
         <div>
           <h4>Community</h4>
           <ul>
-            <li><a href="https://github.com/era-eco/era">GitHub</a></li>
-            <li><a href="https://github.com/era-eco/era/issues">Report an issue</a></li>
+            <li><a href="https://github.com/era-eco">GitHub (era-eco)</a></li>
+            <li><a href="mailto:aimat.aisdop@gmail.com?subject=ERA%20Feedback">Contact &amp; feedback</a></li>
           </ul>
         </div>
         <div>
           <h4>AISDOP</h4>
           <ul>
             <li><a href="https://aisdop.tech">aisdop.tech</a></li>
-            <li><a href="https://github.com/era-eco/era/blob/main/LICENSE">Apache License 2.0</a></li>
+            <li><a href="docs.html#license">Apache License 2.0</a></li>
           </ul>
         </div>
       </div>
-      <p class="footer-bottom">&copy; 2026 AISDOP. ERA is a preview release; features and dates may change.</p>
+      <p class="footer-bottom">&copy; 2026 AISDOP. ERA Development Kit (EDK) is an AISDOP product.</p>
     </div>
   </footer>
 

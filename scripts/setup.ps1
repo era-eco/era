@@ -103,6 +103,11 @@ if ($Uninstall) {
             [System.Environment]::SetEnvironmentVariable('ERA_EDK_DIR', $null, 'User')
             Write-Host 'Cleared User ERA_EDK_DIR.'
         }
+        $uninstRegKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AISDOP.Era.EDK'
+        if (Test-Path -LiteralPath $uninstRegKey) {
+            Remove-Item -LiteralPath $uninstRegKey -Recurse -Force -ErrorAction SilentlyContinue
+            Write-Host 'Removed ERA entry from Windows Installed Apps.'
+        }
     }
 
     if (-not $NoShortcut -and -not [string]::IsNullOrEmpty($shortcutPath) -and (Test-Path -LiteralPath $shortcutPath)) {
@@ -200,6 +205,27 @@ try {
         $env:Path = Add-PathEntry -pathValue $env:Path -targetEntry $binDir
         $env:ERA_EDK_DIR = $edkDir
         Write-Host "Added $binDir to User PATH and set ERA_EDK_DIR."
+
+        $uninstRegKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AISDOP.Era.EDK'
+        try {
+            New-Item -Path $uninstRegKey -Force | Out-Null
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'DisplayName' -Value 'ERA Development Kit (EDK)'
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'DisplayVersion' -Value '0.3.0'
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'Publisher' -Value 'AISDOP'
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'URLInfoAbout' -Value 'https://era.aimat-aisdop.workers.dev'
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'InstallLocation' -Value $InstallDir
+            $icoReg = Join-Path $InstallDir 'assets\icons\era-file.ico'
+            if (Test-Path -LiteralPath $icoReg) {
+                Set-ItemProperty -LiteralPath $uninstRegKey -Name 'DisplayIcon' -Value $icoReg
+            }
+            $uninstCmdPath = Join-Path $InstallDir 'uninstall.cmd'
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'UninstallString' -Value "`"$uninstCmdPath`""
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'QuietUninstallString' -Value "`"$uninstCmdPath`" --non-interactive"
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'NoModify' -Type DWord -Value 1
+            Set-ItemProperty -LiteralPath $uninstRegKey -Name 'NoRepair' -Type DWord -Value 1
+        } catch {
+            Write-Host "Note: Could not register Installed Apps entry ($($_.Exception.Message))"
+        }
     }
 
     if (-not $NoShortcut -and -not [string]::IsNullOrEmpty($shortcutPath)) {
@@ -231,11 +257,20 @@ try {
     ) | Where-Object { $null -ne $_ } | Select-Object -First 1
 
     if ($null -ne $vsixCandidate) {
+        $codePath = $null
         $codeCli = Get-Command 'code.cmd' -ErrorAction SilentlyContinue
-        if ($null -eq $codeCli) { $codeCli = Get-Command 'code' -ErrorAction SilentlyContinue }
-        if ($null -ne $codeCli) {
+        if ($null -ne $codeCli) { $codePath = $codeCli.Source }
+        if ([string]::IsNullOrEmpty($codePath) -and -not [string]::IsNullOrEmpty($env:LOCALAPPDATA)) {
+            $candCode = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd'
+            if (Test-Path -LiteralPath $candCode) { $codePath = $candCode }
+        }
+        if ([string]::IsNullOrEmpty($codePath) -and -not [string]::IsNullOrEmpty($env:ProgramFiles)) {
+            $candCode = Join-Path $env:ProgramFiles 'Microsoft VS Code\bin\code.cmd'
+            if (Test-Path -LiteralPath $candCode) { $codePath = $candCode }
+        }
+        if (-not [string]::IsNullOrEmpty($codePath)) {
             Write-Host "Installing VS Code extension ($($vsixCandidate.Name))..."
-            & $codeCli.Source --install-extension $vsixCandidate.FullName --force | Out-Null
+            & $codePath --install-extension $vsixCandidate.FullName --force | Out-Null
         }
     }
 
@@ -264,7 +299,14 @@ try {
     Write-Host '    era --version'
     Write-Host "    era run `"$(Join-Path $InstallDir 'examples\hello_era.era')`""
     Write-Host '    ude'
-    Write-Host "  (To uninstall later, run: $(Join-Path $InstallDir 'uninstall.cmd'))"
+    $runningVsCode = Get-Process -Name 'Code' -ErrorAction SilentlyContinue
+    if ($null -ne $runningVsCode) {
+        Write-Host ''
+        Write-Host '  IMPORTANT: Visual Studio Code is currently open!'
+        Write-Host '  Close all VS Code windows and reopen VS Code once so its'
+        Write-Host '  integrated terminal loads the updated PATH for "era".'
+    }
+    Write-Host "  (To uninstall later, use Windows Settings -> Installed Apps or $(Join-Path $InstallDir 'uninstall.cmd'))"
     Write-Host '=========================================================='
 } finally {
     if ($null -ne $tempExtractDir -and (Test-Path -LiteralPath $tempExtractDir)) {

@@ -59,12 +59,20 @@ jobs:
           test -f "$STAGE_DIR/docs/BEGINNERS_GUIDE.md"
           tar -C dist -czf "dist/era-${{ env.VERSION }}-linux-x64.tar.gz" "era-${{ env.VERSION }}-linux-x64"
           bash scripts/verify-package.sh "$STAGE_DIR.tar.gz"
+          bash scripts/build-deb.sh "$STAGE_DIR" "${{ env.VERSION }}" "dist/era-${{ env.VERSION }}-linux-amd64.deb"
+          sudo dpkg -i "dist/era-${{ env.VERSION }}-linux-amd64.deb"
+          test "$(/usr/bin/era --version)" = "era ${{ env.VERSION }}"
+          /usr/bin/era run /opt/era/examples/hello_era.era >/dev/null
+          sudo dpkg -r era-edk
+          test ! -e /usr/bin/era
 
       - name: Upload Linux release archive
         uses: actions/upload-artifact@v4
         with:
           name: era-linux-x64
-          path: dist/era-*-linux-x64.tar.gz
+          path: |
+            dist/era-*-linux-x64.tar.gz
+            dist/era-*-linux-amd64.deb
 
   package-macos:
     name: Package macOS (osx-arm64)
@@ -114,12 +122,16 @@ jobs:
           test -f "$STAGE_DIR/docs/BEGINNERS_GUIDE.md"
           tar -C dist -czf "dist/era-${{ env.VERSION }}-osx-arm64.tar.gz" "era-${{ env.VERSION }}-osx-arm64"
           bash scripts/verify-package.sh "$STAGE_DIR.tar.gz"
+          bash scripts/build-macos-pkg.sh "$STAGE_DIR" "${{ env.VERSION }}" "dist/era-${{ env.VERSION }}-macos-arm64.pkg"
+          pkgutil --payload-files "dist/era-${{ env.VERSION }}-macos-arm64.pkg" | grep -Fq './usr/local/era/bin/era'
 
       - name: Upload macOS release archive
         uses: actions/upload-artifact@v4
         with:
           name: era-osx-arm64
-          path: dist/era-*-osx-arm64.tar.gz
+          path: |
+            dist/era-*-osx-arm64.tar.gz
+            dist/era-*-macos-arm64.pkg
 
   package-windows:
     name: Package Windows (win-x64)
@@ -175,7 +187,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "stdlib_showcase.era failed" }
           if (-not (Test-Path (Join-Path $stageDir 'docs\BEGINNERS_GUIDE.md'))) { throw "Missing bundled docs" }
           if (-not (Test-Path (Join-Path $stageDir 'ude.cmd'))) { throw "Missing bundled ude.cmd" }
+          Push-Location ude\vscode
+          try {
+            npx --yes @vscode/vsce package --no-dependencies -o "..\..\dist\era-language-ude-$($env:VERSION).vsix"
+            if ($LASTEXITCODE -ne 0) { throw "vsce package failed" }
+          } finally {
+            Pop-Location
+          }
+          Copy-Item -LiteralPath "dist\era-language-ude-$($env:VERSION).vsix" -Destination (Join-Path $stageDir "tools\era-language-ude-$($env:VERSION).vsix") -Force
           Compress-Archive -Path $stageDir -DestinationPath "dist\era-$($env:VERSION)-win-x64.zip" -Force
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($null -ne $isccCmd) { $iscc = $isccCmd.Source }
+          }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 (ISCC.exe) not found on Windows runner" }
+          & $iscc "scripts\installer\era.iss" "/DMyAppVersion=$($env:VERSION)" "/DStageDir=$PWD\$stageDir" "/DOutDir=$PWD\dist"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
+          if (-not (Test-Path "dist\era-$($env:VERSION)-windows-x64-setup.exe")) { throw "Missing Windows setup.exe output" }
 
       - name: Verify standalone Windows archive and managed runtime
         shell: pwsh
@@ -252,11 +282,26 @@ jobs:
           & "$installedDir\uninstall.cmd" --no-env --no-shortcut --non-interactive
           if ($LASTEXITCODE -ne 0) { throw "Windows uninstall.cmd failed" }
 
+          $innoDir = Join-Path $testRoot 'inno-installed'
+          $setupExe = Resolve-Path "dist\era-$($env:VERSION)-windows-x64-setup.exe"
+          $pInstall = Start-Process -FilePath $setupExe.Path -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=""', "/DIR=`"$innoDir`"") -Wait -PassThru
+          if ($pInstall.ExitCode -ne 0) { throw "Inno Setup silent install failed ($($pInstall.ExitCode))" }
+          if (-not (Test-Path "$innoDir\bin\era.cmd")) { throw "Inno Setup installed era.cmd missing" }
+          & "$innoDir\bin\era.cmd" run "$innoDir\examples\hello_era.era"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installed hello_era.era failed" }
+          $uninsExe = Join-Path $innoDir 'unins000.exe'
+          if (-not (Test-Path $uninsExe)) { throw "Inno Setup unins000.exe missing" }
+          $pUnins = Start-Process -FilePath $uninsExe -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+          if ($pUnins.ExitCode -ne 0) { throw "Inno Setup silent uninstall failed ($($pUnins.ExitCode))" }
+
       - name: Upload Windows release archive
         uses: actions/upload-artifact@v4
         with:
           name: era-win-x64
-          path: dist/era-*-win-x64.zip
+          path: |
+            dist/era-*-windows-x64-setup.exe
+            dist/era-*-win-x64.zip
+            dist/era-language-ude-*.vsix
 
   publish-release:
     name: Publish GitHub Release
