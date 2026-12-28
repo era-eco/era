@@ -105,5 +105,36 @@ namespace Era.M1.Tests
                 "Errors are never suppressed by guardian: ignore");
             Assert.True(HasCode(errEx.Diagnostics, GuardianAnalyzer.CodeDivisionByZero, DiagnosticSeverity.Error), "division-by-zero error diagnostic preserved");
         }
+
+        [Test]
+        public void GuardianV2_ImportedModuleSuppression_SilencesCollectionsTraps()
+        {
+            string source =
+                "StringMap<int> sm = new StringMap<int>();\n" +
+                "sm.put(\"a\", 1);\n" +
+                "print sm.get(\"a\");\n" +
+                "Stack<int> st = new Stack<int>();\n" +
+                "st.push(2);\n" +
+                "print st.peek(), st.pop();\n" +
+                "Deque<int> dq = new Deque<int>();\n" +
+                "dq.addLast(3);\n" +
+                "print dq.peekFirst(), dq.peekLast(), dq.removeFirst();\n" +
+                "dq.addFirst(4);\n" +
+                "print dq.removeLast();\n" +
+                "Map<String, int> mp = new Map<String, int>();\n" +
+                "mp.put(\"k\", 5);\n" +
+                "print mp.get(\"k\");\n";
+            string filePath = "imported_collections_check.era";
+            ProgramNode ast = ModuleLoader.LoadSource(source, filePath);
+            ResolvedProgram resolved = SemanticAnalyzer.Analyze(ast);
+            List<Diagnostic> diags = GuardianAnalyzer.ApplySuppressions(resolved.Diagnostics, filePath, source);
+            Assert.Equal(0, diags.Count, "Annotated intentional traps in imported collections.era must be suppressed");
+
+            string userBad =
+                "List of int a = [];\n" +
+                "print a.get(0);\n";
+            List<Diagnostic> userDiags = Analyze(userBad, "user_oob_not_suppressed.era");
+            Assert.True(HasCode(userDiags, GuardianAnalyzer.CodePossibleListOutOfRange, DiagnosticSeverity.Warning), "Unannotated user empty-list get(0) must still warn");
+        }
     }
 }

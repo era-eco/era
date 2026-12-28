@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using Era.M1.Compiler.Lexer;
 using Era.M1.Compiler.Parser;
 
@@ -58,27 +60,132 @@ namespace Era.M1.Compiler.Sema
 
         public static List<Diagnostic> ApplySuppressions(List<Diagnostic> diagnostics, string filePath, string sourceText)
         {
-            if (diagnostics == null || diagnostics.Count == 0 || string.IsNullOrEmpty(sourceText))
+            if (diagnostics == null || diagnostics.Count == 0)
             {
                 return diagnostics ?? new List<Diagnostic>();
             }
-            string[] lines = sourceText.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
+            string[] primaryLines = string.IsNullOrEmpty(sourceText)
+                ? null
+                : SplitLines(sourceText);
+            var lineCache = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
             var result = new List<Diagnostic>(diagnostics.Count);
             for (int i = 0; i < diagnostics.Count; i++)
             {
                 Diagnostic d = diagnostics[i];
                 if (d != null &&
                     d.Severity == DiagnosticSeverity.Warning &&
-                    !string.IsNullOrEmpty(d.Code) &&
-                    (string.IsNullOrEmpty(filePath) || string.IsNullOrEmpty(d.Span.File) ||
-                     string.Equals(d.Span.File, filePath, StringComparison.OrdinalIgnoreCase)) &&
-                    IsSuppressedByComment(lines, d.Span.Line, d.Code))
+                    !string.IsNullOrEmpty(d.Code))
                 {
-                    continue;
+                    string[] targetLines = ResolveLinesForSpan(d.Span.File, filePath, primaryLines, lineCache);
+                    if (targetLines != null && IsSuppressedByComment(targetLines, d.Span.Line, d.Code))
+                    {
+                        continue;
+                    }
                 }
                 result.Add(d);
             }
             return result;
+        }
+
+        private static string[] ResolveLinesForSpan(
+            string spanFile,
+            string primaryFilePath,
+            string[] primaryLines,
+            Dictionary<string, string[]> lineCache)
+        {
+            if (string.IsNullOrEmpty(spanFile) || PathsMatch(spanFile, primaryFilePath))
+            {
+                return primaryLines;
+            }
+            string[] cached;
+            if (lineCache.TryGetValue(spanFile, out cached))
+            {
+                return cached;
+            }
+            string[] loaded = TryReadFileLines(spanFile);
+            lineCache[spanFile] = loaded;
+            return loaded;
+        }
+
+        private static bool PathsMatch(string spanFile, string primaryFilePath)
+        {
+            if (string.IsNullOrEmpty(spanFile) || string.IsNullOrEmpty(primaryFilePath))
+            {
+                return string.Equals(spanFile ?? string.Empty, primaryFilePath ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            }
+            if (string.Equals(spanFile, primaryFilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            string fullSpan = TryGetFullPath(spanFile);
+            string fullPrimary = TryGetFullPath(primaryFilePath);
+            if (fullSpan != null && fullPrimary != null)
+            {
+                return string.Equals(fullSpan, fullPrimary, StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
+        }
+
+        private static string TryGetFullPath(string path)
+        {
+            try
+            {
+                return Path.GetFullPath(path);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            catch (NotSupportedException)
+            {
+                return null;
+            }
+            catch (PathTooLongException)
+            {
+                return null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+        }
+
+        private static string[] TryReadFileLines(string path)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+                string text = File.ReadAllText(path, Encoding.UTF8);
+                return SplitLines(text);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            catch (NotSupportedException)
+            {
+                return null;
+            }
+            catch (PathTooLongException)
+            {
+                return null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        private static string[] SplitLines(string text)
+        {
+            return text.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
         }
 
         private static bool IsSuppressedByComment(string[] lines, int oneBasedLine, string code)
