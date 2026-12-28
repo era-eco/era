@@ -159,4 +159,19 @@ if [ -f "$bundle/examples/trial/csv_report.era" ]; then
     echo "Trial starter kit smoke test passed"
 fi
 
+# Check 4: One-step setup.sh & uninstall.sh smoke test
+test -x "$bundle/setup.sh"
+test -x "$bundle/uninstall.sh"
+ERA_SETUP_RC_FILE="$work/test_zshrc" "$bundle/setup.sh" --prefix "$work/installed-era" --yes >/dev/null
+test -x "$work/installed-era/bin/era"
+grep -Fq "$work/installed-era/bin" "$work/test_zshrc"
+"$work/installed-era/bin/era" run "$work/installed-era/examples/hello_era.era" >/dev/null
+ERA_SETUP_RC_FILE="$work/test_zshrc" "$work/installed-era/uninstall.sh" --yes >/dev/null
+test ! -d "$work/installed-era"
+if grep -Fq "ERA setup" "$work/test_zshrc"; then
+    echo "Expected ERA setup block to be removed from RC file on uninstall" >&2
+    exit 1
+fi
+echo "One-step setup.sh and uninstall.sh checks passed"
+
 echo "Standalone native and managed checks passed for $archive"

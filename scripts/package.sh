@@ -612,7 +612,7 @@ for top_doc in README.md LICENSE CHANGELOG.md; do
     fi
 done
 
-for doc_name in INSTALL_EDK.md BEGINNERS_GUIDE.md STDLIB_REFERENCE.md ARCHITECTURE_INCH_BY_INCH.md; do
+for doc_name in INSTALL_EDK.md BEGINNERS_GUIDE.md LANGUAGE_REFERENCE.md STDLIB_REFERENCE.md ARCHITECTURE_INCH_BY_INCH.md; do
     if [ -f "$PKG_REPO_ROOT/docs/$doc_name" ]; then
         cp "$PKG_REPO_ROOT/docs/$doc_name" "$DOCS_OUT/$doc_name"
     fi
@@ -805,7 +805,24 @@ printf '@echo off\r\nsetlocal\r\nfor %%%%I in ("%%~dp0..") do set "ERA_BUNDLE_RO
 printf '@echo off\r\nsetlocal\r\nfor %%%%I in ("%%~dp0..") do set "ERA_BUNDLE_ROOT=%%%%~fI"\r\ncall "%%ERA_BUNDLE_ROOT%%\\erac.cmd" %%*\r\nexit /b %%errorlevel%%\r\n' > "$BIN_DIR/erac.cmd"
 printf '@echo off\r\nsetlocal\r\nfor %%%%I in ("%%~dp0..") do set "ERA_BUNDLE_ROOT=%%%%~fI"\r\ncall "%%ERA_BUNDLE_ROOT%%\\era-lsp.cmd" %%*\r\nexit /b %%errorlevel%%\r\n' > "$BIN_DIR/era-lsp.cmd"
 
+if [ -f "$PKG_REPO_ROOT/scripts/setup.sh" ]; then
+    cp "$PKG_REPO_ROOT/scripts/setup.sh" "$OUT_DIR/setup.sh"
+fi
+
+cat > "$OUT_DIR/uninstall.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TMP_SH="${TMPDIR:-/tmp}/era-uninstall-$$.sh"
+cp "$SCRIPT_DIR/setup.sh" "$TMP_SH"
+trap 'rm -f "$TMP_SH"' EXIT
+bash "$TMP_SH" --uninstall --prefix "$SCRIPT_DIR" "$@"
+EOF
+
 chmod +x "$OUT_DIR/era" "$OUT_DIR/erac" "$OUT_DIR/era-lsp" "$BIN_DIR/era" "$BIN_DIR/erac" "$BIN_DIR/era-lsp"
+if [ -f "$OUT_DIR/setup.sh" ]; then
+    chmod +x "$OUT_DIR/setup.sh" "$OUT_DIR/uninstall.sh"
+fi
 
 if [ "$CREATE_TAR" -eq 1 ]; then
     TAR_PATH="${OUT_DIR}.tar.gz"

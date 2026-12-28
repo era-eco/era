@@ -212,7 +212,7 @@ try {
     }
 
     $docsSrcDir = Join-Path $pkgRepoRoot 'docs'
-    foreach ($docName in @('INSTALL_EDK.md', 'BEGINNERS_GUIDE.md', 'STDLIB_REFERENCE.md', 'ARCHITECTURE_INCH_BY_INCH.md')) {
+    foreach ($docName in @('INSTALL_EDK.md', 'BEGINNERS_GUIDE.md', 'LANGUAGE_REFERENCE.md', 'STDLIB_REFERENCE.md', 'ARCHITECTURE_INCH_BY_INCH.md')) {
         $docSrc = Join-Path $docsSrcDir $docName
         if (Test-Path -LiteralPath $docSrc) {
             Copy-Item -LiteralPath $docSrc -Destination (Join-Path $DocsOut $docName) -Force
@@ -717,6 +717,65 @@ exit /b %errorlevel%
         'exec "$DIST_DIR/era-lsp" "$@"'
     ) -join "`n"
 
+    $setupSrcPs1 = Join-Path $pkgRepoRoot 'scripts\setup.ps1'
+    if (Test-Path -LiteralPath $setupSrcPs1) {
+        Copy-Item -LiteralPath $setupSrcPs1 -Destination (Join-Path $BinInternalDir 'setup.ps1') -Force
+    }
+
+    $setupCmd = @(
+        '@echo off',
+        'setlocal',
+        'set "ERA_NONINTERACTIVE=0"',
+        'for %%A in (%*) do (',
+        '    if /i "%%~A"=="--non-interactive" set "ERA_NONINTERACTIVE=1"',
+        '    if /i "%%~A"=="-NonInteractive" set "ERA_NONINTERACTIVE=1"',
+        '    if /i "%%~A"=="--yes" set "ERA_NONINTERACTIVE=1"',
+        '    if /i "%%~A"=="-y" set "ERA_NONINTERACTIVE=1"',
+        '    if /i "%%~A"=="--help" set "ERA_NONINTERACTIVE=1"',
+        '    if /i "%%~A"=="-h" set "ERA_NONINTERACTIVE=1"',
+        ')',
+        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\internal\setup.ps1" %*',
+        'set "ERA_RC=%errorlevel%"',
+        'if "%ERA_NONINTERACTIVE%"=="0" (',
+        '    echo %CMDCMDLINE% | findstr /i /c:" /c " >nul 2>&1',
+        '    if not errorlevel 1 pause',
+        ')',
+        'exit /b %ERA_RC%'
+    ) -join "`r`n"
+
+    $uninstallCmd = @(
+        '@echo off',
+        'set "ERA_TMP=%TEMP%"',
+        'if "%ERA_TMP%"=="" set "ERA_TMP=%TMP%"',
+        'set "ERA_U_ID=%RANDOM%_%RANDOM%"',
+        'set "ERA_U_PS1=%ERA_TMP%\era_uninstall_%ERA_U_ID%.ps1"',
+        'set "ERA_U_CMD=%ERA_TMP%\era_uninstall_%ERA_U_ID%.cmd"',
+        'copy /y "%~dp0bin\internal\setup.ps1" "%ERA_U_PS1%" >nul',
+        '(',
+        '    echo @echo off',
+        '    echo setlocal',
+        '    echo cd /d "%ERA_TMP%"',
+        '    echo set "ERA_NONINTERACTIVE=0"',
+        '    echo for %%%%A in ^(%%*^) do ^(',
+        '    echo     if /i "%%%%~A"=="--non-interactive" set "ERA_NONINTERACTIVE=1"',
+        '    echo     if /i "%%%%~A"=="-NonInteractive" set "ERA_NONINTERACTIVE=1"',
+        '    echo     if /i "%%%%~A"=="--yes" set "ERA_NONINTERACTIVE=1"',
+        '    echo     if /i "%%%%~A"=="-y" set "ERA_NONINTERACTIVE=1"',
+        '    echo ^)',
+        '    echo powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ERA_U_PS1%" --uninstall --dir "%~dp0." %%*',
+        '    echo set "ERA_RC=%%errorlevel%%"',
+        '    echo del /f /q "%ERA_U_PS1%" ^>nul 2^>^&1',
+        '    echo if "%%ERA_NONINTERACTIVE%%"=="0" ^(',
+        '    echo     echo %%CMDCMDLINE%% ^| findstr /i /c:" /c " ^>nul 2^>^&1',
+        '    echo     if not errorlevel 1 pause',
+        '    echo ^)',
+        '    echo (goto^) 2^>nul ^& del /f /q "%%~f0" ^>nul 2^>^&1 ^& exit /b %%ERA_RC%%',
+        ') > "%ERA_U_CMD%"',
+        '"%ERA_U_CMD%" %*'
+    ) -join "`r`n"
+
+    [System.IO.File]::WriteAllText((Join-Path $TargetDir 'setup.cmd'), $setupCmd + "`r`n", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $TargetDir 'uninstall.cmd'), $uninstallCmd + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinInternalDir 'ude.ps1'), $udePs1 + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinInternalDir 'era-lsp.ps1'), $eraLspInternalPs1 + "`r`n", $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $BinDir 'era-lsp.ps1'), $eraLspPs1 + "`r`n", $utf8NoBom)

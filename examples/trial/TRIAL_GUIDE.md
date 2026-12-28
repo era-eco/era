@@ -8,10 +8,18 @@ Run this two-stage private trial using the exact standalone release bundles (`er
 
 ---
 
-## Quick Start (5 Minutes)
+## Quick Start (2 Minutes — One-Step Setup)
 
-1. Extract the bundle for your OS and add its `bin/` directory to `PATH` (see `docs/INSTALL_EDK.md` if needed).
-2. Confirm the install works with zero extra environment variables:
+1. Extract the bundle for your OS and run the built-in setup script (no administrator / `sudo` required):
+   - **Windows:** Extract `era-0.3.0-win-x64.zip`, then double-click **`setup.cmd`** inside the folder (installs to `%LOCALAPPDATA%\Programs\Era`, updates your User `PATH`, and adds an **ERA UDE** Desktop shortcut). Open a **new** PowerShell / CMD window afterward.
+   - **macOS / Linux:**
+     ```bash
+     tar -xzf era-0.3.0-*.tar.gz
+     cd era-0.3.0-*
+     ./setup.sh
+     ```
+     Then open a new terminal (or `source ~/.zshrc` on macOS / `source ~/.bashrc` on Linux).
+2. Confirm the install works with zero manual environment variables:
 
 ```bash
 era --version

@@ -413,6 +413,116 @@ function main {
 }
 ```
 
+### 10B. Inheritance, Abstract Types, and `final` (`extends`, `override`, `super`, `abstract`, `final`)
+
+- **Single inheritance:** `type Child extends Parent [implements I1, I2] { ... }` inherits fields and methods from `Parent`. `protected` members are accessible inside subclasses.
+- **Constructor & method chaining:** Call the base constructor at the start of a subclass constructor with `super using arg1 and arg2;` (or `super(arg1, arg2);`), override virtual methods with `override function ...`, and invoke the base implementation with `super.method(...)`.
+- **`abstract` and `final`:** `abstract type` cannot be instantiated directly and may declare bodiless `abstract function name ... returns Type;` members that concrete subclasses must implement with `override`. `final type` cannot be extended, and `final function` cannot be overridden.
+
+```era
+abstract type Vehicle {
+    protected String brand;
+
+    public Vehicle using String brand {
+        set brand = brand;
+    }
+
+    public abstract function wheels returns int;
+
+    public function label returns String {
+        return brand + " vehicle";
+    }
+
+    public final function summary returns String {
+        return label() + " (" + wheels() + " wheels)";
+    }
+}
+
+final type ElectricBike extends Vehicle {
+    private int rangeKm;
+
+    public ElectricBike using String brand and int rangeKm {
+        super using brand;
+        set rangeKm = rangeKm;
+    }
+
+    public override function wheels returns int {
+        return 2;
+    }
+
+    public override function label returns String {
+        return super.label() + " [e-bike " + rangeKm + "km]";
+    }
+}
+
+function main {
+    Vehicle v = new ElectricBike using "Ather" and 110;
+    print v.summary();
+    print (v is Vehicle), (v is ElectricBike);
+}
+```
+
+### 10C. Pattern Matching (`match`) and Generic Constraints (`where T is Constraint`)
+
+- **`match` expressions:** Evaluate a target value against ordered arms (`Pattern -> expr`, comma-separated):
+  - **Enum arms:** Bare (`Red -> ...`) or qualified (`Light.Red -> ...`). Enum `match` expressions without `_` must cover every enum case or compilation fails naming the missing case.
+  - **Type-binding arms:** `SubType name -> expr` matches when the value is an instance of `SubType` and binds `name` with type `SubType` inside `expr`.
+  - **Literal and wildcard arms:** Match primitive/string literals (`1 -> "one"`) and use `_ -> fallback` as the catch-all arm.
+- **Generic constraints:** Restrict type parameters on generic types or functions using `where T is InterfaceOrBaseType` (multiple bounds separated by `,`).
+
+```era
+enum Signal { Red, Yellow, Green }
+
+interface Scorable {
+    function score returns int;
+}
+
+type QuizAttempt implements Scorable {
+    int points;
+    QuizAttempt using int points { set points = points; }
+    function score returns int { return points; }
+}
+
+type BonusAttempt implements Scorable {
+    int basePoints;
+    int bonus;
+    BonusAttempt using int basePoints and int bonus {
+        set basePoints = basePoints;
+        set bonus = bonus;
+    }
+    function score returns int { return basePoints + bonus; }
+}
+
+type LeaderboardSlot of T where T is Scorable {
+    T entry;
+    LeaderboardSlot using T entry { set entry = entry; }
+    function total returns int { return entry.score(); }
+}
+
+function explainAttempt using Scorable item returns String {
+    return match item {
+        BonusAttempt b -> "bonus=" + b.score(),
+        QuizAttempt q -> "quiz=" + q.score(),
+        _ -> "other"
+    };
+}
+
+function main {
+    Signal s = Signal.Yellow;
+    String action = match s {
+        Red -> "stop",
+        Yellow -> "caution",
+        Green -> "go"
+    };
+
+    LeaderboardSlot of BonusAttempt slot = new LeaderboardSlot of BonusAttempt using (new BonusAttempt(80, 15));
+    int tier = 1;
+    String badge = match tier { 1 -> "gold", 2 -> "silver", _ -> "participant" };
+
+    print action, badge, slot.total(), explainAttempt(new QuizAttempt(72));
+}
+```
+
 ---
 
 ## 11. Guardian v2 Static Checks (`era check` / `era watch`)
@@ -442,6 +552,9 @@ function main {
     int d = 0;
     if d != 0 {
         print 10 / d;
+    }
+    if 1 < 2 {
+        d = 2;
     }
 
     int x = 10 / d; // guardian: ignore possible-division-by-zero intentional example

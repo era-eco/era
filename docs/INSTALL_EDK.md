@@ -47,7 +47,31 @@ Confirm the printed 64-character hex digest matches the entry in `checksums-sha2
 
 ---
 
-## 2. Extract to the Standard Install Directory
+## 1B. Fastest Option: One-Step Automatic Setup (Recommended)
+
+Every official release archive includes a zero-admin setup script (`setup.cmd` on Windows, `setup.sh` on Linux and macOS) that extracts/copies ERA into your user account, unblocks files / clears macOS Gatekeeper quarantine, configures `ERA_EDK_DIR` and `PATH`, creates an **ERA UDE** Desktop shortcut on Windows, and verifies `era --version` and `era sdk` automatically.
+
+### Windows (No Administrator Prompt Needed)
+1. Extract `era-0.3.0-win-x64.zip` anywhere (for example `Downloads\era-0.3.0-win-x64`).
+2. Double-click **`setup.cmd`** inside the extracted folder (or run `.\setup.cmd` in PowerShell / Command Prompt).
+   - Installs to `%LOCALAPPDATA%\Programs\Era` by default (pass `.\setup.cmd --dir C:\Era\edk` for a custom folder).
+   - Creates an **ERA UDE** shortcut on your Desktop and adds `bin` to your User `PATH`.
+   - Open a **new** terminal window and run `era --version` or `ude`.
+   - To remove ERA cleanly later, run `uninstall.cmd` inside the installed directory.
+
+### macOS & Linux (No `sudo` Needed)
+```bash
+tar -xzf era-0.3.0-*.tar.gz
+cd era-0.3.0-*
+./setup.sh
+```
+- Installs to `~/.era` by default (pass `./setup.sh --prefix /opt/era` for a custom path), clears macOS Gatekeeper quarantine automatically, and updates `~/.zshrc` / `~/.bashrc`.
+- Activate in your current shell with `source ~/.zshrc` (macOS) or `source ~/.bashrc` (Linux), then run `era --version`.
+- To remove ERA cleanly later, run `~/.era/uninstall.sh`.
+
+---
+
+## 2. Manual Installation: Extract to a Standard Directory
 
 Think of the install root (`C:\Era\edk` or `/opt/era`) like `JAVA_HOME`: keep all EDK files inside one clean folder so upgrading versions later is effortless.
 

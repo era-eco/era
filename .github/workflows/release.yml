@@ -243,6 +243,15 @@ jobs:
             Pop-Location
           }
 
+          $installedDir = Join-Path $testRoot 'installed-era'
+          & "$bundle\setup.cmd" --dir $installedDir --no-env --no-shortcut --non-interactive
+          if ($LASTEXITCODE -ne 0) { throw "Windows setup.cmd failed" }
+          if (-not (Test-Path "$installedDir\bin\era.cmd")) { throw "Installed era.cmd missing" }
+          & "$installedDir\bin\era.cmd" run "$installedDir\examples\hello_era.era"
+          if ($LASTEXITCODE -ne 0) { throw "Installed hello_era.era run failed" }
+          & "$installedDir\uninstall.cmd" --no-env --no-shortcut --non-interactive
+          if ($LASTEXITCODE -ne 0) { throw "Windows uninstall.cmd failed" }
+
       - name: Upload Windows release archive
         uses: actions/upload-artifact@v4
         with:
