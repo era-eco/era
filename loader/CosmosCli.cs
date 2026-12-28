@@ -272,6 +272,11 @@ namespace Era.M1.Loader
                     stdout.WriteLine(
                         verb + " " + r.Manifest.Id + "@" + r.Manifest.Version +
                         " (adapter: " + r.IndexEntry.Adapter + ") -> " + r.InstalledPath);
+                    if (HasNativeFfiAdapter(r.Manifest, r.IndexEntry))
+                    {
+                        stdout.WriteLine(
+                            "Note: '" + r.Manifest.Id + "' includes a native_ffi shared library that runs in-process (unsandboxed). Only load native Nebulae you trust.");
+                    }
                     for (int d = 0; d < r.Dependencies.Count; d++)
                     {
                         CosmosInstallResult dep = r.Dependencies[d];
@@ -281,6 +286,28 @@ namespace Era.M1.Loader
             }
 
             return 0;
+        }
+
+        private static bool HasNativeFfiAdapter(NebulaManifest manifest, CosmosIndexEntry indexEntry)
+        {
+            if (indexEntry != null &&
+                string.Equals(indexEntry.Adapter, NebulaAdapterSpec.KindNativeFfi, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (manifest != null)
+            {
+                List<NebulaAdapterSpec> adapters = manifest.AllAdapters();
+                for (int i = 0; i < adapters.Count; i++)
+                {
+                    if (adapters[i] != null &&
+                        string.Equals(adapters[i].Kind, NebulaAdapterSpec.KindNativeFfi, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private static int RunUnload(string[] args, TextWriter stdout, TextWriter stderr, string workDir)

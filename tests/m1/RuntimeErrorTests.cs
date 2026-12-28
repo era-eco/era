@@ -336,6 +336,24 @@ namespace Era.M1.Tests
         }
 
         [Test]
+        public void ReadableError_IntegerParse_ShowsActualValueLocationAndHint()
+        {
+            using (TempWorkspace ws = new TempWorkspace())
+            {
+                string source = "function main {\n    String raw = \"abc\";\n    print Integer.parse(raw);\n}\n";
+                string path = ws.WriteFile("csv_integer.era", source);
+                VmRuntimeException ex = CompileAndExpectRuntimeError(source, path,
+                    VirtualMachine.DefaultMaxCallDepth, VirtualMachine.DefaultMaxExecutionSteps);
+                Assert.Equal(RuntimeErrorKind.IntegerParse, ex.ErrorKind, "Runtime integer parsing kind");
+                Assert.Equal("era: runtime error in " + path + ":3\n" +
+                    "     3 |     print Integer.parse(raw);\n" +
+                    "Invalid integer string: 'abc'.\nCall stack:\n  at main (" + path + ":3)\n" +
+                    "Hint: Check that the value contains only digits and an optional leading sign before converting it to an integer.",
+                    NormalizeLines(ex.FormatForCli()), "Integer parse diagnostic with the bad CSV value");
+            }
+        }
+
+        [Test]
         public void ReadableError_IndexOutOfRange_ListAndString_ShowsLocationValuesCallChainAndHint()
         {
             using (TempWorkspace ws = new TempWorkspace())

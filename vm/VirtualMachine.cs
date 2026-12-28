@@ -29,7 +29,8 @@ namespace Era.M1.Vm
         DivisionByZero = 2,
         NullReference = 3,
         StackOverflow = 4,
-        StepLimit = 5
+        StepLimit = 5,
+        IntegerParse = 6
     }
 
     public class VmRuntimeException : Exception
@@ -2412,7 +2413,9 @@ namespace Era.M1.Vm
                         long parsed;
                         if (s.Length == 0 || !long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out parsed))
                         {
-                            throw new VmRuntimeException("Invalid integer string: '" + s + "'.");
+                            throw new VmRuntimeException("Invalid integer string: '" + s + "'.",
+                                RuntimeErrorKind.IntegerParse,
+                                "Check that the value contains only digits and an optional leading sign before converting it to an integer.");
                         }
                         regs[ins.A] = EraValue.FromInt64(parsed);
                     }

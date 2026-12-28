@@ -668,30 +668,384 @@ namespace Era.M1.Vm
             }
         }
 
-#if NET5_0_OR_GREATER
-        private static bool RequiresManagedVm(ErabModule module, CosmosRuntimePolicy policy)
+        public sealed class NativeNebulaRouteResult
         {
-            // The native CLI does not enforce Cosmos policy flags. Never drop them.
-            if (policy != null && (policy.Frozen || policy.NoExperimental || (policy.AllowedNebulae != null && policy.AllowedNebulae.Count != 0)))
+            public bool RouteToNative;
+            public bool HasError;
+            public string ErrorMessage;
+            public List<string> NativeLibSpecs = new List<string>();
+        }
+
+        internal static NativeNebulaRouteResult ResolveNativeNebulaRoute(
+            ErabModule module,
+            CosmosRuntimePolicy policy,
+            string platformIdOverride)
+        {
+            NativeNebulaRouteResult result = new NativeNebulaRouteResult();
+            if (module == null)
+            {
+                return result;
+            }
+
+            bool hasNebulaSyscalls = false;
+            for (int i = 0; i < module.Instructions.Count; i++)
+            {
+                Instruction ins = module.Instructions[i];
+                if (ins.Op != Opcode.SYSCALL)
+                {
+                    continue;
+                }
+                // Compiler services remain in C# under D7.
+                if (ins.B >= NativeSyscalls.CompilerCheckSource && ins.B <= NativeSyscalls.CompilerRunFile)
+                {
+                    return result;
+                }
+                if (ins.B >= NativeSyscalls.NebulaOpen && ins.B <= NativeSyscalls.NebulaAvailable)
+                {
+                    hasNebulaSyscalls = true;
+                }
+            }
+
+            if (!hasNebulaSyscalls)
+            {
+                // Preserve managed VM policy handling when flags are set and no Nebula syscalls exist.
+                if (policy != null &&
+                    (policy.Frozen || policy.NoExperimental || (policy.AllowedNebulae != null && policy.AllowedNebulae.Count != 0)))
+                {
+                    return result;
+                }
+                result.RouteToNative = true;
+                return result;
+            }
+
+            string workDir = (policy != null && !string.IsNullOrEmpty(policy.WorkingDirectory))
+                ? policy.WorkingDirectory
+                : Directory.GetCurrentDirectory();
+
+            string projectRoot = null;
+            CosmosProjectIndex projectIndex = new CosmosProjectIndex();
+            CosmosLockfile lockfile = null;
+            CosmosProjectIndex globalIndex = new CosmosProjectIndex();
+
+            try
+            {
+                projectRoot = CosmosPathResolver.FindProjectRoot(workDir);
+                if (!string.IsNullOrEmpty(projectRoot))
+                {
+                    projectIndex = CosmosProjectIndex.LoadForProject(projectRoot);
+                    string lockPath = CosmosPathResolver.ResolveLockfilePath(projectRoot);
+                    if (File.Exists(lockPath))
+                    {
+                        lockfile = CosmosLockfile.LoadOrEmpty(lockPath);
+                    }
+                }
+                globalIndex = CosmosManager.LoadGlobalActiveIndex(CosmosManager.ResolveCosmosHome(null));
+            }
+            catch (NebulaManifestException)
+            {
+                return result;
+            }
+            catch (IOException)
+            {
+                return result;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return result;
+            }
+
+            Dictionary<string, CosmosIndexEntry> indexMap =
+                new Dictionary<string, CosmosIndexEntry>(StringComparer.OrdinalIgnoreCase);
+            RegisterIndexEntries(indexMap, globalIndex);
+            RegisterIndexEntries(indexMap, projectIndex);
+
+            HashSet<string> candidateIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            candidateIds.Add("num.numpy");
+            candidateIds.Add("space.echo");
+            candidateIds.Add("data.pandas");
+            candidateIds.Add("viz.matplotlib");
+            foreach (KeyValuePair<string, CosmosIndexEntry> kvp in indexMap)
+            {
+                if (!string.IsNullOrEmpty(kvp.Key) && !string.Equals(kvp.Key, "*", StringComparison.Ordinal))
+                {
+                    candidateIds.Add(kvp.Key);
+                }
+            }
+
+            HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string> referencedIds = new List<string>();
+            for (int i = 0; i < module.Constants.Count; i++)
+            {
+                ConstantEntry constant = module.Constants[i];
+                if (constant.Tag != ConstTag.Utf8String)
+                {
+                    continue;
+                }
+                if (constant.StringSymIdx >= (uint)module.Symbols.Count)
+                {
+                    continue;
+                }
+                string value = module.Symbols[(int)constant.StringSymIdx];
+                if (string.IsNullOrEmpty(value) || string.Equals(value, "*", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                if (!candidateIds.Contains(value))
+                {
+                    continue;
+                }
+                CosmosIndexEntry mapped;
+                string canonicalId = value;
+                if (indexMap.TryGetValue(value, out mapped) && mapped != null && !string.IsNullOrEmpty(mapped.Id))
+                {
+                    canonicalId = mapped.Id;
+                }
+                if (seenIds.Add(canonicalId))
+                {
+                    referencedIds.Add(canonicalId);
+                }
+            }
+
+            if (referencedIds.Count == 0)
+            {
+                return result;
+            }
+
+            string platformId = !string.IsNullOrEmpty(platformIdOverride)
+                ? platformIdOverride
+                : NebulaPlatformArtifact.CurrentPlatformId();
+            bool allNative = true;
+            List<string> libSpecs = new List<string>();
+
+            for (int i = 0; i < referencedIds.Count; i++)
+            {
+                string id = referencedIds[i];
+                CosmosIndexEntry entry;
+                if (!indexMap.TryGetValue(id, out entry) || entry == null || string.IsNullOrEmpty(entry.Path))
+                {
+                    allNative = false;
+                    continue;
+                }
+
+                string manifestPath = NebulaManifest.FindManifestPath(entry.Path);
+                if (string.IsNullOrEmpty(manifestPath) || !File.Exists(manifestPath))
+                {
+                    allNative = false;
+                    continue;
+                }
+
+                NebulaManifest manifest;
+                try
+                {
+                    manifest = NebulaManifest.Load(manifestPath);
+                }
+                catch (NebulaManifestException)
+                {
+                    allNative = false;
+                    continue;
+                }
+
+                NebulaAdapterSpec nativeAdapter = manifest.SelectAdapter(NebulaAdapterSpec.KindNativeFfi);
+                NebulaPlatformArtifact artifact = nativeAdapter != null ? nativeAdapter.FindArtifact(platformId) : null;
+                if (nativeAdapter == null || artifact == null || string.IsNullOrEmpty(artifact.Path))
+                {
+                    // Non-native or source-only Nebula: fall back to managed VM so existing
+                    // managed adapters and --allow-nebulae semantics (e.g. space.echo) remain intact.
+                    allNative = false;
+                    continue;
+                }
+
+                if (policy != null && !IsNebulaAllowed(policy, id, entry.Aliases))
+                {
+                    result.HasError = true;
+                    result.ErrorMessage = "era: nebula policy error: Nebula '" + id + "' is not permitted by --allow-nebulae.";
+                    return result;
+                }
+
+                if (policy != null && policy.NoExperimental && manifest.IsExperimental(nativeAdapter))
+                {
+                    result.HasError = true;
+                    result.ErrorMessage = "era: nebula policy error: Nebula '" + id + "' uses an experimental native_ffi adapter and is blocked by --no-experimental.";
+                    return result;
+                }
+
+                if (policy != null && policy.Frozen && (lockfile == null || lockfile.Find(id) == null))
+                {
+                    result.HasError = true;
+                    result.ErrorMessage = "era: nebula lock error: Nebula '" + id + "' is not present in era.cosmos.lock (--frozen).";
+                    return result;
+                }
+
+                if (!string.Equals(manifest.AbiVersion, NebulaManifest.CurrentAbiVersion, StringComparison.Ordinal))
+                {
+                    result.HasError = true;
+                    result.ErrorMessage = "era: nebula ABI error: Nebula '" + id + "' requires ABI '" + (manifest.AbiVersion ?? "<missing>") + "', expected '" + NebulaManifest.CurrentAbiVersion + "'.";
+                    return result;
+                }
+
+                if (!CosmosPathResolver.IsSafeRelativePath(artifact.Path))
+                {
+                    result.HasError = true;
+                    result.ErrorMessage = "era: nebula integrity error: unsafe artifact path '" + artifact.Path + "' in '" + id + "'.";
+                    return result;
+                }
+
+                string rootFull = Path.GetFullPath(entry.Path);
+                string rootPrefix = rootFull.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+                    ? rootFull
+                    : rootFull + Path.DirectorySeparatorChar;
+                string fullLibPath = CosmosPathResolver.CombineRelative(rootFull, artifact.Path);
+                if (string.IsNullOrEmpty(fullLibPath))
+                {
+                    result.HasError = true;
+                    result.ErrorMessage = "era: nebula integrity error: unsafe artifact path '" + artifact.Path + "' in '" + id + "'.";
+                    return result;
+                }
+                fullLibPath = Path.GetFullPath(fullLibPath);
+                if (!fullLibPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.HasError = true;
+                    result.ErrorMessage = "era: nebula integrity error: artifact path '" + artifact.Path + "' escapes Nebula directory for '" + id + "'.";
+                    return result;
+                }
+                if (!File.Exists(fullLibPath))
+                {
+                    result.HasError = true;
+                    result.ErrorMessage = "era: nebula integrity error: native artifact '" + artifact.Path + "' not found for '" + id + "'.";
+                    return result;
+                }
+
+                if (!string.IsNullOrEmpty(artifact.Sha256))
+                {
+                    string actual;
+                    try
+                    {
+                        actual = NebulaJson.Sha256HexOfFile(fullLibPath);
+                    }
+                    catch (IOException ex)
+                    {
+                        result.HasError = true;
+                        result.ErrorMessage = "era: nebula integrity error: could not hash '" + id + "' artifact '" + artifact.Path + "': " + ex.Message;
+                        return result;
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        result.HasError = true;
+                        result.ErrorMessage = "era: nebula integrity error: could not hash '" + id + "' artifact '" + artifact.Path + "': " + ex.Message;
+                        return result;
+                    }
+                    if (!string.Equals(artifact.Sha256, actual, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.HasError = true;
+                        result.ErrorMessage = "era: nebula integrity error: SHA-256 mismatch for '" + id + "' artifact '" + artifact.Path + "' (expected " + artifact.Sha256 + ", got " + actual + ").";
+                        return result;
+                    }
+                }
+
+                if (lockfile != null)
+                {
+                    CosmosLockEntry lockEntry = lockfile.Find(id);
+                    if (lockEntry != null && !string.IsNullOrEmpty(lockEntry.Sha256))
+                    {
+                        string treeHash;
+                        try
+                        {
+                            treeHash = CosmosManager.ComputeDirectorySha256(entry.Path);
+                        }
+                        catch (CosmosManagerException ex)
+                        {
+                            result.HasError = true;
+                            result.ErrorMessage = "era: nebula integrity error: could not hash locked Nebula '" + id + "': " + ex.Message;
+                            return result;
+                        }
+                        catch (IOException ex)
+                        {
+                            result.HasError = true;
+                            result.ErrorMessage = "era: nebula integrity error: could not hash locked Nebula '" + id + "': " + ex.Message;
+                            return result;
+                        }
+                        catch (UnauthorizedAccessException ex)
+                        {
+                            result.HasError = true;
+                            result.ErrorMessage = "era: nebula integrity error: could not hash locked Nebula '" + id + "': " + ex.Message;
+                            return result;
+                        }
+                        if (!string.Equals(lockEntry.Sha256, treeHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            result.HasError = true;
+                            result.ErrorMessage = "era: nebula integrity error: SHA-256 mismatch for locked Nebula '" + id + "' (expected " + lockEntry.Sha256 + ", got " + treeHash + ").";
+                            return result;
+                        }
+                    }
+                }
+
+                libSpecs.Add(id + "=" + fullLibPath);
+            }
+
+            if (!allNative)
+            {
+                return result;
+            }
+
+            result.RouteToNative = true;
+            result.NativeLibSpecs = libSpecs;
+            return result;
+        }
+
+        private static void RegisterIndexEntries(Dictionary<string, CosmosIndexEntry> map, CosmosProjectIndex index)
+        {
+            if (index == null || index.Nebulae == null)
+            {
+                return;
+            }
+            for (int i = 0; i < index.Nebulae.Count; i++)
+            {
+                CosmosIndexEntry entry = index.Nebulae[i];
+                if (entry == null || string.IsNullOrEmpty(entry.Id))
+                {
+                    continue;
+                }
+                map[entry.Id] = entry;
+            }
+            for (int i = 0; i < index.Nebulae.Count; i++)
+            {
+                CosmosIndexEntry entry = index.Nebulae[i];
+                if (entry == null || entry.Aliases == null)
+                {
+                    continue;
+                }
+                for (int a = 0; a < entry.Aliases.Count; a++)
+                {
+                    string alias = entry.Aliases[a];
+                    if (!string.IsNullOrEmpty(alias) && !string.Equals(alias, "*", StringComparison.Ordinal))
+                    {
+                        map[alias] = entry;
+                    }
+                }
+            }
+        }
+
+        private static bool IsNebulaAllowed(CosmosRuntimePolicy policy, string canonicalId, List<string> aliases)
+        {
+            if (policy == null || policy.IsAllowed(canonicalId))
             {
                 return true;
             }
-
-            foreach (Instruction ins in module.Instructions)
+            if (aliases != null)
             {
-                if (ins.Op != Opcode.SYSCALL) continue;
-                // Compiler services remain in C# under D7. Existing Cosmos
-                // projects also require the managed adapter registry.
-                if ((ins.B >= NativeSyscalls.CompilerCheckSource && ins.B <= NativeSyscalls.CompilerRunFile) ||
-                    (ins.B >= NativeSyscalls.NebulaOpen && ins.B <= NativeSyscalls.NebulaAvailable))
+                for (int i = 0; i < aliases.Count; i++)
                 {
-                    return true;
+                    if (!string.IsNullOrEmpty(aliases[i]) && policy.IsAllowed(aliases[i]))
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
         }
 
-        private static int ExecuteNative(string runtime, string bytecodePath, long maxSteps)
+#if NET5_0_OR_GREATER
+        private static int ExecuteNative(string runtime, string bytecodePath, long maxSteps, string sourceSearchDir, List<string> nativeLibSpecs)
         {
             // Inherit stdin, stdout and stderr. Never retry a failed program
             // in the other VM as it may have performed observable work already.
@@ -700,6 +1054,21 @@ namespace Era.M1.Vm
             start.ArgumentList.Add("run");
             start.ArgumentList.Add("--max-steps");
             start.ArgumentList.Add(maxSteps.ToString(CultureInfo.InvariantCulture));
+            if (!string.IsNullOrEmpty(sourceSearchDir))
+            {
+                start.ArgumentList.Add("--source-dir=" + sourceSearchDir);
+            }
+            if (nativeLibSpecs != null)
+            {
+                for (int i = 0; i < nativeLibSpecs.Count; i++)
+                {
+                    string spec = nativeLibSpecs[i];
+                    if (!string.IsNullOrEmpty(spec))
+                    {
+                        start.ArgumentList.Add("--nebula-lib=" + spec);
+                    }
+                }
+            }
             start.ArgumentList.Add(Path.GetFullPath(bytecodePath));
             try
             {
@@ -734,9 +1103,18 @@ namespace Era.M1.Vm
                 if (!enableProfile && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
                 {
                     string runtime = Path.Combine(AppContext.BaseDirectory, "era-c");
-                    if (File.Exists(runtime) && !RequiresManagedVm(module, cosmosPolicy))
+                    if (File.Exists(runtime))
                     {
-                        return ExecuteNative(runtime, bytecodePath, maxSteps);
+                        NativeNebulaRouteResult route = ResolveNativeNebulaRoute(module, cosmosPolicy, null);
+                        if (route.HasError)
+                        {
+                            Console.Error.WriteLine(route.ErrorMessage);
+                            return 1;
+                        }
+                        if (route.RouteToNative)
+                        {
+                            return ExecuteNative(runtime, bytecodePath, maxSteps, sourceSearchDir, route.NativeLibSpecs);
+                        }
                     }
                 }
 #endif
