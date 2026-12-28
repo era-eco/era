@@ -1,6 +1,6 @@
 # ERA Current Plan
 
-**Updated:** 2026-12-27
+**Updated:** 2026-12-28
 
 ## Current state (summary)
 
@@ -8,8 +8,8 @@
 - **Native backend:** A native machine-code JIT/AOT backend (`Pass 4D`) is an **open decision** ([DECISIONS.md](docs/decisions/DECISIONS.md), "Explicitly open"). The Windows x64 AOT prototype (`compiler/stage0/`, `runtime/ere/`, `compiler/bootstrap/`) is frozen for reference.
 - **Latest release:** `v0.3.0` ([CHANGELOG.md](CHANGELOG.md)).
 - **Unreleased on `preview-0.2`:** structured error handling, extra primitive and big-number types, `.erab v1.4`–`v1.6`, readable runtime errors, Guardian v1, the VS Code extension package, and the package subsystem (Space Phases 1–2, renamed to Cosmos / Nebula / Star on 2026-12-21) (see [CHANGELOG.md](CHANGELOG.md#unreleased)). The version number for the next release has not been decided.
-- **Latest verification:** see the dated section "C runtime P3 ≥5.00x PASSED (`7.805x` median) & Wave 4 foundations — 2026-12-27" below. CTest **24/24** (Release/ASan+UBSan/TSan), **benchmark median `7.805x` (up to `13.81x`)**, standalone `scripts/package.ps1` verified exit `0`, and `Wave4FoundationsTests` passed **4/4**.
-- **Beta target:** January 1, 2027 (target, not a promise). Work order before the beta: [BETA_SEQUENCING_DECISION_2026-12-21.md](docs/decisions/BETA_SEQUENCING_DECISION_2026-12-21.md); the product owner sets the release date on 2026-12-30.
+- **Latest verification:** see the dated section "ERA 1.0.0 technical exit gates PASSED — 2026-12-27 to 2026-12-28" below. All hard technical gates in [RELEASE_1_0_PLAN_2026-12-27.md](docs/decisions/RELEASE_1_0_PLAN_2026-12-27.md) are green on `3eddf82`: CTest **27/27** (Release/ASan+UBSan/TSan, including `num_numpy` OpenBLAS/LAPACKE), VM parity **0 failed**, benchmarks **5.085x–6.440x** median (≥ 5.00x), 3-OS `Release` dry-run **PASS**, and 60-minute AFL++ fuzz **1,222,838 execs, 0 crashes, 0 hangs**.
+- **Beta / 1.0.0 release plan:** [RELEASE_1_0_PLAN_2026-12-27.md](docs/decisions/RELEASE_1_0_PLAN_2026-12-27.md) (CLI/EDK version stays `0.3.0` until the product owner cuts `1.0.0`).
 
 Decision records in [docs/decisions/](docs/decisions/) are the source of truth for accepted direction. The dated sections below form an append-only history; the earliest ones describe a native AOT direction that is no longer the active runtime.
 
@@ -144,3 +144,15 @@ Approved via `implementation_plan.md` and recorded in `docs/decisions/ERA_SYNTAX
   - **Median: `7.805x` (P3 target `≥ 5.00x`: PASS)**
 - **Other Linux CI on `1ac187d`:** `C Runtime Differential & Fuzz` ([run 52041971839](https://github.com/era-eco/era/actions/runs/52041971839)) passed; `ERA Linux CI` ([run 52041971771](https://github.com/era-eco/era/actions/runs/52041971771)) passed.
 - **Not yet done:** 60-minute P1–P5 AFL++ fuzz run, wiring `gc_gen` into live `vm.c`, real external C/C++ Nebula adapter, VS Code `.vsix` re-package (`npx @vscode/vsce package`), and switching default `era` to C runtime (requires product-owner sign-off).
+
+## ERA 1.0.0 technical exit gates PASSED — 2026-12-27 to 2026-12-28
+
+- **Commits on `preview-0.2`:** `47528c0` (`RELEASE_1_0_PLAN_2026-12-27.md`, `SECURITY.md`), `d409bf5` (live generational GC `gc_gen.c` wired into `vm.c` + CLI flags), `01dfa77` (native OpenBLAS/LAPACKE `num.numpy` Nebula + `era-c` + CI wiring), `1c1fd86` (dual-track Linux/macOS packaging, `verify-package.sh`, `EraMain.cs`, `website/nebulae/catalog.json`, `Dockerfile`, `.gitattributes`, `run_fuzz.sh -lm -pthread`), `3eddf82` (`differential_vm.ps1` unregistered `space.echo` skip).
+- **Local Windows checks:** `dotnet build Era.sln --configuration Release` **0 Warning(s), 0 Error(s)**; `NebulaPhase2Tests` **5/5**; `ude\tests\run_ude_tests.ps1` **13/13**; `examples/nebula_openblas.era` (pure-ERA fallback) exited `0` (`OpenBLAS/LAPACK: false | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3`); VS Code `.vsix` verified PASS (`build/vsix-45b5267f/era-language-ude-0.3.0.vsix`).
+- **GitHub Actions on `3eddf82` (all 100% GREEN):**
+  - **C Runtime CI** ([run 52146914678](https://github.com/era-eco/era/actions/runs/52146914678)): Release **9/9**, ASan + UBSan **9/9**, **TSan 9/9** (27/27 total, including `num_numpy`); `era-c gc-bench` passed; OpenBLAS/LAPACKE end-to-end exact output (`OpenBLAS/LAPACK: true | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3`); VM differential parity `132 exact passed, 43 error-exit matched, 0 failed, 2 skipped`; benchmarks 6/6 `MATCH`, **median `5.085x` / `5.155x`** (≥ `5.00x`: **PASS**; `d409bf5` [run 52143153833](https://github.com/era-eco/era/actions/runs/52143153833) measured `6.435x` / `6.440x`).
+  - **ERA Linux CI** ([run 52146914705](https://github.com/era-eco/era/actions/runs/52146914705)): **0 Error(s)**, M1 **211/211 passed**.
+  - **C Runtime Differential & Fuzz (push)** ([run 52146914658](https://github.com/era-eco/era/actions/runs/52146914658)): **295 passed, 0 failed** (`177/177` good, `118/118` bad).
+  - **3-OS `Release` dry-run (`version=0.3.0`, no publish)** ([run 52147217545](https://github.com/era-eco/era/actions/runs/52147217545)): `osx-arm64` **45s**, `linux-x64` **1m28s**, `win-x64` **4m34s** (`Publish GitHub Release` skipped).
+  - **60-minute AFL++ Fuzz Gate** ([run 52147227682](https://github.com/era-eco/era/actions/runs/52147227682)): **`1,222,838` executions** (`afl-cc`, `file (ASan+UBSan)`, `177` seeds, `60 min`), **`saved_crashes: 0`, `saved_hangs: 0`**, plus `295/295` differential loader check.
+- **Remaining (owner-only release cut):** bump version `0.3.0` → `1.0.0`, re-package `.vsix`, tag `v1.0.0` to publish GitHub Releases, deploy `website/nebulae/catalog.json` to Vercel, make `era-eco/era` public, and apply to SignPath Foundation (\$0 RSA Windows code signing).
