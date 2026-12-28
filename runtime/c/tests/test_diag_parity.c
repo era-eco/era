@@ -365,8 +365,9 @@ static void test_divi_and_modi_by_zero(const char *src_path) {
 static void test_getfield_null(const char *src_path) {
     ModBuilder mb;
     mb_init(&mb, ERA_ERAB_V16_MINOR_VERSION);
+    (void)mb_add_error_type(&mb, "Box");
     mb_emit(&mb, (uint8_t)ERA_OP_LOADNULL, 0u, 0u, 0u, 0u);
-    mb_emit(&mb, (uint8_t)ERA_OP_GETFIELD, (uint8_t)ERA_VAL_INT32, 1u, 0u, 0u); /* ip 1 -> line 5 */
+    mb_emit(&mb, (uint8_t)ERA_OP_GETFIELD, (uint8_t)ERA_VAL_OBJECT_REF, 1u, 0u, 0u); /* ip 1 -> line 5 */
     mb_emit(&mb, (uint8_t)ERA_OP_HALT, 0u, 0u, 0u, 0u);
     mb_finish_main(&mb, 2u);
     EraLineEntry entries[1] = { { 1u, 0u, 5u } };
