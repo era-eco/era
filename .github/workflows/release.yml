@@ -283,7 +283,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Windows uninstall.cmd failed" }
 
           $innoDir = Join-Path $testRoot 'inno-installed'
-          $setupExe = Resolve-Path "dist\era-$($env:VERSION)-windows-x64-setup.exe"
+          $setupExe = Resolve-Path (Join-Path $env:GITHUB_WORKSPACE "dist\era-$($env:VERSION)-windows-x64-setup.exe")
           $pInstall = Start-Process -FilePath $setupExe.Path -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=""', "/DIR=`"$innoDir`"") -Wait -PassThru
           if ($pInstall.ExitCode -ne 0) { throw "Inno Setup silent install failed ($($pInstall.ExitCode))" }
           if (-not (Test-Path "$innoDir\bin\era.cmd")) { throw "Inno Setup installed era.cmd missing" }
