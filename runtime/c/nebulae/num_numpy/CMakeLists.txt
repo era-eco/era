@@ -1,8 +1,19 @@
 # The CLI opts in to this provider. The core runtime never links BLAS or LAPACK.
-find_path(ERA_CBLAS_INCLUDE_DIR cblas.h PATH_SUFFIXES openblas openblas-pthread)
-find_library(ERA_OPENBLAS_LIBRARY NAMES openblas)
-find_path(ERA_LAPACKE_INCLUDE_DIR lapacke.h)
-find_library(ERA_LAPACKE_LIBRARY NAMES lapacke)
+set(CMAKE_FIND_FRAMEWORK LAST)
+set(CMAKE_FIND_APPBUNDLE LAST)
+find_path(ERA_CBLAS_INCLUDE_DIR cblas.h
+    HINTS /opt/homebrew/opt/openblas/include /usr/local/opt/openblas/include
+    PATH_SUFFIXES openblas openblas-pthread
+    NO_CMAKE_SYSTEM_PATH)
+if(NOT ERA_CBLAS_INCLUDE_DIR)
+    find_path(ERA_CBLAS_INCLUDE_DIR cblas.h PATH_SUFFIXES openblas openblas-pthread)
+endif()
+find_library(ERA_OPENBLAS_LIBRARY NAMES openblas
+    HINTS /opt/homebrew/opt/openblas/lib /usr/local/opt/openblas/lib)
+find_path(ERA_LAPACKE_INCLUDE_DIR lapacke.h
+    HINTS /opt/homebrew/opt/lapack/include /opt/homebrew/opt/openblas/include /usr/local/opt/lapack/include /usr/local/opt/openblas/include)
+find_library(ERA_LAPACKE_LIBRARY NAMES lapacke
+    HINTS /opt/homebrew/opt/lapack/lib /opt/homebrew/opt/openblas/lib /usr/local/opt/lapack/lib /usr/local/opt/openblas/lib)
 if(NOT ERA_CBLAS_INCLUDE_DIR OR NOT ERA_OPENBLAS_LIBRARY OR
    NOT ERA_LAPACKE_INCLUDE_DIR OR NOT ERA_LAPACKE_LIBRARY)
     message(FATAL_ERROR "ERA_NUMPY_OPENBLAS requires OpenBLAS and LAPACKE development files")
