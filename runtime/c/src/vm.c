@@ -9,6 +9,7 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -191,9 +192,11 @@ typedef struct VmState {
     uint32_t             temp_root_count;
     uint64_t             steps;
     bool                 has_error;
+    bool                 has_source_location;
+    bool                 is_uncaught_exception;
     bool                 exited;
     int                  exit_code;
-    char                 error_msg[512];
+    char                 error_msg[4096];
 } VmState;
 
 EraVmOptions era_vm_options_default(void) {
@@ -212,6 +215,7 @@ EraVmOptions era_vm_options_default(void) {
     o.argc = 0;
     o.argv = NULL;
     o.nebula_host = NULL;
+    o.source_search_dir = NULL;
     return o;
 }
 
@@ -601,20 +605,436 @@ static bool lookup_source_line(const EraErabModule *mod, uint32_t func_index, ui
     return false;
 }
 
-static void vm_set_error(VmState *vm, const char *msg) {
-    if (vm->has_error) return;
-    vm->has_error = true;
+static inline bool vm_has_line_table(const EraErabModule *mod) {
+    return mod != NULL &&
+           mod->minor_version >= ERA_ERAB_V16_MINOR_VERSION &&
+           mod->line_table_count > 0u;
+}
+
+typedef enum VmRuntimeErrorKind {
+    VM_ERR_NONE = 0,
+    VM_ERR_INDEX_OUT_OF_RANGE = 1,
+    VM_ERR_DIVISION_BY_ZERO = 2,
+    VM_ERR_NULL_REFERENCE = 3,
+    VM_ERR_STACK_OVERFLOW = 4,
+    VM_ERR_STEP_LIMIT = 5,
+    VM_ERR_INTEGER_PARSE = 6
+} VmRuntimeErrorKind;
+
+static const char kHintDivisionByZero[] =
+    "Check that the divisor is not 0 before dividing (for example: 'if divisor != 0 { ... }').";
+static const char kHintModuloByZero[] =
+    "Check that the divisor is not 0 before using '%' (for example: 'if divisor != 0 { ... }').";
+static const char kHintNullReference[] =
+    "A variable or expression evaluated to 'null' where a value was expected. Initialize it before use, or guard with 'if x != null { ... }'.";
+static const char kHintStackOverflow[] =
+    "A function called itself too deeply (often a missing or unreachable base case in recursion). Check your recursive stop condition.";
+static const char kHintStepLimit[] =
+    "The program ran more steps than allowed (often an infinite loop whose condition never becomes false). Check your loop exit condition, or pass '--max-steps <N>' if the program legitimately needs more steps.";
+static const char kHintStringIndex[] =
+    "String indices start at 0 and must be within 0..length-1 (or 0..length for slice bounds). Check '.length' before indexing or slicing.";
+static const char kHintArgIndex[] =
+    "Program argument indices start at 0. Check 'System.argCount()' before calling 'System.arg(index)'.";
+static const char kHintIntegerParse[] =
+    "Check that the value contains only digits and an optional leading sign before converting it to an integer.";
+
+typedef struct BufWriter {
+    char  *buf;
+    size_t cap;
+    size_t pos;
+} BufWriter;
+
+static void bw_init(BufWriter *bw, char *buf, size_t cap) {
+    bw->buf = buf;
+    bw->cap = cap;
+    bw->pos = 0u;
+    if (cap > 0u) {
+        buf[0] = '\0';
+    }
+}
+
+static void bw_append_str(BufWriter *bw, const char *s) {
+    if (s == NULL || bw->cap == 0u || bw->pos + 1u >= bw->cap) return;
+    size_t avail = bw->cap - 1u - bw->pos;
+    size_t len = strlen(s);
+    if (len > avail) len = avail;
+    if (len > 0u) {
+        memcpy(bw->buf + bw->pos, s, len);
+        bw->pos += len;
+        bw->buf[bw->pos] = '\0';
+    }
+}
+
+static void bw_append_fmt(BufWriter *bw, const char *fmt, ...) {
+    if (bw->cap == 0u || bw->pos + 1u >= bw->cap) return;
+    size_t avail = bw->cap - bw->pos;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(bw->buf + bw->pos, avail, fmt, ap);
+    va_end(ap);
+    if (n <= 0) return;
+    size_t adv = (size_t)n;
+    if (adv >= avail) {
+        bw->pos = bw->cap - 1u;
+    } else {
+        bw->pos += adv;
+    }
+    bw->buf[bw->pos] = '\0';
+}
+
+static bool case_insensitive_contains(const char *haystack, const char *needle) {
+    if (haystack == NULL || needle == NULL) return false;
+    if (needle[0] == '\0') return true;
+    for (const char *h = haystack; *h != '\0'; h++) {
+        const char *hp = h;
+        const char *np = needle;
+        while (*hp != '\0' && *np != '\0' &&
+               tolower((unsigned char)*hp) == tolower((unsigned char)*np)) {
+            hp++;
+            np++;
+        }
+        if (*np == '\0') return true;
+    }
+    return false;
+}
+
+static void format_index_value(double raw, char *buf, size_t cap) {
+    if (cap == 0u) return;
+    if (isnan(raw)) {
+        snprintf(buf, cap, "NaN");
+        return;
+    }
+    if (isinf(raw)) {
+        snprintf(buf, cap, "%s", raw < 0.0 ? "-Infinity" : "Infinity");
+        return;
+    }
+    if (floor(raw) == raw && raw >= -9223372036854775808.0 && raw < 9223372036854775808.0) {
+        snprintf(buf, cap, "%" PRId64, (int64_t)raw);
+        return;
+    }
+    if (raw == 0.0) {
+        snprintf(buf, cap, "0");
+        return;
+    }
+    snprintf(buf, cap, "%.15g", raw);
+}
+
+static void build_list_index_hint(uint32_t list_size, char *buf, size_t cap) {
+    if (cap == 0u) return;
+    if (list_size == 0u) {
+        snprintf(buf, cap, "%s",
+                 "The list is empty (size 0), so there are no items to access. Add items first or check '.length > 0' before indexing.");
+    } else {
+        snprintf(buf, cap,
+                 "Positions in a list start at 0, so valid indices for size %" PRIu32 " are 0..%" PRIu32 ". Check '.length' first, or loop with 'loop each item in list'.",
+                 list_size, list_size - 1u);
+    }
+}
+
+static bool is_path_rooted(const char *path) {
+    if (path == NULL || path[0] == '\0') return false;
+    if (path[0] == '/' || path[0] == '\\') return true;
+    if (isalpha((unsigned char)path[0]) && path[1] == ':' &&
+        (path[2] == '/' || path[2] == '\\')) {
+        return true;
+    }
+    return false;
+}
+
+static const char *path_basename(const char *path) {
+    if (path == NULL) return "";
+    const char *last = path;
+    for (const char *p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\') {
+            last = p + 1;
+        }
+    }
+    return last;
+}
+
+static FILE *open_source_candidate(const char *dir, const char *rel) {
+    if (dir == NULL || dir[0] == '\0' || rel == NULL || rel[0] == '\0') {
+        return NULL;
+    }
+    char candidate[1024];
+    size_t dir_len = strlen(dir);
+    bool has_sep = (dir[dir_len - 1u] == '/' || dir[dir_len - 1u] == '\\');
+    int n = snprintf(candidate, sizeof(candidate), "%s%s%s", dir, has_sep ? "" : "/", rel);
+    if (n <= 0 || (size_t)n >= sizeof(candidate)) {
+        return NULL;
+    }
+    return fopen(candidate, "rb");
+}
+
+static bool read_source_line(
+    const char *source_file,
+    uint32_t target_line,
+    const char *search_dir,
+    char *out,
+    size_t out_cap)
+{
+    if (source_file == NULL || source_file[0] == '\0' || target_line == 0u || out == NULL || out_cap == 0u) {
+        return false;
+    }
+    FILE *fp = fopen(source_file, "rb");
+    if (fp == NULL && !is_path_rooted(source_file) && search_dir != NULL && search_dir[0] != '\0') {
+        fp = open_source_candidate(search_dir, source_file);
+        if (fp == NULL) {
+            fp = open_source_candidate(search_dir, path_basename(source_file));
+        }
+    }
+    if (fp == NULL) {
+        return false;
+    }
+
+    /* Read up to 3 leading bytes to detect and strip a UTF-8 BOM on line 1. */
+    unsigned char bom_buf[3];
+    size_t bom_count = fread(bom_buf, 1u, 3u, fp);
+    size_t bom_pos = 0u;
+    if (bom_count == 3u && bom_buf[0] == 0xEFu && bom_buf[1] == 0xBBu && bom_buf[2] == 0xBFu) {
+        bom_pos = bom_count;
+    }
+
+    uint32_t current = 1u;
+    size_t len = 0u;
+    bool saw_char_on_line = false;
+    bool found = false;
+
+    for (;;) {
+        int ch;
+        if (bom_pos < bom_count) {
+            ch = (int)bom_buf[bom_pos++];
+        } else {
+            ch = fgetc(fp);
+        }
+        if (ch == EOF) {
+            if (current == target_line && saw_char_on_line) {
+                found = true;
+            }
+            break;
+        }
+        if (ch == '\n') {
+            if (current == target_line) {
+                found = true;
+                break;
+            }
+            current++;
+            len = 0u;
+            saw_char_on_line = false;
+            continue;
+        }
+        saw_char_on_line = true;
+        if (current == target_line && len + 1u < out_cap) {
+            out[len++] = (char)ch;
+        }
+    }
+
+    fclose(fp);
+    if (!found) {
+        return false;
+    }
+    while (len > 0u && (out[len - 1u] == '\r' || out[len - 1u] == '\n')) {
+        len--;
+    }
+    out[len] = '\0';
+    return true;
+}
+
+static const char *get_function_display_name(
+    const EraErabModule *mod,
+    uint32_t func_index,
+    char *fallback_buf,
+    size_t fallback_cap)
+{
+    if (mod != NULL && func_index < mod->function_count) {
+        uint32_t sym_idx = mod->functions[func_index].name_sym_idx;
+        if (sym_idx < mod->symbol_count && mod->symbols[sym_idx].data != NULL && mod->symbols[sym_idx].byte_len > 0u) {
+            return mod->symbols[sym_idx].data;
+        }
+    }
+    if (mod != NULL && mod->entry_func_index >= 0 && (uint32_t)mod->entry_func_index == func_index) {
+        return "<entry>";
+    }
+    snprintf(fallback_buf, fallback_cap, "fn#%" PRIu32, func_index);
+    return fallback_buf;
+}
+
+static void append_frame_line(BufWriter *bw, const VmState *vm, const CallFrame *cf) {
+    char name_buf[32];
+    const char *fn_name = get_function_display_name(vm->module, cf->func_index, name_buf, sizeof(name_buf));
+    uint32_t rel = (cf->ip_rel > 0u) ? (cf->ip_rel - 1u) : 0u;
     const char *src_file = NULL;
     uint32_t src_line = 0u;
-    if (vm->frame_count > 0u) {
+
+    bw_append_str(bw, "  at ");
+    bw_append_str(bw, fn_name);
+    if (lookup_source_line(vm->module, cf->func_index, rel, &src_file, &src_line)) {
+        bw_append_fmt(bw, " (%s:%" PRIu32 ")", src_file, src_line);
+    } else {
+        bw_append_fmt(bw, " (ip %" PRIu32 ")", rel);
+    }
+}
+
+static void format_stack_trace(const VmState *vm, char *buf, size_t cap) {
+    if (cap == 0u) return;
+    BufWriter bw;
+    bw_init(&bw, buf, cap);
+    if (vm == NULL || vm->frame_count == 0u) return;
+
+    const uint32_t max_full_frames = 20u;
+    const uint32_t head_frames = 10u;
+    const uint32_t tail_frames = 5u;
+    uint32_t total = vm->frame_count;
+
+    if (total <= max_full_frames) {
+        for (uint32_t f = total; f > 0u; f--) {
+            if (bw.pos > 0u) bw_append_str(&bw, "\n");
+            append_frame_line(&bw, vm, &vm->frames[f - 1u]);
+        }
+    } else {
+        for (uint32_t i = 0u; i < head_frames; i++) {
+            if (bw.pos > 0u) bw_append_str(&bw, "\n");
+            append_frame_line(&bw, vm, &vm->frames[total - 1u - i]);
+        }
+        uint32_t omitted = total - head_frames - tail_frames;
+        bw_append_fmt(&bw, "\n  ... (%" PRIu32 " more frames)", omitted);
+        for (uint32_t f = tail_frames; f > 0u; f--) {
+            bw_append_str(&bw, "\n");
+            append_frame_line(&bw, vm, &vm->frames[f - 1u]);
+        }
+    }
+}
+
+static void infer_error_kind_and_hint(
+    const char *raw_message,
+    VmRuntimeErrorKind *io_kind,
+    const char **io_hint)
+{
+    if (raw_message == NULL || raw_message[0] == '\0') return;
+
+    if (*io_kind == VM_ERR_NONE) {
+        if (case_insensitive_contains(raw_message, "Call stack overflow")) {
+            *io_kind = VM_ERR_STACK_OVERFLOW;
+        } else if (case_insensitive_contains(raw_message, "Execution step limit")) {
+            *io_kind = VM_ERR_STEP_LIMIT;
+        } else if (case_insensitive_contains(raw_message, "Division by zero") ||
+                   case_insensitive_contains(raw_message, "Modulo by zero")) {
+            *io_kind = VM_ERR_DIVISION_BY_ZERO;
+        } else if (case_insensitive_contains(raw_message, "List index out of bounds") ||
+                   case_insensitive_contains(raw_message, "String index out of bounds") ||
+                   case_insensitive_contains(raw_message, "String slice") ||
+                   case_insensitive_contains(raw_message, "Program argument index out of bounds")) {
+            *io_kind = VM_ERR_INDEX_OUT_OF_RANGE;
+        } else if (case_insensitive_contains(raw_message, "null")) {
+            *io_kind = VM_ERR_NULL_REFERENCE;
+        }
+    }
+
+    if (*io_hint != NULL && (*io_hint)[0] != '\0') return;
+
+    switch (*io_kind) {
+        case VM_ERR_STACK_OVERFLOW:
+            *io_hint = kHintStackOverflow;
+            break;
+        case VM_ERR_STEP_LIMIT:
+            *io_hint = kHintStepLimit;
+            break;
+        case VM_ERR_DIVISION_BY_ZERO:
+            *io_hint = case_insensitive_contains(raw_message, "Modulo")
+                ? kHintModuloByZero
+                : kHintDivisionByZero;
+            break;
+        case VM_ERR_NULL_REFERENCE:
+            *io_hint = kHintNullReference;
+            break;
+        case VM_ERR_INDEX_OUT_OF_RANGE:
+            if (case_insensitive_contains(raw_message, "String")) {
+                *io_hint = kHintStringIndex;
+            } else if (case_insensitive_contains(raw_message, "Program argument")) {
+                *io_hint = kHintArgIndex;
+            } else {
+                *io_hint = "Positions in a list start at 0. Check '.length' before indexing, or loop with 'loop each item in list'.";
+            }
+            break;
+        case VM_ERR_INTEGER_PARSE:
+            *io_hint = kHintIntegerParse;
+            break;
+        default:
+            break;
+    }
+}
+
+static void build_readable_body(
+    char *out,
+    size_t out_cap,
+    const char *source_file,
+    uint32_t source_line,
+    bool has_source_line_text,
+    const char *source_line_text,
+    const char *message,
+    const char *call_chain,
+    const char *hint)
+{
+    BufWriter bw;
+    bw_init(&bw, out, out_cap);
+    bw_append_fmt(&bw, "in %s:%" PRIu32, source_file, source_line);
+    if (has_source_line_text && source_line_text != NULL) {
+        bw_append_fmt(&bw, "\n  %4" PRIu32 " | %s", source_line, source_line_text);
+    }
+    if (message != NULL && message[0] != '\0') {
+        bw_append_str(&bw, "\n");
+        bw_append_str(&bw, message);
+    }
+    if (call_chain != NULL && call_chain[0] != '\0') {
+        bw_append_str(&bw, "\nCall stack:\n");
+        bw_append_str(&bw, call_chain);
+    }
+    if (hint != NULL && hint[0] != '\0') {
+        bw_append_str(&bw, "\nHint: ");
+        bw_append_str(&bw, hint);
+    }
+}
+
+static void vm_set_error_ex(VmState *vm, const char *msg, VmRuntimeErrorKind kind, const char *hint) {
+    if (vm->has_error) return;
+    vm->has_error = true;
+    vm->has_source_location = false;
+    const char *safe_msg = (msg != NULL) ? msg : "";
+    const char *src_file = NULL;
+    uint32_t src_line = 0u;
+    if (vm_has_line_table(vm->module) && vm->frame_count > 0u) {
         const CallFrame *top = &vm->frames[vm->frame_count - 1u];
         uint32_t rel = (top->ip_rel > 0u) ? (top->ip_rel - 1u) : 0u;
         if (lookup_source_line(vm->module, top->func_index, rel, &src_file, &src_line)) {
-            snprintf(vm->error_msg, sizeof(vm->error_msg), "%s:%" PRIu32 ": %s", src_file, src_line, msg);
+            vm->has_source_location = true;
+            infer_error_kind_and_hint(safe_msg, &kind, &hint);
+            char line_buf[512];
+            bool got_line = read_source_line(
+                src_file,
+                src_line,
+                vm->opts.source_search_dir,
+                line_buf,
+                sizeof(line_buf));
+            char trace_buf[2048];
+            format_stack_trace(vm, trace_buf, sizeof(trace_buf));
+            build_readable_body(
+                vm->error_msg,
+                sizeof(vm->error_msg),
+                src_file,
+                src_line,
+                got_line,
+                got_line ? line_buf : NULL,
+                safe_msg,
+                trace_buf,
+                hint);
             return;
         }
     }
-    snprintf(vm->error_msg, sizeof(vm->error_msg), "%s", msg);
+    snprintf(vm->error_msg, sizeof(vm->error_msg), "%s", safe_msg);
+}
+
+static void vm_set_error(VmState *vm, const char *msg) {
+    vm_set_error_ex(vm, msg, VM_ERR_NONE, NULL);
 }
 
 static inline VmVal default_value_for_kind(uint8_t kind) {
@@ -734,10 +1154,37 @@ static bool push_frame(
     uint16_t ret_dest_reg,
     EraGenObj *closure_obj,
     uint32_t caller_arg_base,
-    uint16_t arg_count)
+    uint16_t arg_count,
+    bool is_indirect)
 {
     if (vm->frame_count >= ERA_VM_MAX_STACK_DEPTH) {
-        vm_set_error(vm, "Stack overflow: maximum call depth exceeded.");
+        char msg[256];
+        if (vm_has_line_table(vm->module)) {
+            if (!is_indirect && func_index < vm->module->function_count) {
+                char fallback_buf[32];
+                const char *target_name = get_function_display_name(
+                    vm->module,
+                    func_index,
+                    fallback_buf,
+                    sizeof(fallback_buf));
+                if (target_name != NULL && target_name[0] != '\0') {
+                    snprintf(msg, sizeof(msg),
+                             "Call stack overflow while calling '%s': call depth reached limit of %u.",
+                             target_name, ERA_VM_MAX_STACK_DEPTH);
+                } else {
+                    snprintf(msg, sizeof(msg),
+                             "Call stack overflow: call depth reached limit of %u.",
+                             ERA_VM_MAX_STACK_DEPTH);
+                }
+            } else {
+                snprintf(msg, sizeof(msg),
+                         "Call stack overflow: call depth reached limit of %u.",
+                         ERA_VM_MAX_STACK_DEPTH);
+            }
+        } else {
+            snprintf(msg, sizeof(msg), "Call stack overflow");
+        }
+        vm_set_error_ex(vm, msg, VM_ERR_STACK_OVERFLOW, kHintStackOverflow);
         return false;
     }
     if (func_index >= vm->module->function_count) {
@@ -819,6 +1266,33 @@ static bool push_frame(
     return true;
 }
 
+static void format_object_summary_for_throw(
+    const EraErabModule *mod,
+    const EraGenObj *obj,
+    char *buf,
+    size_t cap)
+{
+    if (cap == 0u) return;
+    if (obj == NULL) {
+        snprintf(buf, cap, "null");
+    } else if (obj->kind == (uint8_t)VM_OBJ_STRING) {
+        snprintf(buf, cap, "%s", vm_str_data_const(obj)->data);
+    } else if (obj->kind == (uint8_t)VM_OBJ_LIST) {
+        snprintf(buf, cap, "[List count=%" PRIu32 "]", vm_list_hdr_const(obj)->len);
+    } else if (obj->kind == (uint8_t)VM_OBJ_INSTANCE) {
+        const VmInstanceMeta *inst = vm_inst_meta_const(obj);
+        const char *type_name = "object";
+        if (mod != NULL && inst->type_id < mod->type_count &&
+            mod->types[inst->type_id].name_sym_idx < mod->symbol_count &&
+            mod->symbols[mod->types[inst->type_id].name_sym_idx].data != NULL) {
+            type_name = mod->symbols[mod->types[inst->type_id].name_sym_idx].data;
+        }
+        snprintf(buf, cap, "<%s>", type_name);
+    } else {
+        snprintf(buf, cap, "<object>");
+    }
+}
+
 static bool unwind_exception(VmState *vm, VmVal thrown) {
     int32_t thrown_type_id = -1;
     if (thrown.kind == (uint8_t)ERA_VAL_OBJECT_REF &&
@@ -827,14 +1301,16 @@ static bool unwind_exception(VmState *vm, VmVal thrown) {
         thrown_type_id = (int32_t)vm_inst_meta_const(thrown.as.obj)->type_id;
     }
 
-    while (vm->frame_count > 0u) {
-        CallFrame *cf = &vm->frames[vm->frame_count - 1u];
+    for (uint32_t f = vm->frame_count; f > 0u; f--) {
+        CallFrame *cf = &vm->frames[f - 1u];
         uint32_t cur_rel = (cf->ip_rel > 0u) ? (cf->ip_rel - 1u) : 0u;
         for (uint32_t h = 0u; h < vm->module->exception_handler_count; h++) {
             const EraExceptionHandler *eh = &vm->module->exception_handlers[h];
             if (eh->func_index != cf->func_index) continue;
             if (cur_rel < eh->try_start_offset || cur_rel >= eh->try_end_offset) continue;
             if (eh->catch_type_id == -1 || eh->catch_type_id == thrown_type_id) {
+                vm->frame_count = f;
+                vm->reg_top = cf->reg_base + cf->reg_count;
                 if (eh->catch_reg < cf->reg_count) {
                     vm->reg_stack[cf->reg_base + eh->catch_reg] = thrown;
                 }
@@ -842,31 +1318,120 @@ static bool unwind_exception(VmState *vm, VmVal thrown) {
                 return true;
             }
         }
-        vm->reg_top = cf->reg_base;
-        vm->frame_count--;
     }
 
-    if (thrown.kind == (uint8_t)ERA_VAL_OBJECT_REF && thrown.as.obj != NULL) {
+    /* Uncaught exception: keep frames intact so stack trace & source line resolve. */
+    char trace_buf[2048];
+    format_stack_trace(vm, trace_buf, sizeof(trace_buf));
+    const char *stack_trace = trace_buf;
+    const char *type_name = "Error";
+    char summary_buf[256];
+    const char *msg = "";
+    const char *hint = NULL;
+
+    if (thrown.kind == (uint8_t)ERA_VAL_OBJECT_REF && thrown.as.obj == NULL) {
+        type_name = "NullReferenceError";
+        msg = "Cannot throw null error.";
+        hint = kHintNullReference;
+    } else if (thrown.kind == (uint8_t)ERA_VAL_OBJECT_REF && thrown.as.obj != NULL) {
         if (thrown.as.obj->kind == (uint8_t)VM_OBJ_STRING) {
-            const VmStringData *s = vm_str_data_const(thrown.as.obj);
-            vm_set_error(vm, s->data);
-            return false;
-        }
-        if (thrown.as.obj->kind == (uint8_t)VM_OBJ_INSTANCE) {
+            type_name = "Error";
+            msg = vm_str_data_const(thrown.as.obj)->data;
+        } else if (thrown.as.obj->kind == (uint8_t)VM_OBJ_INSTANCE) {
             const VmInstanceMeta *inst = vm_inst_meta_const(thrown.as.obj);
-            if (inst->field_count > 0u) {
+            if (vm->module->types != NULL && inst->type_id < vm->module->type_count) {
+                const EraTypeDesc *td = &vm->module->types[inst->type_id];
+                if (td->name_sym_idx < vm->module->symbol_count &&
+                    vm->module->symbols[td->name_sym_idx].data != NULL &&
+                    vm->module->symbols[td->name_sym_idx].byte_len > 0u) {
+                    type_name = vm->module->symbols[td->name_sym_idx].data;
+                }
+            }
+            if (inst->field_count >= 1u) {
                 VmVal f0 = vm_inst_get_field(thrown.as.obj, 0u);
                 if (f0.kind == (uint8_t)ERA_VAL_OBJECT_REF &&
                     f0.as.obj != NULL &&
                     f0.as.obj->kind == (uint8_t)VM_OBJ_STRING) {
-                    const VmStringData *msg = vm_str_data_const(f0.as.obj);
-                    vm_set_error(vm, msg->data);
-                    return false;
+                    msg = vm_str_data_const(f0.as.obj)->data;
                 }
             }
+            if (inst->field_count >= 2u) {
+                VmVal f1 = vm_inst_get_field(thrown.as.obj, 1u);
+                if (f1.kind == (uint8_t)ERA_VAL_OBJECT_REF &&
+                    f1.as.obj != NULL &&
+                    f1.as.obj->kind == (uint8_t)VM_OBJ_STRING) {
+                    const VmStringData *kind_str = vm_str_data_const(f1.as.obj);
+                    if (kind_str->byte_len > 0u && strcmp(type_name, "Error") == 0) {
+                        type_name = kind_str->data;
+                    }
+                }
+            }
+            if (inst->field_count >= 3u) {
+                VmVal f2 = vm_inst_get_field(thrown.as.obj, 2u);
+                if (f2.kind == (uint8_t)ERA_VAL_OBJECT_REF &&
+                    f2.as.obj != NULL &&
+                    f2.as.obj->kind == (uint8_t)VM_OBJ_STRING) {
+                    const VmStringData *tr_str = vm_str_data_const(f2.as.obj);
+                    if (tr_str->byte_len > 0u) {
+                        stack_trace = tr_str->data;
+                    }
+                }
+            }
+        } else {
+            type_name = "Error";
+            format_object_summary_for_throw(vm->module, thrown.as.obj, summary_buf, sizeof(summary_buf));
+            msg = summary_buf;
+        }
+    } else {
+        type_name = "Error";
+        msg = "<value>";
+    }
+
+    char header[1024];
+    if (msg[0] == '\0') {
+        snprintf(header, sizeof(header), "Uncaught %s", type_name);
+    } else {
+        snprintf(header, sizeof(header), "Uncaught %s: %s", type_name, msg);
+    }
+
+    if (vm->has_error) return false;
+    vm->has_error = true;
+    vm->is_uncaught_exception = true;
+    vm->has_source_location = false;
+
+    if (vm_has_line_table(vm->module) && vm->frame_count > 0u) {
+        const CallFrame *top = &vm->frames[vm->frame_count - 1u];
+        uint32_t rel = (top->ip_rel > 0u) ? (top->ip_rel - 1u) : 0u;
+        const char *src_file = NULL;
+        uint32_t src_line = 0u;
+        if (lookup_source_line(vm->module, top->func_index, rel, &src_file, &src_line)) {
+            vm->has_source_location = true;
+            char line_buf[512];
+            bool got_line = read_source_line(
+                src_file,
+                src_line,
+                vm->opts.source_search_dir,
+                line_buf,
+                sizeof(line_buf));
+            build_readable_body(
+                vm->error_msg,
+                sizeof(vm->error_msg),
+                src_file,
+                src_line,
+                got_line,
+                got_line ? line_buf : NULL,
+                header,
+                stack_trace,
+                hint);
+            return false;
         }
     }
-    vm_set_error(vm, "Uncaught exception.");
+
+    if (stack_trace != NULL && stack_trace[0] != '\0') {
+        snprintf(vm->error_msg, sizeof(vm->error_msg), "%s\n%s", header, stack_trace);
+    } else {
+        snprintf(vm->error_msg, sizeof(vm->error_msg), "%s", header);
+    }
     return false;
 }
 
@@ -898,53 +1463,26 @@ static int32_t find_type_id_by_name(const EraErabModule *mod, const char *name) 
     return -1;
 }
 
-static void format_stack_trace(const VmState *vm, char *buf, size_t cap) {
-    if (cap == 0u) return;
-    size_t pos = 0u;
-    buf[0] = '\0';
-    for (uint32_t f = vm->frame_count; f > 0u && pos + 1u < cap; f--) {
-        const CallFrame *cf = &vm->frames[f - 1u];
-        const char *fn_name = "<unknown>";
-        if (cf->func_index < vm->module->function_count) {
-            uint32_t sym_idx = vm->module->functions[cf->func_index].name_sym_idx;
-            if (sym_idx < vm->module->symbol_count && vm->module->symbols[sym_idx].data != NULL) {
-                fn_name = vm->module->symbols[sym_idx].data;
-            }
-        }
-        uint32_t rel = (cf->ip_rel > 0u) ? (cf->ip_rel - 1u) : 0u;
-        const char *src_file = NULL;
-        uint32_t src_line = 0u;
-        int n = 0;
-        if (lookup_source_line(vm->module, cf->func_index, rel, &src_file, &src_line)) {
-            n = snprintf(buf + pos, cap - pos, "%sat %s (%s:%" PRIu32 ")", (pos > 0u) ? "\n" : "", fn_name, src_file, src_line);
-        } else {
-            n = snprintf(buf + pos, cap - pos, "%sat %s", (pos > 0u) ? "\n" : "", fn_name);
-        }
-        if (n <= 0) break;
-        size_t adv = (size_t)n;
-        if (pos + adv >= cap) {
-            pos = cap - 1u;
-            break;
-        }
-        pos += adv;
-    }
-    buf[pos] = '\0';
-}
-
-static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
+static void vm_trap_ex(
+    VmState *vm,
+    const char *error_type_name,
+    const char *msg,
+    VmRuntimeErrorKind kind,
+    const char *hint)
+{
     int32_t type_id = find_type_id_by_name(vm->module, error_type_name);
     if (type_id < 0 || !has_matching_handler(vm, type_id)) {
-        vm_set_error(vm, msg);
+        vm_set_error_ex(vm, msg, kind, hint);
         return;
     }
     const EraTypeDesc *td = &vm->module->types[type_id];
-    char trace_buf[1024];
+    char trace_buf[2048];
     format_stack_trace(vm, trace_buf, sizeof(trace_buf));
 
     uint32_t saved_roots = vm->temp_root_count;
     EraGenObj *inst = vm_alloc_instance(vm, (uint32_t)type_id, td->field_count);
     if (inst == NULL) {
-        vm_set_error(vm, msg);
+        vm_set_error_ex(vm, msg, kind, hint);
         return;
     }
     for (uint32_t f = 0u; f < td->field_count; f++) {
@@ -966,6 +1504,10 @@ static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
     EraGenObj *final_inst = vm->temp_roots[r_inst];
     vm_pop_temp_roots(vm, saved_roots);
     unwind_exception(vm, vm_val_obj(final_inst));
+}
+
+static void vm_trap(VmState *vm, const char *error_type_name, const char *msg) {
+    vm_trap_ex(vm, error_type_name, msg, VM_ERR_NONE, NULL);
 }
 
 static EraGenObj *require_string_obj(VmState *vm, VmVal v, const char *err_msg) {
@@ -996,6 +1538,20 @@ static EraGenObj *require_list(VmState *vm, VmVal v, const char *err_msg) {
 
 static bool is_ascii_space(unsigned char ch) {
     return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\v' || ch == '\f';
+}
+
+static void trim_string_slice(const VmStringData *s, const char **out_ptr, uint32_t *out_len) {
+    if (s == NULL) {
+        *out_ptr = "";
+        *out_len = 0u;
+        return;
+    }
+    uint32_t start = 0u;
+    uint32_t end = s->byte_len;
+    while (start < end && is_ascii_space((unsigned char)s->data[start])) start++;
+    while (end > start && is_ascii_space((unsigned char)s->data[end - 1u])) end--;
+    *out_ptr = s->data + start;
+    *out_len = end - start;
 }
 
 static uint32_t utf8_seq_len(const char *data, uint32_t len, uint32_t pos) {
@@ -1737,11 +2293,22 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             regs[ins.a] = vm_val_number((double)vm->opts.argc);
             return true;
         case 5: { /* _sys_arg_get */
-            int idx = (int)regs[c].as.number;
-            if (idx < 0 || idx >= vm->opts.argc) {
-                vm_trap(vm, "IndexOutOfBoundsError", "Program argument index out of bounds.");
+            double raw = regs[c].as.number;
+            if (isnan(raw) || isinf(raw) || raw < 0.0 || raw >= (double)vm->opts.argc || floor(raw) != raw) {
+                char msg[160];
+                if (vm_has_line_table(vm->module)) {
+                    char idx_buf[64];
+                    format_index_value(raw, idx_buf, sizeof(idx_buf));
+                    snprintf(msg, sizeof(msg),
+                             "Program argument index out of bounds: index %s, argument count %d.",
+                             idx_buf, vm->opts.argc);
+                } else {
+                    snprintf(msg, sizeof(msg), "Program argument index out of bounds.");
+                }
+                vm_trap_ex(vm, "IndexOutOfBoundsError", msg, VM_ERR_INDEX_OUT_OF_RANGE, kHintArgIndex);
                 return !vm->has_error;
             }
+            int idx = (int)raw;
             EraGenObj *s = vm_alloc_cstr(vm, vm->opts.argv[idx]);
             if (s == NULL) { vm_set_error(vm, "Out of memory."); return false; }
             regs[ins.a] = vm_val_obj(s);
@@ -2541,8 +3108,14 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             if (src == NULL) return false;
             int64_t parsed = 0;
             if (!parse_strict_i64(src, &parsed)) {
-                vm_set_error(vm, "Invalid integer string.");
-                return false;
+                const char *trimmed = NULL;
+                uint32_t trimmed_len = 0u;
+                trim_string_slice(src, &trimmed, &trimmed_len);
+                uint32_t disp_len = (trimmed_len > 400u) ? 400u : trimmed_len;
+                char msg[512];
+                snprintf(msg, sizeof(msg), "Invalid integer string: '%.*s'.", (int)disp_len, trimmed);
+                vm_trap_ex(vm, "ParseError", msg, VM_ERR_INTEGER_PARSE, kHintIntegerParse);
+                return !vm->has_error;
             }
             regs[ins.a] = vm_val_i64(parsed);
             return true;
@@ -2564,8 +3137,14 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
             if (src == NULL) return false;
             double parsed = 0.0;
             if (!parse_strict_f64(src, &parsed)) {
-                vm_set_error(vm, "Invalid floating-point string.");
-                return false;
+                const char *trimmed = NULL;
+                uint32_t trimmed_len = 0u;
+                trim_string_slice(src, &trimmed, &trimmed_len);
+                uint32_t disp_len = (trimmed_len > 400u) ? 400u : trimmed_len;
+                char msg[512];
+                snprintf(msg, sizeof(msg), "Invalid floating-point string: '%.*s'.", (int)disp_len, trimmed);
+                vm_trap_ex(vm, "ParseError", msg, VM_ERR_NONE, NULL);
+                return !vm->has_error;
             }
             regs[ins.a] = vm_val_number(parsed);
             return true;
@@ -2584,11 +3163,28 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
         }
         case 47: { /* _list_remove_at */
             EraGenObj *list = regs[c].as.obj;
+            if (list == NULL || list->kind != (uint8_t)VM_OBJ_LIST) {
+                const char *msg = vm_has_line_table(vm->module)
+                    ? "Null reference: cannot remove item from a null list."
+                    : "list_remove_at requires non-null List.";
+                vm_trap_ex(vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
+                return !vm->has_error;
+            }
             int32_t idx = regs[c + 1u].as.i32;
-            if (list == NULL || list->kind != (uint8_t)VM_OBJ_LIST ||
-                idx < 0 || (uint32_t)idx >= vm_list_hdr_const(list)->len) {
-                vm_set_error(vm, "List removeAt index out of range.");
-                return false;
+            uint32_t list_len = vm_list_hdr_const(list)->len;
+            if (idx < 0 || (uint32_t)idx >= list_len) {
+                char msg[128];
+                char hint_buf[256];
+                if (vm_has_line_table(vm->module)) {
+                    snprintf(msg, sizeof(msg),
+                             "List index out of bounds: index %" PRId32 ", list size %" PRIu32 ".",
+                             idx, list_len);
+                } else {
+                    snprintf(msg, sizeof(msg), "List index out of bounds.");
+                }
+                build_list_index_hint(list_len, hint_buf, sizeof(hint_buf));
+                vm_trap_ex(vm, "IndexOutOfBoundsError", msg, VM_ERR_INDEX_OUT_OF_RANGE, hint_buf);
+                return !vm->has_error;
             }
             vm_list_remove_at(vm, list, (uint32_t)idx);
             return true;
@@ -2596,8 +3192,11 @@ static bool exec_syscall(VmState *vm, CallFrame *cf, EraInstruction ins) {
         case 48: { /* _list_clear */
             EraGenObj *list = regs[c].as.obj;
             if (list == NULL || list->kind != (uint8_t)VM_OBJ_LIST) {
-                vm_set_error(vm, "Null reference in list clear.");
-                return false;
+                const char *msg = vm_has_line_table(vm->module)
+                    ? "Null reference: cannot clear a null list."
+                    : "list_clear requires non-null List.";
+                vm_trap_ex(vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
+                return !vm->has_error;
             }
             vm_list_clear(list);
             return true;
@@ -3896,8 +4495,10 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
         return false;
     }
 
-    if (!push_frame(&vm, (uint32_t)module->entry_func_index, false, 0u, NULL, 0u, 0u)) {
+    if (!push_frame(&vm, (uint32_t)module->entry_func_index, false, 0u, NULL, 0u, 0u, false)) {
         out_result->ok = false;
+        out_result->has_source_location = vm.has_source_location;
+        out_result->is_uncaught_exception = vm.is_uncaught_exception;
         snprintf(out_result->error_message, sizeof(out_result->error_message), "%s", vm.error_msg);
         era_gen_free(&vm.heap);
         free(vm.reg_stack);
@@ -4036,14 +4637,23 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
 #define VM_OP(name) op_##name:
 #define VM_DISPATCH() do { \
     if (steps >= max_steps) { \
-        VM_SYNC_FRAME(); \
-        vm_set_error(&vm, "Execution step limit exceeded."); \
+        char step_msg[128]; \
+        if (vm_has_line_table(module)) { \
+            snprintf(step_msg, sizeof(step_msg), \
+                     "Execution step limit exceeded: reached maximum of %" PRIu64 " steps.", \
+                     max_steps); \
+        } else { \
+            snprintf(step_msg, sizeof(step_msg), "Execution step limit exceeded."); \
+        } \
+        cf->ip_rel = (ip_rel < code_length) ? (ip_rel + 1u) : code_length; \
+        vm.steps = steps; \
+        vm_set_error_ex(&vm, step_msg, VM_ERR_STEP_LIMIT, kHintStepLimit); \
         goto vm_exit; \
     } \
     steps++; \
     if (ip_rel >= code_length) { \
         VM_SYNC_FRAME(); \
-        vm_set_error(&vm, "Instruction pointer fell off end of function."); \
+        vm_set_error(&vm, "Instruction pointer fell off end of function"); \
         goto vm_exit; \
     } \
     ins = code_base[ip_rel++]; \
@@ -4062,14 +4672,23 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
 
     for (;;) {
         if (steps >= max_steps) {
-            VM_SYNC_FRAME();
-            vm_set_error(&vm, "Execution step limit exceeded.");
+            char step_msg[128];
+            if (vm_has_line_table(module)) {
+                snprintf(step_msg, sizeof(step_msg),
+                         "Execution step limit exceeded: reached maximum of %" PRIu64 " steps.",
+                         max_steps);
+            } else {
+                snprintf(step_msg, sizeof(step_msg), "Execution step limit exceeded.");
+            }
+            cf->ip_rel = (ip_rel < code_length) ? (ip_rel + 1u) : code_length;
+            vm.steps = steps;
+            vm_set_error_ex(&vm, step_msg, VM_ERR_STEP_LIMIT, kHintStepLimit);
             goto vm_exit;
         }
         steps++;
         if (ip_rel >= code_length) {
             VM_SYNC_FRAME();
-            vm_set_error(&vm, "Instruction pointer fell off end of function.");
+            vm_set_error(&vm, "Instruction pointer fell off end of function");
             goto vm_exit;
         }
         ins = code_base[ip_rel++];
@@ -4096,7 +4715,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(DIV)
                 if (module->minor_version < ERA_ERAB_V13_MINOR_VERSION && regs[ins.c].as.number == 0.0) {
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "ArithmeticError", "Division by zero.");
+                    vm_trap_ex(&vm, "ArithmeticError", "Division by zero", VM_ERR_DIVISION_BY_ZERO, kHintDivisionByZero);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
@@ -4106,7 +4725,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(MOD)
                 if (module->minor_version < ERA_ERAB_V13_MINOR_VERSION && regs[ins.c].as.number == 0.0) {
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "ArithmeticError", "Modulo by zero.");
+                    vm_trap_ex(&vm, "ArithmeticError", "Modulo by zero", VM_ERR_DIVISION_BY_ZERO, kHintModuloByZero);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
@@ -4189,6 +4808,26 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 VM_DISPATCH();
             }
             VM_OP(STRCONCAT) {
+                if (vm_has_line_table(module)) {
+                    if (regs[ins.b].as.obj == NULL) {
+                        VM_SYNC_FRAME();
+                        vm_trap_ex(&vm, "NullReferenceError",
+                                   "Null reference: left operand of string concatenation is null.",
+                                   VM_ERR_NULL_REFERENCE, kHintNullReference);
+                        if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                        VM_LOAD_FRAME();
+                        VM_DISPATCH();
+                    }
+                    if (regs[ins.c].as.obj == NULL) {
+                        VM_SYNC_FRAME();
+                        vm_trap_ex(&vm, "NullReferenceError",
+                                   "Null reference: right operand of string concatenation is null.",
+                                   VM_ERR_NULL_REFERENCE, kHintNullReference);
+                        if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                        VM_LOAD_FRAME();
+                        VM_DISPATCH();
+                    }
+                }
                 const VmStringData *a = (regs[ins.b].as.obj != NULL) ? vm_str_data_const(regs[ins.b].as.obj) : NULL;
                 const VmStringData *b = (regs[ins.c].as.obj != NULL) ? vm_str_data_const(regs[ins.c].as.obj) : NULL;
                 uint32_t la = (a != NULL) ? a->byte_len : 0u;
@@ -4222,8 +4861,11 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(STRLEN) {
                 const EraGenObj *s_obj = regs[ins.b].as.obj;
                 if (s_obj == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot get length of a null string."
+                        : "STRLEN target is null or not a string.";
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "NullReferenceError", "Null reference: cannot read length of null string.");
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
@@ -4233,43 +4875,91 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             }
             VM_OP(STRBYTE) {
                 const EraGenObj *s_obj = regs[ins.b].as.obj;
-                int64_t idx = (int64_t)regs[ins.c].as.number;
+                double raw_idx = regs[ins.c].as.number;
                 if (s_obj == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot read byte from a null string."
+                        : "STRBYTE target is null or not a string.";
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "NullReferenceError", "Null reference in STRBYTE.");
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
                 const VmStringData *s = vm_str_data_const(s_obj);
-                if (idx < 0 || (uint64_t)idx >= s->byte_len) {
+                if (isnan(raw_idx) || isinf(raw_idx) || raw_idx < 0.0 || raw_idx >= (double)s->byte_len || floor(raw_idx) != raw_idx) {
+                    char msg[160];
+                    if (vm_has_line_table(module)) {
+                        char idx_buf[64];
+                        format_index_value(raw_idx, idx_buf, sizeof(idx_buf));
+                        snprintf(msg, sizeof(msg),
+                                 "String index out of bounds: index %s, string length %" PRIu32 ".",
+                                 idx_buf, s->byte_len);
+                    } else {
+                        snprintf(msg, sizeof(msg), "String index out of bounds.");
+                    }
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "IndexOutOfBoundsError", "String index out of range.");
+                    vm_trap_ex(&vm, "IndexOutOfBoundsError", msg, VM_ERR_INDEX_OUT_OF_RANGE, kHintStringIndex);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
+                uint32_t idx = (uint32_t)raw_idx;
                 vm_set_num(&regs[ins.a], (double)(uint8_t)s->data[idx]);
                 VM_DISPATCH();
             }
             VM_OP(STRSLICE) {
                 EraGenObj *s_obj = regs[ins.b].as.obj;
-                int64_t start = (int64_t)regs[ins.c].as.number;
-                int64_t len = (int64_t)regs[ins.c + 1u].as.number;
+                double raw_start = regs[ins.c].as.number;
+                double raw_len = regs[ins.c + 1u].as.number;
                 if (s_obj == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot slice a null string."
+                        : "STRSLICE target is null or not a string.";
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "NullReferenceError", "Null reference in STRSLICE.");
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
                 const VmStringData *s = vm_str_data_const(s_obj);
-                if (start < 0 || len < 0 || (uint64_t)start > s->byte_len || (uint64_t)len > (s->byte_len - (uint64_t)start)) {
+                if (isnan(raw_start) || isinf(raw_start) || raw_start < 0.0 || raw_start > (double)s->byte_len || floor(raw_start) != raw_start) {
+                    char msg[192];
+                    if (vm_has_line_table(module)) {
+                        char val_buf[64];
+                        format_index_value(raw_start, val_buf, sizeof(val_buf));
+                        snprintf(msg, sizeof(msg),
+                                 "String slice start out of bounds: start %s, string length %" PRIu32 ".",
+                                 val_buf, s->byte_len);
+                    } else {
+                        snprintf(msg, sizeof(msg), "String slice start out of bounds.");
+                    }
                     VM_SYNC_FRAME();
-                    vm_set_error(&vm, "String slice range out of bounds.");
-                    goto vm_exit;
+                    vm_trap_ex(&vm, "IndexOutOfBoundsError", msg, VM_ERR_INDEX_OUT_OF_RANGE, kHintStringIndex);
+                    if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                    VM_LOAD_FRAME();
+                    VM_DISPATCH();
                 }
-                EraGenObj *sub = vm_alloc_string_slice(&vm, s_obj, (uint32_t)start, (uint32_t)len);
+                uint32_t start = (uint32_t)raw_start;
+                if (isnan(raw_len) || isinf(raw_len) || raw_len < 0.0 || raw_len > (double)(s->byte_len - start) || floor(raw_len) != raw_len) {
+                    char msg[192];
+                    if (vm_has_line_table(module)) {
+                        char val_buf[64];
+                        format_index_value(raw_len, val_buf, sizeof(val_buf));
+                        snprintf(msg, sizeof(msg),
+                                 "String slice length out of bounds: start %" PRIu32 ", length %s, string length %" PRIu32 ".",
+                                 start, val_buf, s->byte_len);
+                    } else {
+                        snprintf(msg, sizeof(msg), "String slice length out of bounds.");
+                    }
+                    VM_SYNC_FRAME();
+                    vm_trap_ex(&vm, "IndexOutOfBoundsError", msg, VM_ERR_INDEX_OUT_OF_RANGE, kHintStringIndex);
+                    if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                    VM_LOAD_FRAME();
+                    VM_DISPATCH();
+                }
+                uint32_t len = (uint32_t)raw_len;
+                EraGenObj *sub = vm_alloc_string_slice(&vm, s_obj, start, len);
                 if (sub == NULL) {
                     VM_SYNC_FRAME();
                     vm_set_error(&vm, "Out of memory.");
@@ -4291,9 +4981,14 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(LISTADD) {
                 EraGenObj *list = regs[ins.a].as.obj;
                 if (list == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot add item to a null list."
+                        : "LISTADD target is null or not a List.";
                     VM_SYNC_FRAME();
-                    vm_set_error(&vm, "Null reference in LISTADD.");
-                    goto vm_exit;
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
+                    if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                    VM_LOAD_FRAME();
+                    VM_DISPATCH();
                 }
                 if (!vm_list_push(&vm, list, regs[ins.b])) {
                     VM_SYNC_FRAME();
@@ -4304,56 +4999,87 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             }
             VM_OP(LISTGET) {
                 const EraGenObj *list = regs[ins.b].as.obj;
-                int64_t idx = (int64_t)regs[ins.c].as.number;
+                double raw_idx = regs[ins.c].as.number;
                 if (list == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot get item from a null list."
+                        : "LISTGET target is null or not a List.";
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "NullReferenceError", "Null reference in LISTGET.");
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
                 const VmListHeader *hdr = vm_list_hdr_const(list);
-                if (idx < 0 || (uint64_t)idx >= hdr->len) {
-                    char msg[96];
-                    snprintf(msg, sizeof(msg), "List index out of range: index %" PRId64 ", list size %" PRIu32 ".", idx, hdr->len);
+                if (isnan(raw_idx) || isinf(raw_idx) || raw_idx < 0.0 || raw_idx >= (double)hdr->len || floor(raw_idx) != raw_idx) {
+                    char msg[160];
+                    char hint_buf[256];
+                    if (vm_has_line_table(module)) {
+                        char idx_buf[64];
+                        format_index_value(raw_idx, idx_buf, sizeof(idx_buf));
+                        snprintf(msg, sizeof(msg),
+                                 "List index out of bounds: index %s, list size %" PRIu32 ".",
+                                 idx_buf, hdr->len);
+                    } else {
+                        snprintf(msg, sizeof(msg), "List index out of bounds.");
+                    }
+                    build_list_index_hint(hdr->len, hint_buf, sizeof(hint_buf));
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "IndexOutOfBoundsError", msg);
+                    vm_trap_ex(&vm, "IndexOutOfBoundsError", msg, VM_ERR_INDEX_OUT_OF_RANGE, hint_buf);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
-                regs[ins.a] = vm_list_get_elem(list, (uint32_t)idx);
+                regs[ins.a] = vm_list_get_elem(list, (uint32_t)raw_idx);
                 VM_DISPATCH();
             }
             VM_OP(LISTSET) {
                 EraGenObj *list = regs[ins.a].as.obj;
-                int64_t idx = (int64_t)regs[ins.b].as.number;
+                double raw_idx = regs[ins.b].as.number;
                 if (list == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot set item on a null list."
+                        : "LISTSET target is null or not a List.";
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "NullReferenceError", "Null reference in LISTSET.");
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
                 const VmListHeader *hdr = vm_list_hdr_const(list);
-                if (idx < 0 || (uint64_t)idx >= hdr->len) {
-                    char msg[96];
-                    snprintf(msg, sizeof(msg), "List index out of range: index %" PRId64 ", list size %" PRIu32 ".", idx, hdr->len);
+                if (isnan(raw_idx) || isinf(raw_idx) || raw_idx < 0.0 || raw_idx >= (double)hdr->len || floor(raw_idx) != raw_idx) {
+                    char msg[160];
+                    char hint_buf[256];
+                    if (vm_has_line_table(module)) {
+                        char idx_buf[64];
+                        format_index_value(raw_idx, idx_buf, sizeof(idx_buf));
+                        snprintf(msg, sizeof(msg),
+                                 "List index out of bounds: index %s, list size %" PRIu32 ".",
+                                 idx_buf, hdr->len);
+                    } else {
+                        snprintf(msg, sizeof(msg), "List index out of bounds.");
+                    }
+                    build_list_index_hint(hdr->len, hint_buf, sizeof(hint_buf));
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "IndexOutOfBoundsError", msg);
+                    vm_trap_ex(&vm, "IndexOutOfBoundsError", msg, VM_ERR_INDEX_OUT_OF_RANGE, hint_buf);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
                 }
-                vm_list_set_elem(&vm, list, (uint32_t)idx, regs[ins.c]);
+                vm_list_set_elem(&vm, list, (uint32_t)raw_idx, regs[ins.c]);
                 VM_DISPATCH();
             }
             VM_OP(LISTLEN) {
                 const EraGenObj *list = regs[ins.b].as.obj;
                 if (list == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot get length of a null list."
+                        : "LISTLEN target is null or not a List.";
                     VM_SYNC_FRAME();
-                    vm_set_error(&vm, "Null reference in LISTLEN.");
-                    goto vm_exit;
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
+                    if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                    VM_LOAD_FRAME();
+                    VM_DISPATCH();
                 }
                 vm_set_num(&regs[ins.a], (double)vm_list_hdr_const(list)->len);
                 VM_DISPATCH();
@@ -4375,9 +5101,14 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(GETFIELD) {
                 const EraGenObj *inst = regs[ins.b].as.obj;
                 if (inst == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot read field on a null object."
+                        : "GETFIELD target is null or not an object instance.";
                     VM_SYNC_FRAME();
-                    vm_set_error(&vm, "Null reference: cannot read field.");
-                    goto vm_exit;
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
+                    if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                    VM_LOAD_FRAME();
+                    VM_DISPATCH();
                 }
                 regs[ins.a] = vm_inst_get_field(inst, ins.c);
                 VM_DISPATCH();
@@ -4385,9 +5116,14 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(SETFIELD) {
                 EraGenObj *inst = regs[ins.a].as.obj;
                 if (inst == NULL) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot set field on a null object."
+                        : "SETFIELD target is null or not an object instance.";
                     VM_SYNC_FRAME();
-                    vm_set_error(&vm, "Null reference: cannot set field.");
-                    goto vm_exit;
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
+                    if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                    VM_LOAD_FRAME();
+                    VM_DISPATCH();
                 }
                 vm_inst_set_field(&vm, inst, ins.b, regs[ins.c]);
                 VM_DISPATCH();
@@ -4435,9 +5171,14 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 if (regs[ins.b].kind != (uint8_t)ERA_VAL_OBJECT_REF ||
                     regs[ins.b].as.obj == NULL ||
                     regs[ins.b].as.obj->kind != (uint8_t)VM_OBJ_CLOSURE) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot read capture from a null closure."
+                        : "GETCAPTURE target is null or not a closure.";
                     VM_SYNC_FRAME();
-                    vm_set_error(&vm, "Null reference: cannot read capture from a null closure.");
-                    goto vm_exit;
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
+                    if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                    VM_LOAD_FRAME();
+                    VM_DISPATCH();
                 }
                 const EraGenObj *cl = regs[ins.b].as.obj;
                 if ((uint32_t)ins.c >= vm_closure_meta_const(cl)->capture_count) {
@@ -4453,7 +5194,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 bool has_ret = (callee->return_kind != (uint8_t)ERA_RET_VOID);
                 uint32_t caller_arg_base = cf->reg_base + (uint32_t)ins.c;
                 VM_SYNC_FRAME();
-                if (!push_frame(&vm, ins.b, has_ret, ins.a, NULL, caller_arg_base, ins.aux)) {
+                if (!push_frame(&vm, ins.b, has_ret, ins.a, NULL, caller_arg_base, ins.aux, false)) {
                     goto vm_exit;
                 }
                 VM_LOAD_FRAME();
@@ -4468,9 +5209,14 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 if (regs[ins.b].kind != (uint8_t)ERA_VAL_OBJECT_REF ||
                     regs[ins.b].as.obj == NULL ||
                     regs[ins.b].as.obj->kind != (uint8_t)VM_OBJ_CLOSURE) {
+                    const char *msg = vm_has_line_table(module)
+                        ? "Null reference: cannot invoke a null function value."
+                        : "CALL_INDIRECT target is null or not a closure.";
                     VM_SYNC_FRAME();
-                    vm_set_error(&vm, "Null reference in indirect call.");
-                    goto vm_exit;
+                    vm_trap_ex(&vm, "NullReferenceError", msg, VM_ERR_NULL_REFERENCE, kHintNullReference);
+                    if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
+                    VM_LOAD_FRAME();
+                    VM_DISPATCH();
                 }
                 const EraFuncSig *sig = &module->signatures[ins.aux];
                 EraGenObj *cl = regs[ins.b].as.obj;
@@ -4479,7 +5225,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 uint16_t arg_count = (uint16_t)sig->param_count;
                 uint32_t caller_arg_base = cf->reg_base + (uint32_t)ins.c;
                 VM_SYNC_FRAME();
-                if (!push_frame(&vm, callee_func_index, has_ret, ins.a, cl, caller_arg_base, arg_count)) {
+                if (!push_frame(&vm, callee_func_index, has_ret, ins.a, cl, caller_arg_base, arg_count, true)) {
                     goto vm_exit;
                 }
                 VM_LOAD_FRAME();
@@ -4529,9 +5275,13 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(DIVI)
                 if (regs[ins.c].as.i32 == 0) {
                     char msg[64];
-                    snprintf(msg, sizeof(msg), "Division by zero (%" PRId32 " / 0).", regs[ins.b].as.i32);
+                    if (vm_has_line_table(module)) {
+                        snprintf(msg, sizeof(msg), "Division by zero (%" PRId32 " / 0).", regs[ins.b].as.i32);
+                    } else {
+                        snprintf(msg, sizeof(msg), "Division by zero");
+                    }
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "ArithmeticError", msg);
+                    vm_trap_ex(&vm, "ArithmeticError", msg, VM_ERR_DIVISION_BY_ZERO, kHintDivisionByZero);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
@@ -4544,8 +5294,14 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 VM_DISPATCH();
             VM_OP(MODI)
                 if (regs[ins.c].as.i32 == 0) {
+                    char msg[64];
+                    if (vm_has_line_table(module)) {
+                        snprintf(msg, sizeof(msg), "Modulo by zero (%" PRId32 " %% 0).", regs[ins.b].as.i32);
+                    } else {
+                        snprintf(msg, sizeof(msg), "Modulo by zero");
+                    }
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "ArithmeticError", "Modulo by zero.");
+                    vm_trap_ex(&vm, "ArithmeticError", msg, VM_ERR_DIVISION_BY_ZERO, kHintModuloByZero);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
@@ -4571,9 +5327,13 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
             VM_OP(DIVL)
                 if (regs[ins.c].as.i64 == 0) {
                     char msg[64];
-                    snprintf(msg, sizeof(msg), "Division by zero (%" PRId64 " / 0).", regs[ins.b].as.i64);
+                    if (vm_has_line_table(module)) {
+                        snprintf(msg, sizeof(msg), "Division by zero (%" PRId64 " / 0).", regs[ins.b].as.i64);
+                    } else {
+                        snprintf(msg, sizeof(msg), "Division by zero");
+                    }
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "ArithmeticError", msg);
+                    vm_trap_ex(&vm, "ArithmeticError", msg, VM_ERR_DIVISION_BY_ZERO, kHintDivisionByZero);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
@@ -4586,8 +5346,14 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                 VM_DISPATCH();
             VM_OP(MODL)
                 if (regs[ins.c].as.i64 == 0) {
+                    char msg[64];
+                    if (vm_has_line_table(module)) {
+                        snprintf(msg, sizeof(msg), "Modulo by zero (%" PRId64 " %% 0).", regs[ins.b].as.i64);
+                    } else {
+                        snprintf(msg, sizeof(msg), "Modulo by zero");
+                    }
                     VM_SYNC_FRAME();
-                    vm_trap(&vm, "ArithmeticError", "Modulo by zero.");
+                    vm_trap_ex(&vm, "ArithmeticError", msg, VM_ERR_DIVISION_BY_ZERO, kHintModuloByZero);
                     if (vm.has_error || vm.exited || vm.frame_count == 0u) goto vm_exit;
                     VM_LOAD_FRAME();
                     VM_DISPATCH();
@@ -4673,7 +5439,7 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                             f2.as.obj == NULL ||
                             (f2.as.obj->kind == (uint8_t)VM_OBJ_STRING &&
                              vm_str_data_const(f2.as.obj)->byte_len == 0u)) {
-                            char trace_buf[1024];
+                            char trace_buf[2048];
                             format_stack_trace(&vm, trace_buf, sizeof(trace_buf));
                             uint32_t saved_roots = vm.temp_root_count;
                             uint32_t r_inst = vm_push_temp_root(&vm, inst);
@@ -4734,6 +5500,8 @@ vm_exit:
     out_result->exited_explicitly = vm.exited;
     out_result->exit_code = vm.exited ? vm.exit_code : (vm.has_error ? 1 : 0);
     out_result->ok = !vm.has_error;
+    out_result->has_source_location = vm.has_source_location;
+    out_result->is_uncaught_exception = vm.is_uncaught_exception;
     if (vm.has_error) {
         snprintf(out_result->error_message, sizeof(out_result->error_message), "%s", vm.error_msg);
     }

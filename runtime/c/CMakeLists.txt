@@ -9,6 +9,7 @@ option(ERA_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF
 option(ERA_TSAN "Enable ThreadSanitizer" OFF)
 option(ERA_COMPUTED_GOTO "Enable computed-goto dispatch on GCC/Clang" ON)
 option(ERA_NUMPY_OPENBLAS "Build native num.numpy with OpenBLAS and LAPACKE" OFF)
+option(ERA_NUMPY_OPENBLAS_SHARED "Build standalone num.numpy shared library" OFF)
 
 if(ERA_SANITIZE AND ERA_TSAN)
     message(FATAL_ERROR "ERA_SANITIZE and ERA_TSAN cannot be enabled at the same time.")
@@ -45,8 +46,10 @@ if(ERA_COMPUTED_GOTO AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 target_link_options(era_erab PUBLIC ${ERA_SANITIZE_FLAGS})
 target_link_libraries(era_erab PUBLIC Threads::Threads)
+set_target_properties(era_erab PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(UNIX)
-    target_link_libraries(era_erab PUBLIC m)
+    target_compile_definitions(era_erab PUBLIC ERA_ENABLE_DLOPEN=1)
+    target_link_libraries(era_erab PUBLIC m ${CMAKE_DL_LIBS})
 endif()
 
 add_executable(era-c
@@ -120,8 +123,45 @@ if(BUILD_TESTING)
     target_compile_options(test_v17_float32 PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
     target_link_options(test_v17_float32 PRIVATE ${ERA_SANITIZE_FLAGS})
     add_test(NAME v17_float32 COMMAND test_v17_float32)
+
+    add_executable(test_diag_parity tests/test_diag_parity.c)
+    target_link_libraries(test_diag_parity PRIVATE era_erab)
+    target_include_directories(test_diag_parity PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_diag_parity PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+    target_link_options(test_diag_parity PRIVATE ${ERA_SANITIZE_FLAGS})
+    add_test(NAME diag_parity COMMAND test_diag_parity)
+
+    if(UNIX)
+        add_library(ext_nebula_sample SHARED tests/ext_nebula_sample.c)
+        set_target_properties(ext_nebula_sample PROPERTIES
+            C_VISIBILITY_PRESET hidden
+            POSITION_INDEPENDENT_CODE ON
+        )
+        target_include_directories(ext_nebula_sample PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_compile_options(ext_nebula_sample PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+        target_link_options(ext_nebula_sample PRIVATE ${ERA_SANITIZE_FLAGS})
+
+        add_library(ext_nebula_bad_abi SHARED tests/ext_nebula_bad_abi.c)
+        set_target_properties(ext_nebula_bad_abi PROPERTIES
+            C_VISIBILITY_PRESET hidden
+            POSITION_INDEPENDENT_CODE ON
+        )
+        target_include_directories(ext_nebula_bad_abi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_compile_options(ext_nebula_bad_abi PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+        target_link_options(ext_nebula_bad_abi PRIVATE ${ERA_SANITIZE_FLAGS})
+
+        add_executable(test_nebula_dynamic tests/test_nebula_dynamic.c)
+        target_link_libraries(test_nebula_dynamic PRIVATE era_erab)
+        target_include_directories(test_nebula_dynamic PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_compile_options(test_nebula_dynamic PRIVATE ${ERA_C_WARNINGS} ${ERA_SANITIZE_FLAGS})
+        target_link_options(test_nebula_dynamic PRIVATE ${ERA_SANITIZE_FLAGS})
+        add_test(
+            NAME nebula_dynamic
+            COMMAND test_nebula_dynamic $<TARGET_FILE:ext_nebula_sample> $<TARGET_FILE:ext_nebula_bad_abi>
+        )
+    endif()
 endif()
 
-if(ERA_NUMPY_OPENBLAS)
+if(ERA_NUMPY_OPENBLAS OR ERA_NUMPY_OPENBLAS_SHARED)
     add_subdirectory(nebulae/num_numpy)
 endif()

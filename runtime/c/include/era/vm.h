@@ -31,6 +31,7 @@ typedef struct EraVmOptions {
     int            argc;
     char         **argv;
     EraNebulaHost *nebula_host;
+    const char    *source_search_dir;
 } EraVmOptions;
 
 typedef struct EraVmResult {
@@ -38,7 +39,9 @@ typedef struct EraVmResult {
     bool     exited_explicitly;
     int      exit_code;
     uint64_t steps_executed;
-    char     error_message[512];
+    bool     has_source_location;
+    bool     is_uncaught_exception;
+    char     error_message[4096];
 } EraVmResult;
 
 EraVmOptions era_vm_options_default(void);

@@ -35,7 +35,8 @@ jobs:
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_BUILD_TYPE=Release \
             -DERA_SANITIZE=OFF \
-            -DERA_NUMPY_OPENBLAS=ON
+            -DERA_NUMPY_OPENBLAS=ON \
+            -DERA_NUMPY_OPENBLAS_SHARED=ON
           cmake --build build/c-release
           OPENBLAS_NUM_THREADS=1 ctest --test-dir build/c-release --output-on-failure
 
@@ -45,7 +46,8 @@ jobs:
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_BUILD_TYPE=Debug \
             -DERA_SANITIZE=ON \
-            -DERA_NUMPY_OPENBLAS=ON
+            -DERA_NUMPY_OPENBLAS=ON \
+            -DERA_NUMPY_OPENBLAS_SHARED=ON
           cmake --build build/c-sanitize
           OPENBLAS_NUM_THREADS=1 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
             ctest --test-dir build/c-sanitize --output-on-failure
@@ -56,7 +58,8 @@ jobs:
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_BUILD_TYPE=Debug \
             -DERA_TSAN=ON \
-            -DERA_NUMPY_OPENBLAS=ON
+            -DERA_NUMPY_OPENBLAS=ON \
+            -DERA_NUMPY_OPENBLAS_SHARED=ON
           cmake --build build/c-tsan
           OPENBLAS_NUM_THREADS=1 TSAN_OPTIONS=halt_on_error=1 \
             ctest --test-dir build/c-tsan --output-on-failure
@@ -79,7 +82,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build libopenblas-dev liblapacke-dev
 
-      - name: Build Era.sln and era-c (Release)
+      - name: Build Era.sln and era-c (Release + Dynamic OpenBLAS)
         id: build_step
         run: |
           dotnet build Era.sln --configuration Release --nologo
@@ -89,12 +92,27 @@ jobs:
             -DERA_SANITIZE=OFF \
             -DERA_NUMPY_OPENBLAS=ON
           cmake --build build/c-release
+          cmake -S runtime/c -B build/c-dynamic -G Ninja \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DERA_SANITIZE=OFF \
+            -DERA_NUMPY_OPENBLAS=OFF \
+            -DERA_NUMPY_OPENBLAS_SHARED=ON
+          cmake --build build/c-dynamic
+
+      - name: Audit libera_num_numpy.so runtime dependencies
+        run: |
+          ls -la build/c-dynamic/nebulae/num_numpy/
+          ldd build/c-dynamic/nebulae/num_numpy/libera_num_numpy.so
+          echo "--- era-c (dynamic build) deps (must NOT link openblas/lapacke) ---"
+          ldd build/c-dynamic/era-c
+          ! ldd build/c-dynamic/era-c | grep -qiE 'openblas|lapacke'
 
       - name: Run era-c gc-bench
         run: |
           ./build/c-release/era-c gc-bench --gc-stats --iters=200000
 
-      - name: Run OpenBLAS/LAPACKE Nebula end-to-end
+      - name: Run OpenBLAS/LAPACKE Nebula end-to-end (static & dynamic dlopen)
         env:
           OPENBLAS_NUM_THREADS: "1"
         run: |
@@ -105,9 +123,20 @@ jobs:
           cd "$tmp"
           ERA_ROOT="$repo" dotnet "$repo/vm/bin/Release/net10.0/Era.Vm.dll" load numpy
           ERA_ROOT="$repo" dotnet "$repo/compiler/m1/bin/Release/net10.0/Era.Compiler.dll" "$repo/examples/nebula_openblas.era" -o "$tmp/nebula_openblas.erab"
-          out="$(OPENBLAS_NUM_THREADS=1 "$repo/build/c-release/era-c" run "$tmp/nebula_openblas.erab")"
-          echo "$out"
-          test "$out" = "OpenBLAS/LAPACK: true | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3"
+          out_static="$(OPENBLAS_NUM_THREADS=1 "$repo/build/c-release/era-c" run "$tmp/nebula_openblas.erab")"
+          echo "static : $out_static"
+          test "$out_static" = "OpenBLAS/LAPACK: true | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3"
+          out_dyn="$(OPENBLAS_NUM_THREADS=1 "$repo/build/c-dynamic/era-c" run --nebula-lib="num.numpy=$repo/build/c-dynamic/nebulae/num_numpy/libera_num_numpy.so" "$tmp/nebula_openblas.erab")"
+          echo "dynamic: $out_dyn"
+          test "$out_dyn" = "OpenBLAS/LAPACK: true | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3"
+
+      - name: Run exact cross-OS beginner diagnostic parity (5 fixtures)
+        run: |
+          pwsh -NoProfile -File runtime/c/tools/differential_vm.ps1 \
+            -EraCPath ./build/c-dynamic/era-c \
+            -EraVmDll ./vm/bin/Release/net10.0/Era.Vm.dll \
+            -EraCompilerDll ./compiler/m1/bin/Release/net10.0/Era.Compiler.dll \
+            -CheckDiagnosticParity
 
       - name: Run C vs C# VM differential check
         run: |

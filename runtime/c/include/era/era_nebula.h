@@ -316,6 +316,23 @@ EraNebulaStatus era_nebula_register(
     EraNebulaHost *host,
     const EraNebulaDescriptor *descriptor);
 
+/*
+ * Dynamically load a native Nebula shared library (.so / .dylib) from an
+ * explicit, caller-verified filesystem path.
+ *
+ * Safety rules:
+ *   - library_path MUST contain '/' (no implicit LD_LIBRARY_PATH/system lookup)
+ *     and MUST NOT contain ".." path segments.
+ *   - Path must refer to a regular file.
+ *   - Exports symbol "era_nebula_entry" returning const EraNebulaDescriptor *.
+ *   - If expected_id is non-NULL and non-empty, descriptor->name must match exactly.
+ *   - Loaded native code runs in-process (unsandboxed).
+ */
+EraNebulaStatus era_nebula_load_library(
+    EraNebulaHost *host,
+    const char *expected_id,
+    const char *library_path);
+
 /* Generic Nebula syscall operations (79..84) */
 EraNebulaStatus era_nebula_open(
     EraNebulaHost *host,

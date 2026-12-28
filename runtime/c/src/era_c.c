@@ -1,8 +1,8 @@
 #include "era/erab.h"
+#include "era/era_nebula.h"
 #include "era/gc_gen.h"
 #include "era/vm.h"
 #ifdef ERA_NUMPY_OPENBLAS
-#include "era/era_nebula.h"
 #include "num_numpy.h"
 #endif
 
@@ -10,6 +10,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define ERA_CLI_MAX_NEBULA_LIBS 64u
+
+typedef struct NebulaLibArg {
+    const char *id;
+    size_t      id_len;
+    const char *path;
+} NebulaLibArg;
 
 static bool parse_size_bytes(const char *s, size_t *out_bytes) {
     if (s == NULL || s[0] == '\0' || out_bytes == NULL) {
@@ -207,6 +215,8 @@ int main(int argc, char **argv) {
     }
 
     EraVmOptions vm_opts = era_vm_options_default();
+    NebulaLibArg nebula_libs[ERA_CLI_MAX_NEBULA_LIBS];
+    size_t nebula_lib_count = 0u;
     const char *path = NULL;
     if (is_run) {
         for (int i = 2; i < argc; i++) {
@@ -234,6 +244,27 @@ int main(int argc, char **argv) {
             } else if (strncmp(argv[i], "--gc-adaptive=", 14) == 0) {
                 print_error_line("invalid value for --gc-adaptive (expected 'on' or 'off')");
                 return 1;
+            } else if (strncmp(argv[i], "--source-dir=", 13) == 0) {
+                if (argv[i][13] == '\0') {
+                    print_error_line("invalid empty value for --source-dir");
+                    return 1;
+                }
+                vm_opts.source_search_dir = argv[i] + 13;
+            } else if (strncmp(argv[i], "--nebula-lib=", 13) == 0) {
+                const char *spec = argv[i] + 13;
+                const char *eq = strchr(spec, '=');
+                if (eq == NULL || eq == spec || eq[1] == '\0') {
+                    print_error_line("invalid value for --nebula-lib (expected '<id>=<path>')");
+                    return 1;
+                }
+                if (nebula_lib_count >= ERA_CLI_MAX_NEBULA_LIBS) {
+                    print_error_line("too many --nebula-lib arguments (limit 64)");
+                    return 1;
+                }
+                nebula_libs[nebula_lib_count].id = spec;
+                nebula_libs[nebula_lib_count].id_len = (size_t)(eq - spec);
+                nebula_libs[nebula_lib_count].path = eq + 1;
+                nebula_lib_count++;
             } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
                 vm_opts.max_steps = (uint64_t)strtoull(argv[++i], NULL, 10);
             } else if (strncmp(argv[i], "--max-steps=", 12) == 0) {
@@ -274,31 +305,65 @@ int main(int argc, char **argv) {
             return 1;
         }
     } else if (is_run) {
+        EraNebulaHost *nebula_host = NULL;
+        bool need_nebula_host = (nebula_lib_count > 0u);
 #ifdef ERA_NUMPY_OPENBLAS
-        EraNebulaHost *nebula_host = era_nebula_host_create(NULL);
-        if (nebula_host == NULL) {
-            era_erab_module_free(&mod);
-            print_error_line("failed to create Nebula host");
-            return 1;
-        }
-        EraNebulaStatus reg_status = era_nebula_register(nebula_host, era_nebula_entry());
-        if (reg_status != ERA_NEBULA_OK) {
-            const char *reg_err = era_nebula_last_error(nebula_host);
-            print_error_line((reg_err != NULL && reg_err[0] != '\0') ? reg_err : era_nebula_status_str(reg_status));
-            era_nebula_host_destroy(nebula_host);
-            era_erab_module_free(&mod);
-            return 1;
-        }
-        vm_opts.nebula_host = nebula_host;
+        need_nebula_host = true;
 #endif
+        if (need_nebula_host) {
+            nebula_host = era_nebula_host_create(NULL);
+            if (nebula_host == NULL) {
+                era_erab_module_free(&mod);
+                print_error_line("failed to create Nebula host");
+                return 1;
+            }
+            for (size_t i = 0u; i < nebula_lib_count; i++) {
+                char id_buf[256];
+                if (nebula_libs[i].id_len >= sizeof(id_buf)) {
+                    print_error_line("Nebula id in --nebula-lib is too long");
+                    era_nebula_host_destroy(nebula_host);
+                    era_erab_module_free(&mod);
+                    return 1;
+                }
+                memcpy(id_buf, nebula_libs[i].id, nebula_libs[i].id_len);
+                id_buf[nebula_libs[i].id_len] = '\0';
+                EraNebulaStatus load_st = era_nebula_load_library(nebula_host, id_buf, nebula_libs[i].path);
+                if (load_st != ERA_NEBULA_OK) {
+                    const char *load_err = era_nebula_last_error(nebula_host);
+                    print_error_line((load_err != NULL && load_err[0] != '\0') ? load_err : era_nebula_status_str(load_st));
+                    era_nebula_host_destroy(nebula_host);
+                    era_erab_module_free(&mod);
+                    return 1;
+                }
+            }
+#ifdef ERA_NUMPY_OPENBLAS
+            if (!era_nebula_available(nebula_host, "num.numpy")) {
+                EraNebulaStatus reg_status = era_nebula_register(nebula_host, era_nebula_entry());
+                if (reg_status != ERA_NEBULA_OK) {
+                    const char *reg_err = era_nebula_last_error(nebula_host);
+                    print_error_line((reg_err != NULL && reg_err[0] != '\0') ? reg_err : era_nebula_status_str(reg_status));
+                    era_nebula_host_destroy(nebula_host);
+                    era_erab_module_free(&mod);
+                    return 1;
+                }
+            }
+#endif
+            vm_opts.nebula_host = nebula_host;
+        }
         EraVmResult res;
         bool ok = era_vm_execute(&mod, &vm_opts, &res);
-#ifdef ERA_NUMPY_OPENBLAS
-        era_nebula_host_destroy(nebula_host);
-#endif
+        if (nebula_host != NULL) {
+            era_nebula_host_destroy(nebula_host);
+        }
         era_erab_module_free(&mod);
         if (!ok) {
-            print_error_line(res.error_message);
+            if (res.has_source_location) {
+                fprintf(stderr, "era: runtime error %s\n", res.error_message);
+            } else if (res.is_uncaught_exception) {
+                fprintf(stderr, "era: %s\n", res.error_message);
+            } else {
+                fprintf(stderr, "era: runtime error: %s\n", res.error_message);
+            }
             return 1;
         }
         return res.exit_code;

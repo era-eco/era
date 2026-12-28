@@ -1,3 +1,9 @@
+#if defined(ERA_ENABLE_DLOPEN)
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#endif
+
 #include "era/era_nebula.h"
 
 #include <inttypes.h>
@@ -5,10 +11,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef ERA_ENABLE_DLOPEN
+#include <dlfcn.h>
+#include <sys/stat.h>
+#endif
+
 #define ERA_NEBULA_MAX_SLOTS 1048576u
 
 typedef struct RegisteredModule {
     const EraNebulaDescriptor *desc;
+    void                      *dl_handle;
 } RegisteredModule;
 
 typedef struct DynFnEntry {
@@ -691,6 +703,14 @@ void era_nebula_host_destroy(EraNebulaHost *host) {
     }
     free(host->handles);
     free(host->instances);
+#ifdef ERA_ENABLE_DLOPEN
+    for (size_t i = host->module_count; i > 0u; i--) {
+        if (host->modules[i - 1u].dl_handle != NULL) {
+            (void)dlclose(host->modules[i - 1u].dl_handle);
+            host->modules[i - 1u].dl_handle = NULL;
+        }
+    }
+#endif
     free(host->modules);
     free(host);
 }
@@ -760,8 +780,119 @@ EraNebulaStatus era_nebula_register(
         host->module_cap = new_cap;
     }
 
-    host->modules[host->module_count++].desc = descriptor;
+    RegisteredModule *slot = &host->modules[host->module_count++];
+    slot->desc = descriptor;
+    slot->dl_handle = NULL;
     return ERA_NEBULA_OK;
+}
+
+#ifdef ERA_ENABLE_DLOPEN
+static bool has_dotdot_segment(const char *path) {
+    const char *p = path;
+    while (*p != '\0') {
+        while (*p == '/') {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        const char *seg_start = p;
+        while (*p != '\0' && *p != '/') {
+            p++;
+        }
+        size_t seg_len = (size_t)(p - seg_start);
+        if (seg_len == 2u && seg_start[0] == '.' && seg_start[1] == '.') {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
+EraNebulaStatus era_nebula_load_library(
+    EraNebulaHost *host,
+    const char *expected_id,
+    const char *library_path) {
+    if (host == NULL || library_path == NULL || library_path[0] == '\0') {
+        host_set_error(host, ERA_NEBULA_ERR_INVALID_ARG, "invalid argument to era_nebula_load_library");
+        return ERA_NEBULA_ERR_INVALID_ARG;
+    }
+    clear_error(host);
+
+#ifdef ERA_ENABLE_DLOPEN
+    if (strchr(library_path, '/') == NULL) {
+        host_set_error(host, ERA_NEBULA_ERR_INVALID_ARG, "nebula library path must contain '/'");
+        return ERA_NEBULA_ERR_INVALID_ARG;
+    }
+    if (has_dotdot_segment(library_path)) {
+        host_set_error(host, ERA_NEBULA_ERR_INVALID_ARG, "nebula library path must not contain '..' segments");
+        return ERA_NEBULA_ERR_INVALID_ARG;
+    }
+
+    struct stat st;
+    if (stat(library_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        host_set_error(host, ERA_NEBULA_ERR_NOT_FOUND, "nebula library path does not refer to a regular file");
+        return ERA_NEBULA_ERR_NOT_FOUND;
+    }
+
+    (void)dlerror();
+    void *handle = dlopen(library_path, RTLD_NOW | RTLD_LOCAL);
+    if (handle == NULL) {
+        const char *err = dlerror();
+        host_set_error(
+            host,
+            ERA_NEBULA_ERR_MODULE_ERROR,
+            (err != NULL && err[0] != '\0') ? err : "dlopen failed");
+        return ERA_NEBULA_ERR_MODULE_ERROR;
+    }
+
+    (void)dlerror();
+    void *sym = dlsym(handle, "era_nebula_entry");
+    const char *sym_err = dlerror();
+    if (sym_err != NULL || sym == NULL) {
+        (void)dlclose(handle);
+        host_set_error(
+            host,
+            ERA_NEBULA_ERR_MODULE_ERROR,
+            (sym_err != NULL && sym_err[0] != '\0') ? sym_err : "missing era_nebula_entry symbol");
+        return ERA_NEBULA_ERR_MODULE_ERROR;
+    }
+
+    EraNebulaEntryFn entry_fn = NULL;
+    memcpy(&entry_fn, &sym, sizeof(entry_fn));
+    const EraNebulaDescriptor *desc = entry_fn();
+    if (desc == NULL) {
+        (void)dlclose(handle);
+        host_set_error(host, ERA_NEBULA_ERR_MODULE_ERROR, "era_nebula_entry returned NULL");
+        return ERA_NEBULA_ERR_MODULE_ERROR;
+    }
+
+    if (expected_id != NULL && expected_id[0] != '\0') {
+        if (desc->name == NULL || strcmp(desc->name, expected_id) != 0) {
+            (void)dlclose(handle);
+            host_set_error(host, ERA_NEBULA_ERR_INVALID_ARG, "loaded nebula id does not match expected_id");
+            return ERA_NEBULA_ERR_INVALID_ARG;
+        }
+    }
+
+    EraNebulaStatus reg_st = era_nebula_register(host, desc);
+    if (reg_st != ERA_NEBULA_OK) {
+        (void)dlclose(handle);
+        return reg_st;
+    }
+
+    for (size_t i = host->module_count; i > 0u; i--) {
+        if (host->modules[i - 1u].desc == desc) {
+            host->modules[i - 1u].dl_handle = handle;
+            break;
+        }
+    }
+    return ERA_NEBULA_OK;
+#else
+    (void)expected_id;
+    host_set_error(host, ERA_NEBULA_ERR_MODULE_ERROR, "dynamic native nebula loading is not enabled on this platform");
+    return ERA_NEBULA_ERR_MODULE_ERROR;
+#endif
 }
 
 /* Syscall 79: open */
