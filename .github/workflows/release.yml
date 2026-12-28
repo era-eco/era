@@ -40,10 +40,15 @@ jobs:
           dotnet build Era.sln --configuration Release
           dotnet run --project tests/m1/Era.M1.Tests.csproj --configuration Release --no-build
 
+      - name: Install native OpenBLAS and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libopenblas-dev liblapacke-dev patchelf
+
       - name: Package self-contained Linux bundle
         run: |
           STAGE_DIR="dist/era-${{ env.VERSION }}-linux-x64"
-          bash scripts/package.sh "$STAGE_DIR" --runtime linux-x64 --self-contained
+          bash scripts/package.sh "$STAGE_DIR" --runtime linux-x64 --self-contained --require-openblas
           test "$("$STAGE_DIR/era" --version)" = "era ${{ env.VERSION }}"
           test "$("$STAGE_DIR/erac" --version)" = "erac ${{ env.VERSION }}"
           "$STAGE_DIR/era" --help >/dev/null
@@ -89,10 +94,16 @@ jobs:
           dotnet build Era.sln --configuration Release
           dotnet run --project tests/m1/Era.M1.Tests.csproj --configuration Release --no-build
 
+      - name: Install OpenBLAS and LAPACK via Homebrew
+        shell: bash
+        run: |
+          brew install openblas lapack
+          echo "CMAKE_PREFIX_PATH=$(brew --prefix openblas);$(brew --prefix lapack)" >> "$GITHUB_ENV"
+
       - name: Package self-contained macOS bundle
         run: |
           STAGE_DIR="dist/era-${{ env.VERSION }}-osx-arm64"
-          bash scripts/package.sh "$STAGE_DIR" --runtime osx-arm64 --self-contained
+          bash scripts/package.sh "$STAGE_DIR" --runtime osx-arm64 --self-contained --require-openblas
           test "$("$STAGE_DIR/era" --version)" = "era ${{ env.VERSION }}"
           test "$("$STAGE_DIR/erac" --version)" = "erac ${{ env.VERSION }}"
           "$STAGE_DIR/era" --help >/dev/null
@@ -176,6 +187,7 @@ jobs:
           $bundle = Join-Path $testRoot $name
           $era = Join-Path $bundle 'bin\era.cmd'
           $env:ERA_ROOT = $env:ERA_EDK_DIR = $env:ERA_STDLIB_DIR = $env:ERA_M1_BIN_DIR = $env:ERA_COMPILER = $null
+          $env:ERA_COSMOS_HOME = Join-Path $testRoot 'cosmos-home'
           if (Test-Path "$bundle\bin\era-c*") { throw "Unexpected Windows native runtime" }
           & $era build "$bundle\examples\program.era" -o 'sample program.erab'
           if ($LASTEXITCODE -ne 0) { throw "Standalone build failed" }
@@ -183,6 +195,53 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $output -ne 'Gokulprasath 10') { throw "Standalone bytecode failed" }
           & $era run "$bundle\examples\hello_era.era"
           if ($LASTEXITCODE -ne 0) { throw "Standalone source run failed" }
+
+          $projDir = Join-Path $testRoot 'proj'
+          New-Item -ItemType Directory -Path $projDir -Force | Out-Null
+          Push-Location -LiteralPath $projDir
+          try {
+            & $era load numpy
+            if ($LASTEXITCODE -ne 0) { throw "Offline era load numpy failed" }
+            $blasOut = (& $era run "$bundle\examples\nebula_openblas.era" | Out-String).Trim()
+            $expectedBlas = 'OpenBLAS/LAPACK: false | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3'
+            if ($LASTEXITCODE -ne 0 -or $blasOut -ne $expectedBlas) {
+              throw "Unexpected nebula_openblas.era output: '$blasOut' (expected '$expectedBlas', exit=$LASTEXITCODE)"
+            }
+          } finally {
+            Pop-Location
+          }
+
+          $diagDir = Join-Path $testRoot 'diag'
+          New-Item -ItemType Directory -Path $diagDir -Force | Out-Null
+          Copy-Item -Path "$bundle\examples\trial\errors\*" -Destination $diagDir -Recurse -Force
+          Push-Location -LiteralPath $diagDir
+          try {
+            foreach ($errFile in @('index.era', 'divide.era', 'modulo.era', 'null.era', 'parse.era')) {
+              $outPath = Join-Path $testRoot "$errFile.out"
+              $errPath = Join-Path $testRoot "$errFile.err"
+              & $era run $errFile > $outPath 2> $errPath
+              $rc = $LASTEXITCODE
+              if ($rc -eq 0) { throw "Expected non-zero exit for $errFile" }
+              $errText = [System.IO.File]::ReadAllText($errPath)
+              if ($errText -notmatch 'Hint:') {
+                throw "Expected 'Hint:' in stderr for $errFile, got:`n$errText"
+              }
+            }
+          } finally {
+            Pop-Location
+          }
+
+          $trialDir = Join-Path $testRoot 'trial'
+          New-Item -ItemType Directory -Path $trialDir -Force | Out-Null
+          Copy-Item -LiteralPath "$bundle\examples\trial\csv_report.era" -Destination $trialDir -Force
+          Copy-Item -LiteralPath "$bundle\examples\trial\orders.csv" -Destination $trialDir -Force
+          Push-Location -LiteralPath $trialDir
+          try {
+            & $era run csv_report.era
+            if ($LASTEXITCODE -ne 0) { throw "Trial starter kit csv_report.era failed" }
+          } finally {
+            Pop-Location
+          }
 
       - name: Upload Windows release archive
         uses: actions/upload-artifact@v4

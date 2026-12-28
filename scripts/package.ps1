@@ -92,6 +92,7 @@ try {
     $SrcOut = Join-Path $TargetDir 'src'
     $EdkOut = Join-Path $TargetDir 'edk'
     $StdlibOut = Join-Path $TargetDir 'stdlib'
+    $NebulaeOut = Join-Path $TargetDir 'nebulae'
     $ExamplesOut = Join-Path $TargetDir 'examples'
     $DocsOut = Join-Path $TargetDir 'docs'
     $UdeOut = Join-Path $TargetDir 'ude'
@@ -99,7 +100,7 @@ try {
     $ToolsOut = Join-Path $TargetDir 'tools'
 
     New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
-    foreach ($sub in @($BinDir, $SrcOut, $EdkOut, $StdlibOut, $ExamplesOut, $DocsOut, $UdeOut, $AssetsOut, $ToolsOut)) {
+    foreach ($sub in @($BinDir, $SrcOut, $EdkOut, $StdlibOut, $NebulaeOut, $ExamplesOut, $DocsOut, $UdeOut, $AssetsOut, $ToolsOut)) {
         if (Test-Path -LiteralPath $sub) {
             Remove-Item -LiteralPath $sub -Recurse -Force
         }
@@ -172,6 +173,14 @@ try {
         Get-ChildItem -LiteralPath $StdlibSrc -Force | ForEach-Object {
             Copy-Item -LiteralPath $_.FullName -Destination $StdlibOut -Recurse -Force
         }
+    }
+
+    $NebulaeSrc = Join-Path $RepoRoot 'nebulae'
+    if (Test-Path -LiteralPath $NebulaeSrc) {
+        Get-ChildItem -LiteralPath $NebulaeSrc -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $NebulaeOut -Recurse -Force
+        }
+        Get-ChildItem -LiteralPath $NebulaeOut -Recurse -Directory -Filter 'native' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     $JbSrc = Join-Path $RepoRoot 'tools\jetbrains-era-bundle'

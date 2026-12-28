@@ -1,0 +1,5 @@
+function main {
+    List of int teams = new List;
+    int count = teams.size;
+    print 42 % count;
+}

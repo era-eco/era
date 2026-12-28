@@ -1,0 +1,53 @@
+use Io
+use era.data
+
+function formatUsd using int totalCents returns String {
+    int dollars = totalCents / 100;
+    int cents = totalCents % 100;
+    if cents < 10 {
+        return "$" + dollars + ".0" + cents;
+    }
+    return "$" + dollars + "." + cents;
+}
+
+function main {
+    String text = File.readText("orders.csv");
+    List of List of String rows = Csv.parse(text);
+
+    int rowCount = 0;
+    int totalUnits = 0;
+    int totalRevenueCents = 0;
+    String topProduct = "none";
+    int topRevenueCents = -1;
+
+    int i = 1;
+    loop (i < rows.size) {
+        List of String row = rows.get(i);
+        if row.size >= 3 {
+            String product = row.get(0);
+            int units = Integer.parse(row.get(1));
+            int priceCents = Integer.parse(row.get(2));
+            int revenueCents = units * priceCents;
+
+            rowCount = rowCount + 1;
+            totalUnits = totalUnits + units;
+            totalRevenueCents = totalRevenueCents + revenueCents;
+
+            if revenueCents > topRevenueCents {
+                topRevenueCents = revenueCents;
+                topProduct = product;
+            }
+        }
+        i = i + 1;
+    }
+
+    print "=== Order Report: orders.csv ===";
+    print "Rows:          " + rowCount;
+    print "Total units:   " + totalUnits;
+    print "Total revenue: " + formatUsd(totalRevenueCents) + " (" + totalRevenueCents + " cents)";
+    if rowCount > 0 {
+        print "Top product:   " + topProduct + " (" + formatUsd(topRevenueCents) + ")";
+    } else {
+        print "Top product:   none";
+    }
+}

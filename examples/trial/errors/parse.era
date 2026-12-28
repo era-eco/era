@@ -1,0 +1,8 @@
+use Io
+use era.data
+
+function main {
+    List of List of String rows = Csv.parse(File.readText("invalid.csv"));
+    String raw = rows.get(1).get(1);
+    print Integer.parse(raw);
+}

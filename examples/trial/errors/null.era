@@ -1,0 +1,8 @@
+type Order {
+    int units;
+}
+
+function main {
+    Order order = null;
+    print order.units;
+}

@@ -9,6 +9,7 @@ tar -xzf "$archive" -C "$work"
 bundle="$work/$(basename "$archive" .tar.gz)"
 cd "$work"
 unset ERA_ROOT ERA_EDK_DIR ERA_STDLIB_DIR ERA_M1_BIN_DIR ERA_COMPILER
+export ERA_COSMOS_HOME="$work/cosmos-home"
 era="$bundle/bin/era"
 runtime="$bundle/bin/era-c"
 source_file="$bundle/examples/program.era"
@@ -49,4 +50,113 @@ printf '%s\n' 'use System' 'type Main { function main { System.exit(23); } }' >e
 status=0
 "$era" run exit.era || status=$?
 test "$status" = 23
+
+# Check 1: Offline OpenBLAS bundling and SHA-256 tamper rejection
+if [ -d "$bundle/nebulae/num.numpy/native" ]; then
+    test -f "$bundle/THIRD_PARTY_NOTICES.txt"
+    mkdir -p "$work/proj"
+    (
+        cd "$work/proj"
+        "$era" load numpy
+        out="$(LD_LIBRARY_PATH= DYLD_LIBRARY_PATH= "$era" run "$bundle/examples/nebula_openblas.era")"
+        expected_blas="OpenBLAS/LAPACK: true | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3"
+        if [ "$out" != "$expected_blas" ]; then
+            echo "Unexpected nebula_openblas.era output: '$out' (expected '$expected_blas')" >&2
+            exit 1
+        fi
+        installed_lib="$(find "$ERA_COSMOS_HOME/store/num.numpy/1.0.0/native" -type f \( -name 'libera_num_numpy.so' -o -name 'libera_num_numpy.dylib' \) | head -n 1)"
+        if [ -z "$installed_lib" ] || [ ! -f "$installed_lib" ]; then
+            echo "Could not locate installed native library under $ERA_COSMOS_HOME/store/num.numpy/1.0.0/native" >&2
+            exit 1
+        fi
+        chmod u+w "$installed_lib"
+        printf '\xff' | dd of="$installed_lib" bs=1 seek=0 conv=notrunc 2>/dev/null
+        if "$era" run "$bundle/examples/nebula_openblas.era" >"$work/tamper.out" 2>"$work/tamper.err"; then
+            echo "Expected tampered native library to be rejected" >&2
+            exit 1
+        fi
+        test ! -s "$work/tamper.out"
+        if ! grep -Fq 'SHA-256 mismatch' "$work/tamper.err"; then
+            echo "Expected 'SHA-256 mismatch' in stderr for tampered library, got:" >&2
+            cat "$work/tamper.err" >&2
+            exit 1
+        fi
+    )
+    echo "Offline OpenBLAS and tamper rejection checks passed"
+fi
+
+# Check 2: Exact 5-case cross-OS beginner diagnostic parity inside standalone bundle
+if [ -d "$bundle/examples/trial/errors" ]; then
+    mkdir -p "$work/diag"
+    cp -R "$bundle/examples/trial/errors/." "$work/diag/"
+    (
+        cd "$work/diag"
+        for err_file in index.era divide.era modulo.era null.era parse.era; do
+            native_rc=0
+            "$era" run "$work/diag/$err_file" >"$work/diag_native.out" 2>"$work/diag_native.err" || native_rc=$?
+            if [ "$native_rc" -eq 0 ]; then
+                echo "Expected non-zero exit from native era-c for $err_file" >&2
+                exit 1
+            fi
+            test ! -s "$work/diag_native.out"
+
+            managed_rc=0
+            "$era" run --profile "$work/diag/$err_file" >"$work/diag_managed.out" 2>"$work/diag_managed.err" || managed_rc=$?
+            if [ "$managed_rc" -eq 0 ]; then
+                echo "Expected non-zero exit from managed Era.Vm for $err_file" >&2
+                exit 1
+            fi
+            test ! -s "$work/diag_managed.out"
+
+            python3 - "$work/diag_native.err" "$work/diag_managed.err" "$work" "$bundle" "$err_file" <<'PY'
+import difflib
+import sys
+
+native_path, managed_path, work_dir, bundle_dir, err_file = sys.argv[1:6]
+
+def normalize(text, strip_profile):
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.splitlines(keepends=True)
+    if strip_profile:
+        lines = [ln for ln in lines if not ln.startswith("[era profile]")]
+    joined = "".join(lines)
+    joined = joined.replace(bundle_dir, "<BUNDLE>")
+    joined = joined.replace(work_dir, "<WORK>")
+    joined = joined.replace("\\", "/")
+    return joined
+
+with open(native_path, "r", encoding="utf-8", errors="replace") as f:
+    native_norm = normalize(f.read(), False)
+with open(managed_path, "r", encoding="utf-8", errors="replace") as f:
+    managed_norm = normalize(f.read(), True)
+
+if native_norm != managed_norm:
+    sys.stderr.write(f"Diagnostic parity mismatch for {err_file}:\n")
+    diff = difflib.unified_diff(
+        native_norm.splitlines(keepends=True),
+        managed_norm.splitlines(keepends=True),
+        fromfile=f"native/{err_file}",
+        tofile=f"managed/{err_file}",
+    )
+    sys.stderr.writelines(diff)
+    sys.exit(1)
+PY
+        done
+    )
+    echo "5/5 beginner diagnostic parity checks passed"
+fi
+
+# Check 3: Trial starter kit smoke test
+if [ -f "$bundle/examples/trial/csv_report.era" ]; then
+    mkdir -p "$work/trial"
+    cp "$bundle/examples/trial/csv_report.era" "$work/trial/"
+    cp "$bundle/examples/trial/orders.csv" "$work/trial/"
+    (
+        cd "$work/trial"
+        trial_out="$("$era" run csv_report.era)"
+        test -n "$trial_out"
+    )
+    echo "Trial starter kit smoke test passed"
+fi
+
 echo "Standalone native and managed checks passed for $archive"

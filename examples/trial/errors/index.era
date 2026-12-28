@@ -1,0 +1,4 @@
+function main {
+    List of int items = [10, 20, 30];
+    print items.get(5);
+}

@@ -1,0 +1,5 @@
+function main {
+    List of int orders = new List;
+    int count = orders.size;
+    print 42 / count;
+}
