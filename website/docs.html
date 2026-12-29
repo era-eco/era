@@ -58,12 +58,13 @@
               <tr><th scope="col">Command</th><th scope="col">What It Does</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>era --version</code> / <code>erac --version</code></td><td>Prints installed runtime and compiler version (<code>0.3.0</code>).</td></tr>
-              <tr><td><code>era sdk</code></td><td>Lists the 5 installed Core EDK packages and <code>.erab</code> bytecode ABI.</td></tr>
+              <tr><td><code>erac app.era</code></td><td>Compiles <code>app.era</code> into <code>app.erab</code> bytecode automatically (optional <code>-o out.erab</code>).</td></tr>
+              <tr><td><code>era app</code> (or <code>era app.erab</code>)</td><td>Runs the compiled <code>app.erab</code> bytecode module (just like <code>javac</code> &rarr; <code>java</code>).</td></tr>
+              <tr><td><code>era app.era</code> (or <code>era run app.era</code>)</td><td>Compiles and runs an <code>.era</code> source file directly in one command.</td></tr>
               <tr><td><code>era check --strict app.era</code></td><td>Runs type checking and Guardian static safety analysis without writing bytecode.</td></tr>
               <tr><td><code>era watch app.era</code></td><td>Continuously re-checks your file every time you save.</td></tr>
-              <tr><td><code>era run app.era</code></td><td>Compiles and runs an <code>.era</code> program in one step (uses native C11 <code>era-c</code> on Linux/macOS and managed EVM on Windows).</td></tr>
-              <tr><td><code>era build app.era -o app.erab</code></td><td>Compiles source code into a standalone, portable <code>.erab</code> bytecode module.</td></tr>
+              <tr><td><code>era --version</code> / <code>erac --version</code></td><td>Prints installed runtime and compiler version (<code>0.3.0</code>).</td></tr>
+              <tr><td><code>era sdk</code></td><td>Lists the 5 installed Core EDK packages and <code>.erab</code> bytecode ABI.</td></tr>
               <tr><td><code>ude</code></td><td>Launches the local ERA Desktop IDE on Windows.</td></tr>
             </tbody>
           </table>

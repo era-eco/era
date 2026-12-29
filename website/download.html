@@ -207,14 +207,14 @@
 era --version</code></pre>
           </li>
           <li>
-            <strong>Write &amp; Check Your First Program.</strong>
-            <p style="color:var(--ink-muted); margin:8px 0 0">Wrap text literals in double quotes <code>"..."</code>, check with Guardian, and run:</p>
+            <strong>Compile &amp; Run Your First Program.</strong>
+            <p style="color:var(--ink-muted); margin:8px 0 0">Wrap text literals in double quotes <code>"..."</code>, then compile with <code>erac</code> and run with <code>era</code> (or run directly in one command):</p>
             <pre><code><span class="c">// hello.era</span>
 <span class="k">function</span> main {
     <span class="k">print</span> <span class="s">"Hello, ERA!"</span>;
 }</code></pre>
-            <pre><code>era check --strict hello.era
-era run hello.era</code></pre>
+            <pre><code>erac hello.era         <span class="c"># compiles hello.era -> hello.erab</span>
+era hello              <span class="c"># runs hello.erab (or run directly: era hello.era)</span></code></pre>
           </li>
           <li>
             <strong>Windows SmartScreen ("Unknown publisher") Note.</strong>

@@ -35,18 +35,18 @@ type Greeter {
 }
 ```
 
-Check and run it from your terminal:
+Check, compile, and run it from your terminal:
 
 ```bash
-# 1. Check types and Guardian static safety rules (zero bytecode written)
+# 1. Compile to hello.erab and run (easy to remember, just like javac / java!)
+erac hello.era
+era hello
+
+# 2. Or compile and run directly in one command
+era hello.era
+
+# 3. Check types and Guardian static safety rules (zero bytecode written)
 era check --strict hello.era
-
-# 2. Compile and run in one command
-era run hello.era
-
-# 3. Or compile to portable .erab bytecode and run separately
-era build hello.era -o hello.erab
-era hello.erab
 
 # 4. Inspect installed ERA Development Kit (EDK) modules
 era sdk

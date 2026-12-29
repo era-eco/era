@@ -91,7 +91,7 @@
     <section class="section lesson" id="first-program">
       <div class="container">
         <h2 class="reveal"><span class="lesson-num">1.</span>Your first program</h2>
-        <p class="intro">Save this as <code>hello.era</code> and run <code>era run hello.era</code>. Every program starts at <code>main</code>.</p>
+        <p class="intro">Save this as <code>hello.era</code>, compile it with <code>erac hello.era</code>, and run it with <code>era hello</code> (or run directly in one step with <code>era hello.era</code>). Every program starts at <code>main</code>.</p>
         <div class="window reveal">
           <div class="window-bar"><i></i><i></i><i></i><span>hello.era</span></div>
           <pre><code><span class="k">type</span> Main {
@@ -100,6 +100,8 @@
     }
 }</code></pre>
         </div>
+        <pre style="margin-top:16px"><code>erac hello.era    <span class="c"># compiles hello.era -> hello.erab</span>
+era hello         <span class="c"># runs hello.erab (or one-step: era hello.era)</span></code></pre>
       </div>
     </section>
 
