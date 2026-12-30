@@ -1,5 +1,7 @@
 # ERA (`v0.3.0`)
 
+> **Source preview** · [Cosmos Central](website/hub.html) lists the packages in this checkout. Run `era load pandas as pd` once per project, then write `use pd` in each file that needs it. [ERA Forge](website/forge.html) can generate a starter that uses `web.router` to dispatch an in-process request. See the [working example](docs/BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project). These changes are unreleased.
+
 **ERA** is an [AISDOP](https://aisdop.tech) product ([era.aisdop.tech](https://era.aisdop.tech)): an independent programming language and development ecosystem targeting a January 1, 2027 public beta (target, not a promise).
 
 - **Website:** [era.aisdop.tech](https://era.aisdop.tech) · **Organization:** [aisdop.tech](https://aisdop.tech)

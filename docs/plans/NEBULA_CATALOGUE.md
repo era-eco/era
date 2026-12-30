@@ -1,6 +1,6 @@
 # Plan: ERA Nebula Catalogue
 
-> **Status:** **Plan** — not implemented, except the four prototype pure-ERA Nebulae noted below.
+> **Source preview.** The [local catalog](../../website/nebulae/catalog.json) lists 21 packages, including 12 experimental subsets, and nine planned entries. Public Cosmos Central distribution is pending. Broader capabilities below remain proposals.
 > **Naming decision:** [COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md](../decisions/COSMOS_NEBULA_STAR_NAMING_PROPOSAL_2026-12-20.md) (accepted 2026-12-20; Decisions N1–N6 accepted and implemented on `preview-0.2` with one-release Space compatibility aliases).
 > **Architecture decision:** [SPACE_SUBSYSTEM_DECISION_2026-12-14.md](../decisions/SPACE_SUBSYSTEM_DECISION_2026-12-14.md) (core vs. add-on boundary, self-contained native adapters first, SHA-256 lockfiles).
 > **Core standard library plan:** [STDLIB_BLUEPRINT.md](STDLIB_BLUEPRINT.md).
@@ -11,11 +11,11 @@ This catalogue plans how ERA covers the Python data/AI/ML ecosystem and broader 
 
 Under the accepted naming decision:
 
-- A **Cosmos** is the project or machine environment that holds installed packages (`era cosmos list|sync|doctor`, `era.cosmos.json`, `era.cosmos.lock`).
+- A **Cosmos** is the project or machine environment that holds installed packages. New projects keep `cosmos.json`, `cosmos.lock` and `index.json` in `.space/cosmos/`.
 - A **Nebula** (plural **Nebulae**) is one installable package bundle with a version, a manifest (`nebula.json`), and one or more modules (`era load numpy`).
 - A **Star** is one module inside a Nebula that ERA code imports with `use` (for example `use NumPy`).
 
-> **Current implementation note:** On `preview-0.2`, the Cosmos / Nebula / Star names (`nebulae/`, `nebula.json`, `era.cosmos.json`, `era.cosmos.lock`, `.era/cosmos/index.json`, `era load <name>`, `era cosmos ...`, and `era cosmos migrate`) are implemented. The earlier **Space** commands and file names remain supported for one release with a one-line migration note.
+> Load by ID or catalog alias with `era load web.router` or `era load router`, then write `use Router`. To choose a project import, run `era load router as api` and write `use api`. Both forms expose `Router` and `RouterApp`. See [the project import guide](../BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project) and [the layout decision](../decisions/SPACE_COSMOS_DIRECTORY_LAYOUT_DECISION_2026-12-29.md).
 
 ## 2. How Each Nebula Is Provided (Section 5 of Naming Decision)
 
@@ -44,24 +44,26 @@ Lightweight language essentials mapped from `java.base` and the Python standard 
 | `num.numpy` *(pure-ERA subset)* | `numpy` | Implemented today as prototype (`nebulae/num.numpy/`) | Small teachable array subset; heavy workloads move to the **Native C/C++** backend below |
 | `data.pandas` *(pure-ERA subset)* | `pandas` | Implemented today as prototype (`nebulae/data.pandas/`) | Small teachable table subset; heavy workloads move to the **Native C/C++** backend below |
 | `viz.matplotlib` *(pure-ERA subset)* | `matplotlib` | Implemented today as prototype (`nebulae/viz.matplotlib/`) | Pure-ERA SVG/chart prototype; optional native rasterizer planned below |
-| `data.validate` | `pydantic`, `pandera` | Plan | Pure-ERA schema and field validation over ERA types and tables |
-| `graph.networkx` *(core algorithms)* | `networkx`, `graphlib` | Plan | Pure-ERA graph data structures and traversal/shortest-path algorithms |
-| `test.pytest` | `pytest`, `unittest` | Plan | Extended pure-ERA test runner, fixtures, and parametrized assertions |
-| `web.fastapi` | `fastapi` | Plan | Declarative routing, request/response models, and middleware once core HTTP/TLS lands |
+| `data.validate` | `pydantic`, `pandera` | Local | Pure-ERA schema and field validation over ERA types and tables |
+| `graph.networkx` *(core algorithms)* | `networkx`, `graphlib` | Local | Pure-ERA graph data structures and traversal/shortest-path algorithms |
+| `test.pytest` | `pytest`, `unittest` | Local | Pure-ERA test runner and parameterized assertions |
+| `web.router` | ERA Router | Local | Matches routes in process, extracts path and query parameters and formats JSON responses. No network listener. |
 
-**Curated beginner meta-bundles (Plan):** `DataScience`, `DeepLearning`, and `GenAI` will be manifest-only Nebula bundles that pull in the relevant Nebulae with one `era load` command.
+**Local starter.** `era load datascience` loads `bundle.datascience` with NumPy, Pandas and Matplotlib. DeepLearning and GenAI bundles remain proposals.
+
+**Experimental subsets.** The local catalog also includes pure ERA implementations of selected operations from 12 packages. The native engines and service integrations below describe possible extensions. Their scope exceeds what the local packages provide.
 
 ---
 
 ### 3.2 Native C/C++ (`native_ffi` — Recommended for Heavy Nebulae)
 
-These Nebulae keep the accepted "no Python required" rule by binding ERA facades directly to C or C++ engines through `era_nebula.h`. All entries below are **Plan** (not implemented yet).
+Native adapters bind ERA facades directly to C or C++ engines through `era_nebula.h`. NumPy has an OpenBLAS/LAPACKE path on supported Linux and macOS bundles. The table describes the target scope for each engine.
 
 | Nebula Name | Upstream Inspiration | Target C/C++ Engine | Planned Scope |
 |---|---|---|---|
 | `num.numpy` | `numpy` | OpenBLAS, LAPACK | N-dimensional arrays, vectorized maths, linear algebra, FFT, RNG |
 | `num.scipy` | `scipy` | OpenBLAS, LAPACK, SuiteSparse, FFTW | Sparse matrices, optimization, signal processing, spatial trees, stats |
-| `num.statsmodels` | `statsmodels` | OpenBLAS, LAPACK + native solvers | OLS/GLM regression, time-series models (ARIMA/SARIMAX), hypothesis tests |
+| `data.statsmodels` | `statsmodels` | OpenBLAS, LAPACK + native solvers | OLS/GLM regression, time-series models (ARIMA/SARIMAX), hypothesis tests |
 | `data.pandas` | `pandas` | Apache Arrow, DuckDB | Columnar `Series` and `DataFrame`, groupby, joins, CSV/Parquet/JSON I/O |
 | `data.polars` | `polars` | Apache Arrow, Polars C-ABI | Eager and lazy query plans, expressions, streaming Parquet/CSV/IPC |
 | `data.arrow` | `pyarrow` | Apache Arrow C++ | Zero-copy columnar arrays, record batches, Parquet, IPC, filesystem layers |
@@ -702,4 +704,5 @@ The reference inventory below preserves the raw list of Java JDK, Python standar
 * **`gymnasium` & `stable_baselines3**`: **ABC `gymnasium.Env**` (`step`, `reset`, `render`, `close`), **`Wrapper`**, **`ObservationWrapper`**, **`ActionWrapper`**, **`RewardWrapper`**, `make`, `make_vec`, `register`, `spaces` (`Box`, `Discrete`, `MultiDiscrete`, `MultiBinary`, `Tuple`, `Dict`, `Sequence`, `Graph`, `Text`); **`stable_baselines3`**: **Base Class `BaseAlgorithm**` (`learn`, `predict`, `save`, `load`, `set_env`, `set_logger`) | Impl: `PPO`, `A2C`, `DQN`, `SAC`, `TD3`, `DDPG`, `HerReplayBuffer`, `common.vec_env` (`DummyVecEnv`, `SubprocVecEnv`, `VecNormalize`, `VecFrameStack`), `common.callbacks` (`BaseCallback`, `EvalCallback`, `CheckpointCallback`, `StopTrainingOnRewardThreshold`), `common.evaluation.evaluate_policy`
 * **`mlflow` & `wandb**`: `mlflow.set_tracking_uri`, `set_experiment`, `start_run`, `end_run`, `log_param`, `log_params`, `log_metric`, `log_metrics`, `log_artifact`, `log_artifacts`, `log_dict`, `log_figure`, `log_table`, `log_input`, `set_tag`, `set_tags`, `autolog`, `register_model`, `search_runs`, `MlflowClient`, `pyfunc` (`PythonModel`, `log_model`, `load_model`), `sklearn`, `pytorch`, `tensorflow`, `xgboost`, `transformers`, `evaluate`, `trace`; `wandb.init`, `log`, `finish`, `Artifact`, `Table`, `Image`, `Audio`, `Video`, `Html`, `sweep`, `agent`, `Api`
 * **`prefect`, `dagster`, `airflow**`: `prefect` (`@flow`, `@task`, `get_run_logger`, `State`, `serve`, `deploy`, `ConcurrentTaskRunner`, `DaskTaskRunner`, `Artifact`, `Secret`); `dagster` (`@asset`, `@multi_asset`, `@op`, `@job`, `@graph`, `@schedule`, `@sensor`, `@asset_check`, `Definitions`, `AssetExecutionContext`, `ConfigurableResource`, `IOManager`, `materialize`); `airflow` (`DAG`, `@dag`, `@task`, `BaseOperator`, `PythonOperator`, `BashOperator`, `EmptyOperator`, `BaseSensorOperator`, `BaseHook`, `Variable`, `Connection`, `TaskGroup`, `TriggerRule`)
-* **`fastapi` & `pytest**`: `FastAPI` (`get`, `post`, `put`, `patch`, `delete`, `websocket`, `include_router`, `add_middleware`, `exception_handler`, `middleware`), `APIRouter`, `Depends`, `HTTPException`, `Request`, `Response`, `WebSocket`, `BackgroundTasks`, `UploadFile`, `File`, `Form`, `Query`, `Path`, `Header`, `Cookie`, `Body`, `status`, `responses` (`JSONResponse`, `HTMLResponse`, `PlainTextResponse`, `StreamingResponse`, `FileResponse`, `RedirectResponse`), `security` (`OAuth2PasswordBearer`, `OAuth2PasswordRequestForm`, `HTTPBearer`, `HTTPBasic`, `APIKeyHeader`), `testclient.TestClient`; `pytest` (`main`, `fixture`, `mark.parametrize`, `mark.skip`, `mark.skipif`, `mark.xfail`, `mark.usefixtures`, `raises`, `warns`, `approx`, `fail`, `skip`, `xfail`, `MonkeyPatch`, `FixtureRequest`, `Config`, `Item`)
+* **ERA Router** — `era load router`, then `use Router`. Create a `RouterApp` with `Router.app(...)`, register handlers with `getFn` or `postFn`, and call `dispatch` for an in-process request.
+* **ERA tests** — `test.pytest` provides an ERA test suite, assertions and approximate comparisons.

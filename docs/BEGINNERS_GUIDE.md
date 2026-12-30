@@ -718,6 +718,35 @@ era load num.numpy --from nebulae/num.numpy
 era run examples/nebula_openblas.era
 ```
 
+### Choose an import name for your project
+
+In the current source preview, run these commands once from your project directory.
+
+```sh
+era load pandas as pd
+era load router as api
+```
+
+Save the following as `report.era`. Each file that needs a package can use its short name.
+
+```era
+use pd
+use api
+
+function main {
+    print Pandas.parseCsvRows("name\nERA").size;
+    RouterApp app = Router.app("Demo", "1");
+    app.getFn("/health", (req) => Router.okJson("{}"));
+    print app.dispatch("GET", "/health", "").status();
+}
+```
+
+Run `era run report.era`. It prints `2` for the header and data row, then `200` for the in-process request. ERA Router opens no network port.
+
+`pd` already ships as a shorthand for `data.pandas`. To choose your own name, run `era load pandas as sales` and write `use sales`. Only the import name changes. Exported types keep their names, so calls still use `Pandas` and `Router`. You can also use `era load router` and `use Router`.
+
+Cosmos remembers these names in `.space/cosmos/cosmos.json`. Each `as` command accepts one package and one name. Other projects keep their own choices. Unloading the package removes all its project aliases.
+
 ### Beginner Troubleshooting Cheat Sheet
 
 | Common Mistake | What `erac` Says | Quick Fix |

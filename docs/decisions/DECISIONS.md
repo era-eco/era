@@ -2,6 +2,16 @@
 
 Record decisions here with date, status, context, options, consequences, and approver. A proposal is not an accepted decision.
 
+## ERA Router and project imports (2026-12-30)
+
+**Accepted by the product owner in chat.** Use ERA's own name for the routing Nebula. `web.router` (`era load router`, `use Router`) supersedes the unpublished `web.fastapi` name in the [December 29 inventory](SPACE_COSMOS_DIRECTORY_LAYOUT_DECISION_2026-12-29.md). The ERA implementation dispatches requests in process. It has no Python dependency or network listener. Existing local experiments should reload the new package and replace `FastAPI` and `FastAPIApp` with `Router` and `RouterApp`.
+
+**Requested workflow.** `era load pandas as pd` makes `use pd` available across the project. Cosmos stores the mapping in the existing project manifest and rebuilds it during sync. Exported type names stay intact. This leaves the language grammar and the proposed domain layout unchanged. [Usage and limitations](../../Next_Plan.md#phase-2--project-imports-and-proposed-domain-layout).
+
+## ICA and ERA Forge direction (2026-12-29)
+
+**Accepted direction.** [AISDOP ICA and ERA Forge](ICA_AND_FORGE_DIRECTION_2026-12-29.md). ICA is an open specification usable independently of Forge. ERA is the first priority for the reference implementation and Forge target. Detailed designs remain proposals.
+
 ## Accepted product constraints (2026-11-24)
 
 - **Owner/product:** AISDOP owns ERA as a product.

@@ -322,6 +322,7 @@ Import standard library modules, Core EDK packages, Nebulae (packages) and their
 - **Standard library:** `use System`, `use Math`, `use Io`, `use Collections`, `use Stream`, `use Time`, `use Errors`, `use Types`
 - **Core EDK packages:** `use era.base`, `use era.data`, `use era.logging`, `use era.security`, `use era.compiler` (or specific files such as `use era.data.json`)
 - **Nebulae (packages) and Stars (modules):** Load a Nebula into your project's Cosmos (environment) with `era load <name>`, then import a Star with `use` (for example `use EchoSpace` or `use NumPy`). Legacy `Space` commands and file names remain supported for one release with a one-line note.
+- **Project imports.** The source preview accepts `era load <name>[@version] as <alias>`. For example, `era load pandas as pd` enables `use pd` in any source file in this project. `use Pandas` remains valid and the exported type is still `Pandas`. The alias selects the package's default Star. The `as` clause belongs to the CLI command. See the [worked example](BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project).
 - **Local modules:** Dotted path `use helpers.math` (resolves `helpers/math.era` or `helpers/math/math.era`) or relative file path `use "./utils.era"`
 
 ```era

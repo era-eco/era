@@ -1,0 +1,224 @@
+# ERA Master Plan & Next Steps (`Next_Plan.md`)
+
+**Updated 31 December 2026**
+
+**Source preview** `preview-0.2` includes the local changes reviewed against `2e5199e`. CLI and EDK remain at `0.3.0` for the private preview.
+
+**Website recorded on 29 December** `https://era.aimat-aisdop.workers.dev/`. Local site edits have not been deployed as part of this review.
+
+**Public Organization:** `https://github.com/era-eco` (`era-eco/era` source repo currently **private** during trial)
+
+> **Governance note:** Plans marked **Proposed** below await explicit product-owner approval before code changes (per [AGENTS.md](AGENTS.md)). Accepted decisions live in [docs/decisions/](docs/decisions/).
+
+---
+
+## 1. Current state and release evidence
+
+**First priority** — validate a recurring CSV report with new developers. The [engineering review](docs/decisions/ERA_ENGINEERING_REVIEW_2026-12-30.md) proposes measuring whether people can install ERA, produce a correct report, diagnose a bad row and independently adapt the program for a second week. January 1 is a public beta target. The [stable 1.0 release](docs/decisions/RELEASE_1_0_PLAN_2026-12-27.md) remains a separate owner decision. There is no completed participant scorecard in this checkout.
+
+### Source preview on 31 December
+
+| Area | What exists | Evidence or limitation |
+| --- | --- | --- |
+| Language and tools | Independent `erac` → `.erab` pipeline through bytecode v1.7, OOP, error handling, Guardian v2, five EDK modules, UDE and VS Code | Windows uses the managed VM. Linux and macOS packages normally use `era-c` with native OpenBLAS. |
+| [Trial report](examples/trial/csv_report.era) | Validates the header, field count, product names and nonnegative whole numbers. Checks 64-bit products and running totals before arithmetic. Groups repeated product names and retains the first product to reach a tied total. | Both supplied datasets still yield $450.00 and $673.50. A 50,000 × 50,000-cent order yields $25,000,000.00. Invalid records stop the report with a row number. Returns are outside this example. |
+| [Cosmos](docs/decisions/SPACE_COSMOS_DIRECTORY_LAYOUT_DECISION_2026-12-29.md) | New projects use `.space/cosmos/{cosmos.json,cosmos.lock,index.json}`. Non-native files are mirrored under `nebulae/<id>/<version>/`. Existing layouts remain readable. | The older Windows trial ZIP contains four packages. Current sources contain 21, including 12 experimental subsets. No public registry was created. |
+| [Catalog generation](scripts/sync-nebula-catalog.js) | Manifests supply IDs, aliases, exported Stars, adapter and experimental status to CLI search, [website metadata](website/nebulae/catalog.json) and the offline hub. Nine planned entries are separate. | All 21 primary aliases now work offline, including `statsmodels`, `catboost`, `optuna`, `shap` and `sympy`. One end-to-end program imports and exercises all five. Planned entries have no download command in the hub or CLI info. |
+| [ERA Router](nebulae/web.router/nebula.json) | `era load router` and `use Router` expose route matching, path and query parameters, JSON responses and OpenAPI output in pure ERA. | The [name change](docs/decisions/DECISIONS.md#era-router-and-project-imports-2026-12-30) supersedes the unpublished name. Dispatch is in process. There is no Python dependency or HTTP listener. |
+| [ERA Forge](website/forge.html) | The browser starter includes an optional `GET /health` example and setup commands for selected packages. [ICA and Forge direction](docs/decisions/ICA_AND_FORGE_DIRECTION_2026-12-29.md) is accepted. The earlier backend is archived. | Generated ERA ZIPs with and without Router passed strict checking and ran. The default route returned `200`. The protocol, persistent service, regeneration and deployment designs remain proposals. |
+
+### Verification for this checkout
+
+- Windows .NET 10 Release builds completed with zero warnings and errors. M1 passed **243/243** in the working tree and again in an isolated copy of the staged files. Windows PowerShell passed **239/239**. These suites overlap. The PowerShell runner excludes four [native routing tests](tests/m1/NativeNebulaRoutingTests.cs) gated on .NET 5 or later.
+- The packaged CLI loaded `pandas as pd` and `router as api`. The [guide example](docs/BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project) passed strict checking and printed `2` then `200`. [Alias tests](tests/m1/CosmosTests.cs) cover nested files, frozen and normal sync, conflicts, project isolation and removal.
+- UDE and LSP passed **13/13** and VS Code discovery passed **4/4**. All six benchmark smoke workloads completed with one warm-up and one measured run. These timings are for regression checks only.
+- A fresh framework-dependent Windows ZIP passed **7/7** packaged CSV checks. Its CLI verified all **21/21** primary aliases with explicit local ZIPs and frozen offline sync in isolated stores. Local package sources were available for dependencies. This test archive is separate from the older self-contained trial installers.
+- All **44/44** declared alias spellings loaded offline in fresh projects. CLI search matched the hub metadata for all 30 entries. The generator freshness check and simulated hub checks passed for fetched and offline metadata. Load commands appeared for all 21 local entries and none of the nine planned entries.
+- The [managed regression suite](tests/m1/ReleaseCliTests.cs) covers 20 report inputs, including boundaries, malformed records, duplicate products and quoted fields. The [packaged checks](scripts/verify-trial.ps1) compare exact output and reject invalid input on the Windows test package. Release CI calls these fixtures on all three platforms.
+- Two independent local packs produced the same ZIP checksums for all 21 packages. The v2 preview inventory is local. For a reviewed remote target, the packer and CLI can share `ERA_COSMOS_REGISTRY_URL`. Without that setting or an explicit base, the packer leaves preview URLs empty. The loader still has its older pinned-version fallback.
+- **Pending** — rerun the clean three-platform release workflow on the reviewed candidate, including native VM parity, OpenBLAS, package integrity, installer and diagnostic checks. Native Linux and macOS checks were unavailable on the review machine. Earlier dry runs do not certify these changes.
+
+### Earlier evidence
+
+[Linux CI](https://github.com/era-eco/era/actions/runs/52449283676) passed on `2e5199e`. The [three-platform packaging dry run](https://github.com/era-eco/era/actions/runs/52263792708) passed on `85f53a8`. The [recorded runtime gates](docs/decisions/RELEASE_1_0_PLAN_2026-12-27.md) cover earlier revisions and compare ERA's own VMs. The GitHub release list returned no entries during the review. Treat existing trial files as private test artifacts and identify each candidate by commit and checksum.
+
+---
+
+## 2. Proposed ecosystem architecture
+
+The diagram shows a possible distribution and directory layout. The current implementation supports project imports in `.space/cosmos/`. The public registry and domain-specific folders remain proposals.
+
+```mermaid
+flowchart TB
+    CORE["Core ERA + EDK (erac, era, era.base, era.data, era.logging, era.security, era.compiler)"]
+    CENTRAL["Cosmos Central (Static HTML/CSS hub.html + catalog.json on Cloudflare + .zip releases on public GitHub era-eco/cosmos-central)"]
+    SPACE[".space/ Workspace (ONE cosmos.json + cosmos.lock + index.json)"]
+    DOMAINS["Domain Cosmos Folders: core/ | ml/ | dl/ | ai/ | forge/ -> nebulae/<id>/stars/"]
+    FORGE_GEN["ERA Forge (forge.html Starter + Schema Generator: generated/ vs src/)"]
+    ICA["AISDOP ICA (Open Protocol ica/0.1: describe, preview, approve, commit, lookup)"]
+    BUNDLE["Single-File Server Build: app.forge (Tree-shaken, SHA-256 verified)"]
+
+    CENTRAL -->|"era load <name> as <alias>"| SPACE
+    SPACE --> DOMAINS
+    CORE --> SPACE
+    FORGE_GEN -.->|"optional backend packages"| DOMAINS
+    FORGE_GEN -.->|"optional action bindings"| ICA
+    DOMAINS -->|"era build main.era -o app.forge (drops unused Cosmos/Nebulae/Stars)"| BUNDLE
+    CORE --> BUNDLE
+```
+
+### Proposed definitions for this diagram
+- **`.space/`** — The project's workspace universe.
+- **Cosmos** — A domain folder inside `.space/` (`core`, `ml`, `dl`, `ai`, `forge`). All Cosmos folders share **one** `.space/cosmos.json`, **one** `.space/cosmos.lock`, and **one** `.space/index.json` so shared dependencies (like `num.numpy`) never conflict or duplicate.
+- **Nebula** (plural **Nebulae**) — An installable versioned package inside `<cosmos>/nebulae/<id>/` (built first to keep heavy numeric, scientific, pandas, plotting, ML, DL, and AI libraries out of the core compiler).
+- **Star** — An `.era` module inside `<nebula>/stars/` imported via `use <Star>` (or a project alias like `use pd`).
+- **Cosmos Central** — ERA's **Maven Central / PyPI** (static HTML/CSS catalog + free GitHub Releases hosting `.zip` Nebula archives and desktop installers).
+- **ERA Forge** — A separate schema-driven backend framework & generator that regenerates boilerplate (`generated/`) without overwriting developer code (`src/`).
+- **`.forge` file** — A **tree-shaken, single-file, SHA-256-verified server/app bundle** created by `era build main.era -o app.forge` and executed with `era app.forge`.
+- **ICA (`ica/0.1`)** — Open, language-neutral Intent Contract API (`describe`, `preview`, `approve`, `commit`, `lookup`) stewarded by AISDOP; ERA is the first reference implementation.
+
+---
+
+## 3. Detailed Proposed Next Plan (Phase by Phase)
+
+### Phase 0 — Stabilize the trial candidate first
+
+1. Review the existing compiler change, Cosmos changes, package contents, website and framework work separately. Preserve personal scratch files outside the release candidate. Build from a clean reviewed commit. Keep the [independent toolchain](AGENTS.md) and current runtime strategy.
+2. Run `node scripts/sync-nebula-catalog.js --check`, the Release build, full M1 and UDE suites, VS Code tests, C runtime checks and the three-OS package dry run. Verify strict checking, exact CSV results, diagnostic messages, and offline package installation outside the repository. Record the commit, platform, runtime, installer filename and checksum.
+3. Run [Stage A](examples/trial/TRIAL_GUIDE.md) on one identified candidate. At least 4 of 5 users should independently finish Task 1 in 30 minutes. If they miss that mark, address the biggest obstacle and repeat before adding features.
+4. Expand to 20 total participants for Stage B. Look for at least 16 first reports in 30 minutes, 14 unaided repairs of all five errors and 8 week-two adaptations. Track two external C/C++ extension authors separately. Record elapsed time, first obstacle and whether the developer would use ERA for a real file.
+5. Review the evidence with the owner before broad distribution. If people return, prioritize one observed need such as grouped charts. If they complete the exercises but do not return, reconsider the workflow before expanding the library list.
+
+### Phase 1 — Cosmos distribution after owner approval
+
+- **Already local** — [hub](website/hub.html), generated v1 inventory, CLI search, offline snapshot and [deterministic ZIP packer](scripts/pack-nebula.ps1). Regenerate with `node scripts/sync-nebula-catalog.js` after manifest edits. The three-dependency starter is `era load datascience`. The legacy five-package group is `era load data-science`.
+- **Before publication** — review the package set and choose an artifact destination. [Cosmos Central](docs/COSMOS_CENTRAL_PUBLISH_GUIDE.md) proposes `era-eco/cosmos-central`. Confirm all published URLs, versions, ABI, platform, archive sizes and hashes. Approve the release destination and update defaults together. Do not publish previews automatically.
+- **Next proof** — load a registry-only package with a transitive dependency using a clean cache outside the checkout. Verify artifact selection, digest checks, interrupted installs and conflicts. Repeat offline with a frozen lockfile. Repeat on another OS. Keep v2 alongside v1 until compatibility is proven.
+- **After that proof** — review remote catalog caching, publishing tools, immutable releases and the download links on the website. A local package alias is separate from a project-defined import name.
+
+---
+
+### Phase 2 — Project imports and proposed domain layout
+
+#### Available in the source preview
+
+Run each load from the project directory. Import the package in any file in that project, including nested source folders.
+
+| Load once | Import in source | Exported type |
+| --- | --- | --- |
+| `era load pandas as pd` | `use pd` | `Pandas` |
+| `era load data.pandas as sales` | `use sales` | `Pandas` |
+| `era load router as api` | `use api` | `Router`, `RouterApp` |
+
+- `pd` is also a built-in shorthand. Canonical imports such as `use Pandas` and `use Router` still work. The alias selects a module. Calls use the exported type, for example `Pandas.parseCsvRows(...)`. See [the runnable example](docs/BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project).
+- `as` accepts one package per command and a project-local identifier. Cosmos rejects reserved names, conflicting bindings and global aliases. Frozen mode cannot create new bindings.
+- `.space/cosmos/cosmos.json` stores mappings such as `"aliases": { "sales": "data.pandas" }`. Sync rebuilds `index.json` from the manifest, including offline frozen sync. Unloading a package removes all its project aliases.
+
+#### Proposed domain layout
+
+Keep the [accepted layout](docs/decisions/SPACE_COSMOS_DIRECTORY_LAYOUT_DECISION_2026-12-29.md) until there is evidence for moving packages into `.space/{core,ml,dl,ai,forge}/nebulae/<id>/stars/`. The proposal would use a shared manifest, lockfile and index at the root of `.space/`. It needs owner approval, a migration path for previous projects, and tests that keep native libraries in the verified store.
+
+The source manifests already supply `sci` for `num.scipy` and `forest` for `ml.sklearn`. Keep `num` and `tensor` as owner decisions. Measure import and runtime costs before promising tree shaking or memory savings.
+
+---
+
+### Phase 3 — Tree-Shaken Single-File `.forge` Server Bundle
+> **`.erab`** = single compiled module bytecode · **`.forge`** = one clean, pruned, deployable app/server file.
+
+```bash
+era build main.era -o app.forge          # builds lean single-file bundle
+era build main.era -o app.forge --target linux-x64   # includes only server OS native libs
+era app.forge                            # runs single file on server (no .space/ needed!)
+```
+
+1. **Reachability Pruning (Tree-Shaking):**
+   - Starting from `main.era`, walk all reachable `use` imports (local files, EDK modules, Stars, aliases, and transitive Nebula dependencies).
+   - **Drop automatically:** unused Cosmos folders (`ml/`, `dl/`, `ai/` if never imported), unused Nebulae, unused Stars inside a Nebula, dev-only packages (`test.pytest`), docs, and examples.
+2. **Deterministic ZIP Container Layout:**
+   ```text
+   app.forge
+   ├── META/
+   │   ├── forge.json          # entry module, ERA ABI (v1.7), capabilities, target OS, bundle version
+   │   └── checksums.sha256    # SHA-256 of every file inside the bundle
+   ├── bytecode/
+   │   ├── main.erab
+   │   └── deps/               # only reachable modules
+   ├── space/                  # only reachable <cosmos>/nebulae/<id>/stars/
+   └── native/                 # only reachable OS native libs (omitted if pure ERA)
+   ```
+3. **Runtime Loading & Security:**
+   - Pure-ERA `.erab` + Stars load directly from memory.
+   - If a reachable Nebula contains `.so`/`.dylib`/`.dll`, extract **only used** native libs once into `~/.era/cache/forge/<bundle-sha256>/`, verify SHA-256, and reuse on future starts.
+   - Server enforces strict integrity + `--frozen` policy by default — any tampered byte refuses execution.
+4. **Tests:** Build a project with `data.pandas`, `ml.xgboost`, and `dl.torch` installed where `main.era` only imports `use pd` → assert `app.forge` contains **zero** files from `ml/` or `dl/`, runs in a clean empty folder with zero `.space/`, and rejects a 1-byte tampered copy.
+
+---
+
+### Phase 4 — ERA Forge (`start.spring.io`-Style Site + Backend Generator) & ICA Reference
+Follow the disciplined sequence in [Framework/cosmos_central_and_era_forge_plan.md](Framework/cosmos_central_and_era_forge_plan.md):
+
+1. **[ERA Forge browser starter](website/forge.html) is available locally.**
+   - Simple HTML/CSS + zero-dependency client-side ZIP writer.
+   - Visitor picks: service name, target (**ERA** first; Java/Python marked *Planned*), entities/fields/actions, checkboxes (`era.data`, `era.logging`, `era.security`, `web.router`, `data.validate`, `test.pytest`, optional `ICA` sample).
+   - Live *Explore* file preview (`forge.json`, `src/hooks/`, `README.md`) + instant `<service>.zip` download.
+   - With `web.router` selected, the starter dispatches `GET /health` locally. Network transport and database integration remain proposals.
+2. **Open ICA (`ica/0.1`) Draft & Fixtures:** Publish language-neutral request/response/failure fixtures for `describe`, `preview`, `approve`, `commit`, `lookup` (`cancel_latest_order`, stale preview, idempotency conflict, lost-response recovery).
+3. **ERA Reference Example (In-Process First → Real Service After Transport Approval):**
+   - Prove the full `preview` → `approve` → `commit` → `lookup` flow in-process on synthetic orders, then attach an approved HTTP listener + persistent DB.
+4. **ERA Forge Two-Layer Regeneration Engine:**
+   - Developer owns `forge.json`, `src/` (hooks, custom services, routes), custom tests, and reviewed `migrations/`.
+   - Forge owns **only** `generated/` + `.forge/manifest.json` (hashes) + `.forge/schema.snapshot.json`.
+   - Commands: `forge init`, `forge validate`, `forge diff`, `forge generate` (stage → verify → atomic swap; refuses overwritten `generated/` edits, missing hooks, or destructive schema drops without review), `forge check` (CI drift guard).
+   - Day-30 acceptance test: add `discount_cents` + `Invoice` table → regenerate → custom cancellation hook in `src/` is byte-for-byte unchanged, existing rows remain intact, exactly 1 new migration appended.
+5. **Java & Python Targets (Post-ERA Proof):** Add Spring Boot / FastAPI / Flask / Django emitters sharing the same schema model and conformance tests.
+
+---
+
+### Phase 5 — Data, ML and AI options after user validation
+
+- **Nine non-experimental packages** — `space.echo`, `num.numpy`, `data.pandas`, `viz.matplotlib`, `data.validate`, `graph.networkx`, `test.pytest`, `web.router` and `bundle.datascience`.
+- **Twelve experimental ERA subsets** — `num.scipy`, `num.sympy`, `data.polars`, `data.statsmodels`, `viz.seaborn`, `viz.plotly`, `ml.sklearn`, `ml.lightgbm`, `ml.xgboost`, `ml.catboost`, `ml.optuna` and `ml.shap`. Validate specific operations against reference results with explicit tolerances before making compatibility claims.
+- **Nine planned entries** — `dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.onnx`, `genai.transformers`, `genai.tokenizers`, `genai.langchain`, `genai.openai` and `cv.opencv`. None is in the local installable inventory.
+
+**Candidate native integrations for later review**
+
+1. **Wave A — Data & Science (`core/`):** `data.duckdb` + `data.arrow` (fast Parquet/CSV/SQL backing Pandas/Polars), `num.scipy` (OpenBLAS/LAPACK), `viz.plotly` (interactive HTML).
+2. **Wave B — ML & DL (`ml/`, `dl/`):** **`dl.onnx` (`ONNX Runtime` C API)** first (one engine unlocks inference for PyTorch, TensorFlow, scikit-learn, and XGBoost models), then `ml.xgboost` (`libxgboost`), `ml.lightgbm` (`lib_lightgbm`), `dl.torch` (`libtorch`).
+3. **Wave C — Backend & Data Engineering (`forge/`):** `data.sql` (`sqlite3` + `libpq`), `data.http` (`libcurl` / OS TLS), `sec.auth` (`argon2`/`bcrypt`, JWT).
+4. **Wave D — GenAI / Vision / Audio (`ai/`):** `cv.opencv`, `genai.tokenizers`, `llm.llama`/`vllm` service adapter, vector search (`faiss`/`qdrant`).
+
+*(Non-goal: Do not wrap frontend JS, mobile, or game engines like React/Next.js/Flutter/Unity/Unreal as ERA Nebulae.)*
+
+---
+
+### Phase 6 — Public `ERA 1.0.0` Launch & Verified Publisher Checklist (Owner-Gated)
+1. Review Stage A/B results and the clean release evidence with the product owner before merging `preview-0.2` into `main`.
+2. Bump `0.3.0` → `1.0.0` in: `vm/EraMain.cs`, `compiler/m1/cli/EracMain.cs`, `edk/edk-release.json`, `ude/vscode/package.json`, `Directory.Build.props`, `Dockerfile`, `.github/workflows/release.yml`, and `website/`.
+3. Flip `era-eco/era` public + enable GitHub Private Vulnerability Reporting ([SECURITY.md](SECURITY.md)).
+4. Re-package `.vsix`, push tag `v1.0.0` to auto-publish GitHub Releases + `checksums-sha256.txt`.
+5. Attach `era.aisdop.tech` custom domain (Cloudflare Workers) while keeping `gokulprasath.aisdop.tech` untouched.
+6. **Windows RSA Code Signing** (replaces `"Unknown publisher"`):
+   - *Track A (`$0`):* Apply to **SignPath Foundation** after `era-eco/era` goes public.
+   - *Track B (Corporate `"Verified publisher: AISDOP"`):* Register AISDOP legal entity + D-U-N-S + Azure Trusted Signing or OV/EV RSA certificate.
+   - *Track C (Optional macOS notarization):* Apple Developer Program (`$99/yr`).
+7. Switch Windows from managed C# fallback to signed native C11 `era-c` + native OpenBLAS once RSA signing lands.
+
+---
+
+## 4. Explicitly Deferred (Do Not Block `1.0.0`)
+- `Pass 4D` native machine-code JIT/AOT backend (independent, no required LLVM)
+- `with` deterministic-cleanup block syntax (reserved keyword)
+- `BigInt` auto-promotion rules
+- Local AI Assistant Nebula (`G4` → `v1.1`)
+- UDE Phase 2 features & self-hosting `erac` in ERA
+- `linux-arm64` / Intel `osx-x64` release bundles
+- Cross-language speed benchmarks (vs Python/Go/C — current `4x–7.8x` is `era-c` vs ERA's own C# VM only)
+
+---
+
+## 5. Decisions Needed Before Coding Phases 1–4
+1. **Approve creating public `era-eco/cosmos-central`** (binary/Nebula releases only; keeps `era-eco/era` private)?
+2. **Directory layout** — keep `.space/cosmos/` or approve the proposed domain folders after migration tests? Project aliases work with the current layout.
+3. **Lock `"num"` → `num.numpy` and clarify `"tensor"`** (`dl.tensorflow` vs `dl.torch` vs tensor bundle)?
+4. **Choose ERA Forge schema format** (`forge.json` recommended first, vs `forge.toml` / `forge.yaml`) and approve the `.erab` HTTP listener/DB boundary when ready for Phase 4 Step 3.
+5. **Trial scope** — choose whether to prioritize repeat use of the weekly report before further package expansion. Publication, version changes and release timing remain separate decisions.

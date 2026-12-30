@@ -1,6 +1,12 @@
 # ERA Current Plan
 
-**Updated:** 2026-12-28
+**Updated 2026-12-31**
+
+> [Next_Plan.md](Next_Plan.md) tracks trial readiness and the roadmap. The current source preview includes ERA Router (`web.router`), project imports (`era load pandas as pd` followed by `use pd`), local Cosmos Central metadata and an ERA Forge starter. Public package distribution, the proposed domain layout, `.forge` bundles and service hosting still need review.
+
+**Recent verified commits (2026-12-28 to 2026-12-29):** `6945315` (Guardian imported-module suppressions; `era check --strict csv_report.era` exit `0`, M1 **217/217**), `03ec61a` (one-step zero-admin `setup.cmd`/`setup.sh` + rewritten 12-chapter `BEGINNERS_GUIDE.md` **15/15** & `LANGUAGE_REFERENCE.md` **13/13**), `7c39b45`/`85f53a8` (single-file `era-0.3.0-windows-x64-setup.exe`, `era-0.3.0-macos-arm64.pkg`, `era-0.3.0-linux-amd64.deb`, `Directory.Build.props` `AISDOP` metadata, Oracle-standard download center + `docs.html` live on `https://era.aimat-aisdop.workers.dev/`, Release dry-run [52263792708](https://github.com/era-eco/era/actions/runs/52263792708)), `2e5199e` (`erac hello.era` → `era hello` docs/site update).
+
+**Framework planning (December 29).** [ICA and ERA Forge direction](docs/decisions/ICA_AND_FORGE_DIRECTION_2026-12-29.md) is accepted. The [ERA-first implementation plan](Framework/README.md) awaits review. The former [backend prototype](archive/Framework/backend/framework.era) is archived. The private trial and release scope are unchanged.
 
 ## Current state (summary)
 

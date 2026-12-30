@@ -22,6 +22,8 @@
       </a>
       <nav class="site-nav" aria-label="Main">
         <a href="index.html">Home</a>
+        <a href="hub.html">Cosmos Hub</a>
+        <a href="forge.html">Forge</a>
         <a href="download.html">Download</a>
         <a href="learn.html">Learn</a>
         <a href="docs.html" aria-current="page">Docs</a>
@@ -192,7 +194,8 @@
               <tr><td><code>era.security</code> (Core EDK)</td><td><code>use era.security</code></td><td><code>SHA-256</code>, <code>SHA-512</code>, <code>HMAC-SHA256</code>, <code>Base64</code>, <code>UUID v4</code>, and secure random hex.</td></tr>
               <tr><td><code>era.compiler</code> (Core EDK)</td><td><code>use era.compiler</code></td><td>Programmatic source API (<code>SimpleEraFileObject</code>).</td></tr>
               <tr><td><code>num.numpy</code> (Cosmos Nebula)</td><td><code>era load numpy</code> &rarr; <code>use NumPy</code></td><td>Vectorized arrays, statistics, dot products, and linear solvers (backed by native offline OpenBLAS/LAPACKE on Linux &amp; macOS, managed fallback on Windows).</td></tr>
-              <tr><td><code>data.pandas</code> &amp; <code>viz.matplotlib</code></td><td><code>era load pandas</code> / <code>matplotlib</code></td><td>Tabular <code>Series</code> / <code>DataFrame</code> analytics and plotting facades with zero Python dependency.</td></tr>
+              <tr><td><code>data.pandas</code> &amp; <code>viz.matplotlib</code></td><td><code>era load pandas as pd</code> &rarr; <code>use pd</code><br><code>era load matplotlib</code></td><td>Tabular <code>Series</code> / <code>DataFrame</code> analytics and plotting facades with zero Python dependency.</td></tr>
+              <tr><td><code>web.router</code> (source preview)</td><td><code>era load router</code> &rarr; <code>use Router</code></td><td>ERA Router matches routes and dispatches requests in process. <a href="forge.html">Generate a starter with ERA Forge</a>.</td></tr>
             </tbody>
           </table>
         </div>

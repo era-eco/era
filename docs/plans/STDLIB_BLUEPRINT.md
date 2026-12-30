@@ -68,7 +68,7 @@ To build high-value libraries without drowning the runtime in obsolete APIs, [NE
 - **Tier A — Core Standard Library (`stdlib/` + `era.base` — Pure ERA, Zero Bloat)**:
   Lightweight language essentials (`java.lang` / `java.util` / `java.math` / `java.text` / `java.time` / `java.io` / Python `builtins` / `collections` / `itertools` / `functools` / `math` / `statistics` / `decimal` / `fractions` / `graphlib` / `heapq` / `bisect` / `re` / `pathlib` / `unittest` / `argparse` equivalents + `json`/`csv`/`toml`/`ini`/`xml` + `NebulaError`), written 100% in pure ERA.
 - **Tier B — On-Demand Modular Nebulae (`era load <name>`)**:
-  Heavy domain stacks packaged outside the core binary via thin typed ERA Stars + self-contained `native_ffi` / `local_runtime` / `service` adapters: Numerical (`num.numpy`, `num.scipy`, `num.statsmodels`), Tabular/Lakehouse (`data.pandas`, `data.polars`, `data.duckdb`, `data.arrow`, `data.sql`, `data.http`, `data.scrape`, `data.validate`, `data.distributed`, `data.lakehouse`), Visualization (`viz.matplotlib`, `viz.seaborn`, `viz.plotly`, `viz.altair`, `viz.bokeh`, `viz.apps`), Classical ML (`ml.sklearn`, `ml.xgboost`, `ml.lightgbm`, `ml.catboost`, `ml.optuna`, `ml.explain`), Deep Learning (`dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.lightning`, `dl.onnx`), LLM/RAG (`llm.transformers`, `llm.tokenizers`, `llm.datasets`, `llm.peft`, `llm.nlp`, `llm.vector`, `llm.agents`, `llm.serving`, `llm.eval`), Vision (`vision.opencv`, `vision.pillow`, `vision.skimage`), Audio (`audio.librosa`, `audio.torchaudio`), Graph/Geo (`graph.networkx`, `geo.shapely`, `geo.geopandas`), Bayesian (`bayes.pymc`, `bayes.arviz`), RL (`rl.gymnasium`, `rl.sb3`), MLOps (`mlops.tracking`, `mlops.workflows`), Web/Test (`web.fastapi`, `test.pytest`), plus curated beginner bundles (`DataScience`, `DeepLearning`, `GenAI`).
+  Heavy domain stacks packaged outside the core binary via thin typed ERA Stars + self-contained `native_ffi` / `local_runtime` / `service` adapters: Numerical (`num.numpy`, `num.scipy`), Tabular/Lakehouse (`data.pandas`, `data.polars`, `data.statsmodels`, `data.duckdb`, `data.arrow`, `data.sql`, `data.http`, `data.scrape`, `data.validate`, `data.distributed`, `data.lakehouse`), Visualization (`viz.matplotlib`, `viz.seaborn`, `viz.plotly`, `viz.altair`, `viz.bokeh`, `viz.apps`), Classical ML (`ml.sklearn`, `ml.xgboost`, `ml.lightgbm`, `ml.catboost`, `ml.optuna`, `ml.explain`), Deep Learning (`dl.torch`, `dl.tensorflow`, `dl.jax`, `dl.lightning`, `dl.onnx`), LLM/RAG (`llm.transformers`, `llm.tokenizers`, `llm.datasets`, `llm.peft`, `llm.nlp`, `llm.vector`, `llm.agents`, `llm.serving`, `llm.eval`), Vision (`vision.opencv`, `vision.pillow`, `vision.skimage`), Audio (`audio.librosa`, `audio.torchaudio`), Graph/Geo (`graph.networkx`, `geo.shapely`, `geo.geopandas`), Bayesian (`bayes.pymc`, `bayes.arviz`), RL (`rl.gymnasium`, `rl.sb3`), MLOps (`mlops.tracking`, `mlops.workflows`), Web/Test (`web.router`, `test.pytest`), plus curated beginner bundles (`DataScience`, `DeepLearning`, `GenAI`).
 - **Tier C — Intentionally Excluded Legacy / Out-of-Scope Baggage**:
   JDK desktop/legacy modules (`java.desktop` Swing/AWT, `java.rmi`, `java.smartcardio`, `java.management.rmi`, `java.scripting`/Nashorn, `java.xml.crypto`, `Pack200`, `CORBA`/`orb`, `jdk.editpad`) and Python runtime-specific internals (`pickle`, `marshal`, `tkinter`, `wsgiref`, `xmlrpc`, `ctypes`, `pdb`, `venv`, `ensurepip`).
 
@@ -106,7 +106,7 @@ Zero core binary bloat; pure `.era` libraries with full `throws`/`Error` integra
 
 ### Wave 2 / Nebula Phase 2 — Flagship Data, Numerical & Visualization Nebulae (`era load <name>`) *(Plan — Native Backends)*
 Delivered as Nebulae (thin ERA Stars + self-contained `native_ffi` / `local_runtime` adapters, **not** bundled into core `era.exe`), building on the pure-ERA prototypes under `nebulae/`:
-- `num.numpy`, `num.scipy`, `num.statsmodels` (`NDArray`, `LinAlg`, `Fft`, `Optimize`, `Signal`, `OLS`/`ARIMA`).
+- `num.numpy`, `num.scipy`, `data.statsmodels` (`NDArray`, `LinAlg`, `Fft`, `Optimize`, `Signal`, `OLS`/`ARIMA`).
 - `data.pandas`, `data.polars`, `data.duckdb`, `data.arrow` (`Series`, `DataFrame`, `LazyFrame`, SQL analytics, Parquet/IPC).
 - `viz.matplotlib`, `viz.seaborn`, `viz.plotly`, `viz.altair` (SVG/PNG/HTML figure & interactive chart generation).
 
@@ -135,7 +135,7 @@ Requires **compiler & VM upgrades** (separate Architecture Proposal required per
 
 ### Wave 6 — Optional Native Acceleration & `EraBackendFramework` *(Plan)*
 - **Unified Native/GPU Acceleration** across Nebulae (while core `erac`/`era` always preserve the independent toolchain).
-- **`EraBackendFramework`** (Spring Boot / FastAPI equivalent for ERA): DI container, declarative HTTP routing (`web.fastapi`-style ergonomics), middleware, config binding, ORM/SQL repositories, JWT security, OpenAPI spec generation, and test client built cleanly on core `stdlib/` + Wave 4 systems + Nebulae.
+- **ERA Forge** (proposed backend framework for ERA): DI container, declarative HTTP routing (`web.router`-style ergonomics), middleware, config binding, ORM/SQL repositories, JWT security, OpenAPI spec generation, and test client built cleanly on core `stdlib/` + Wave 4 systems + Nebulae.
 
 ---
 

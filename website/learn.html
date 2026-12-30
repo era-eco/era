@@ -22,6 +22,8 @@
       </a>
       <nav class="site-nav" aria-label="Main">
         <a href="index.html">Home</a>
+        <a href="hub.html">Cosmos Hub</a>
+        <a href="forge.html">Forge</a>
         <a href="download.html">Download</a>
         <a href="learn.html" aria-current="page">Learn</a>
         <a href="docs.html">Docs</a>
@@ -217,6 +219,9 @@ era cosmos list</code></pre>
     }
 }</code></pre>
 
+        <h3>Give a package a project import name</h3>
+        <p>In the current source preview, run <code>era load pandas as pd</code> once. Each file can then write <code>use pd</code> and call <code>Pandas.parseCsvRows(...)</code>. To choose your own name, try <code>era load router as api</code> with <code>use api</code>. The exported type is still <code>Router</code>.</p>
+
         <h3>How Cosmos, Nebula, and Star compare to other tools</h3>
         <div class="table-wrap">
           <table>
@@ -226,7 +231,7 @@ era cosmos list</code></pre>
             <tbody>
               <tr>
                 <td>Environment</td>
-                <td><strong>Cosmos</strong> (<code>era.cosmos.json</code>)</td>
+                <td><strong>Cosmos</strong> (<code>.space/cosmos/cosmos.json</code>)</td>
                 <td>Virtual environment (<code>venv</code>)</td>
                 <td>Project workspace (<code>package.json</code>)</td>
                 <td>Project (<code>pom.xml</code>)</td>

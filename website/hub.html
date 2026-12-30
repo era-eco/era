@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cosmos Central — ERA Nebula Registry</title>
+  <meta name="description" content="Search and inspect versioned ERA Nebulae and exported Stars for your Cosmos environment. Zero external requests, offline-safe catalogue preview.">
+  <meta name="theme-color" content="#FFFFFF">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/era-logo-32.png">
+  <link rel="apple-touch-icon" href="assets/era-logo-128.png">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .hub-controls {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px 16px;
+      align-items: center;
+      margin: 0 0 16px;
+    }
+    .hub-search {
+      width: 100%;
+      font: 15px/1.4 var(--font);
+      padding: 10px 14px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg);
+      color: var(--ink);
+    }
+    .hub-count {
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .hub-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 20px;
+    }
+    .hub-chip {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--ink-muted);
+      font: 500 13px/1.2 var(--font);
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    .hub-chip:hover {
+      border-color: var(--ink);
+      color: var(--ink);
+    }
+    .hub-chip[aria-pressed="true"] {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: var(--bg);
+    }
+    .hub-banner {
+      border-left: 3px solid var(--line-strong);
+      background: var(--surface);
+      padding: 10px 14px;
+      margin: 0 0 20px;
+      font-size: 13.5px;
+      color: var(--ink-muted);
+    }
+    .hub-banner strong { color: var(--ink); }
+    .hub-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .neb-card {
+      border: 1px solid var(--line);
+      background: var(--bg);
+      padding: 18px 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .neb-card.is-planned {
+      background: var(--surface);
+      border-style: dashed;
+    }
+    .neb-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .neb-id {
+      font-family: var(--mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0;
+      word-break: break-word;
+    }
+    .neb-ver {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+    .neb-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: -6px 0 0;
+    }
+    .neb-desc {
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      margin: 0;
+      flex: 1;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .pill {
+      display: inline-block;
+      font: 500 11.5px/1.2 var(--font);
+      padding: 3px 7px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+    }
+    .pill-solid {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: var(--bg);
+    }
+    .pill-outline {
+      background: var(--bg);
+      border-color: var(--line-strong);
+      color: var(--ink);
+    }
+    .pill-muted {
+      background: var(--bg);
+      border-color: var(--line);
+      color: var(--ink-muted);
+    }
+    .neb-meta {
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      margin: 0;
+    }
+    .neb-meta code {
+      font-size: 12px;
+      padding: 0 3px;
+    }
+    .neb-cmd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      padding: 6px 8px 6px 10px;
+      margin-top: 2px;
+    }
+    .neb-cmd code {
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: 12.5px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .copy-btn {
+      appearance: none;
+      border: 1px solid var(--line-strong);
+      background: var(--bg);
+      color: var(--ink);
+      font: 600 12px/1.2 var(--font);
+      padding: 4px 10px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .copy-btn:hover {
+      background: var(--ink);
+      color: var(--bg);
+    }
+    .hub-empty {
+      border: 1px solid var(--line);
+      padding: 28px;
+      text-align: center;
+      color: var(--ink-muted);
+      font-size: 14.5px;
+    }
+    @media (max-width: 640px) {
+      .hub-controls {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .hub-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/era-logo-48.png" alt="" width="24" height="24">
+        <span class="brand-name">ERA</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="index.html">Home</a>
+        <a href="hub.html" aria-current="page">Cosmos Hub</a>
+        <a href="forge.html">Forge</a>
+        <a href="download.html">Download</a>
+        <a href="learn.html">Learn</a>
+        <a href="docs.html">Docs</a>
+        <a href="https://github.com/era-eco">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container">
+        <h1>Cosmos Central</h1>
+        <p class="lead">Discover versioned ERA <strong>Nebulae</strong> (packages) and their exported <strong>Stars</strong> (modules). Load installed or bundled Nebulae into your project's Cosmos environment with <code>era load &lt;alias&gt;</code>.</p>
+        <p class="meta">Preview of the current source tree. The earlier 0.3.0 trial includes only echo, numpy, pandas and matplotlib. Public package downloads are pending.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="hub-banner" id="hub-source-banner">
+          Loading catalogue from <code>/nebulae/catalog.json</code>&hellip;
+        </div>
+
+        <div class="hub-controls">
+          <input type="search" id="hub-search" class="hub-search" placeholder="Search by ID, alias, Star, or description (e.g. numpy, DataFrame, router, graph)..." aria-label="Search Nebulae">
+          <div class="hub-count" id="hub-count" aria-live="polite">0 entries</div>
+        </div>
+
+        <div class="hub-chips" id="hub-chips" role="group" aria-label="Filter by category"></div>
+
+        <div class="hub-grid" id="hub-grid"></div>
+        <div class="hub-empty" id="hub-empty" hidden>No Nebulae match your current search and category filter.</div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2>Status legend &amp; verification</h2>
+        <div class="grid-3">
+          <div class="grid-item">
+            <h3>Pure-ERA</h3>
+            <p>Implemented in pure ERA (<code>inproc_reference</code> facade). Runs directly on the ERA VM with zero Python dependency.</p>
+          </div>
+          <div class="grid-item">
+            <h3>Native OpenBLAS</h3>
+            <p><code>num.numpy</code> ships with offline OpenBLAS/LAPACKE native libraries on Linux and macOS installers, with a managed fallback on Windows.</p>
+          </div>
+          <div class="grid-item">
+            <h3>Planned</h3>
+            <p>Roadmap entry from the Nebula catalogue plan. Shown for discovery only — no downloadable archive is published yet.</p>
+          </div>
+        </div>
+        <p class="note"><strong>Project imports</strong> &middot; In the source preview, run <code>era load pandas as pd</code> once and write <code>use pd</code> in each file that needs it. Calls still use <code>Pandas</code>. For ERA Router, try <code>era load router as api</code> and <code>use api</code>. Each <code>as</code> command names one package in the current project.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h4>Cosmos &amp; Forge</h4>
+          <ul>
+            <li><a href="hub.html">Cosmos Central</a></li>
+            <li><a href="forge.html">ERA Forge Starter</a></li>
+            <li><a href="download.html">Download ERA</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Documentation</h4>
+          <ul>
+            <li><a href="docs.html#install">Installation guide</a></li>
+            <li><a href="docs.html#language">Language basics</a></li>
+            <li><a href="docs.html#stdlib">Standard library &amp; EDK</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Community</h4>
+          <ul>
+            <li><a href="https://github.com/era-eco">GitHub (era-eco)</a></li>
+            <li><a href="https://github.com/era-eco/cosmos-central">cosmos-central (upcoming)</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>AISDOP</h4>
+          <ul>
+            <li><a href="https://aisdop.tech">aisdop.tech</a></li>
+            <li><a href="docs.html#license">Apache License 2.0</a></li>
+          </ul>
+        </div>
+      </div>
+      <p class="footer-bottom">&copy; 2026 AISDOP. ERA Development Kit (EDK) is an AISDOP product.</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var CATEGORIES = [
+        { key: 'all', label: 'All' },
+        { key: 'core/num', label: 'core/num' },
+        { key: 'data', label: 'data' },
+        { key: 'viz', label: 'viz' },
+        { key: 'ml', label: 'ml' },
+        { key: 'dl', label: 'dl' },
+        { key: 'ai', label: 'ai' },
+        { key: 'vision', label: 'vision' },
+        { key: 'forge/web', label: 'forge/web' },
+        { key: 'graph', label: 'graph' },
+        { key: 'testing', label: 'testing' },
+        { key: 'bundle', label: 'bundle' }
+      ];
+
+      function normalizeCategory(entry) {
+        var cat = String(entry.category || '').toLowerCase();
+        var id = String(entry.id || '').toLowerCase();
+        if (cat === 'reference' || cat === 'numeric' || id.indexOf('num.') === 0 || id.indexOf('space.') === 0) {
+          return 'core/num';
+        }
+        if (cat === 'data' || id.indexOf('data.') === 0) { return 'data'; }
+        if (cat === 'vision') { return 'vision'; }
+        if (cat === 'visualization' || cat === 'viz' || id.indexOf('viz.') === 0) { return 'viz'; }
+        if (cat === 'ml' || id.indexOf('ml.') === 0) { return 'ml'; }
+        if (cat === 'deep-learning' || cat === 'dl' || id.indexOf('dl.') === 0) { return 'dl'; }
+        if (cat === 'genai' || cat === 'ai' || id.indexOf('genai.') === 0 || id.indexOf('llm.') === 0) { return 'ai'; }
+        if (cat === 'web' || cat === 'forge' || id.indexOf('web.') === 0 || id.indexOf('forge.') === 0) { return 'forge/web'; }
+        if (cat === 'graph' || id.indexOf('graph.') === 0) { return 'graph'; }
+        if (cat === 'testing' || id.indexOf('test.') === 0) { return 'testing'; }
+        if (cat === 'bundle' || id.indexOf('bundle.') === 0) { return 'bundle'; }
+        return 'all';
+      }
+
+      var allEntries = [];
+      var activeCategory = 'all';
+      var searchText = '';
+
+      function el(tag, attrs, children) {
+        var node = document.createElement(tag);
+        if (attrs) {
+          Object.keys(attrs).forEach(function (k) {
+            if (k === 'className') { node.className = attrs[k]; }
+            else if (k === 'textContent') { node.textContent = attrs[k]; }
+            else if (k.indexOf('on') === 0 && typeof attrs[k] === 'function') {
+              node.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
+            } else {
+              node.setAttribute(k, attrs[k]);
+            }
+          });
+        }
+        if (children) {
+          children.forEach(function (ch) {
+            if (typeof ch === 'string') { node.appendChild(document.createTextNode(ch)); }
+            else if (ch) { node.appendChild(ch); }
+          });
+        }
+        return node;
+      }
+
+      function renderChips() {
+        var host = document.getElementById('hub-chips');
+        host.textContent = '';
+        CATEGORIES.forEach(function (cat) {
+          var btn = el('button', {
+            type: 'button',
+            className: 'hub-chip',
+            'aria-pressed': activeCategory === cat.key ? 'true' : 'false',
+            textContent: cat.label,
+            onClick: function () {
+              activeCategory = cat.key;
+              renderChips();
+              renderCards();
+            }
+          });
+          host.appendChild(btn);
+        });
+      }
+
+      function matches(entry) {
+        if (activeCategory !== 'all' && normalizeCategory(entry) !== activeCategory) {
+          return false;
+        }
+        if (!searchText) { return true; }
+        var haystack = [
+          entry.id,
+          entry.name,
+          entry.alias,
+          (entry.aliases || []).join(' '),
+          (entry.stars || []).join(' '),
+          entry.description,
+          entry.category,
+          (entry.capabilities || []).join(' ')
+        ].join(' ').toLowerCase();
+        return haystack.indexOf(searchText) !== -1;
+      }
+
+      function renderCards() {
+        var grid = document.getElementById('hub-grid');
+        var empty = document.getElementById('hub-empty');
+        var count = document.getElementById('hub-count');
+        grid.textContent = '';
+
+        var filtered = allEntries.filter(matches);
+        count.textContent = filtered.length + (filtered.length === 1 ? ' entry' : ' entries');
+        empty.hidden = filtered.length > 0;
+
+        filtered.forEach(function (entry) {
+          var isPlanned = Boolean(entry.planned);
+          var card = el('article', { className: 'neb-card' + (isPlanned ? ' is-planned' : '') });
+
+          card.appendChild(el('div', { className: 'neb-head' }, [
+            el('h3', { className: 'neb-id', textContent: entry.id }),
+            el('span', { className: 'neb-ver', textContent: isPlanned ? 'planned' : ('v' + (entry.version || '1.0.0')) })
+          ]));
+
+          card.appendChild(el('p', { className: 'neb-name', textContent: entry.name || entry.id }));
+          card.appendChild(el('p', { className: 'neb-desc', textContent: entry.description || '' }));
+
+          // Honest status, license & capability pills
+          var pills = el('div', { className: 'pill-row' });
+          if (isPlanned) {
+            pills.appendChild(el('span', { className: 'pill pill-muted', textContent: 'Planned' }));
+          } else {
+            pills.appendChild(el('span', { className: 'pill pill-solid', textContent: 'Pure-ERA' }));
+            if (entry.experimental) {
+              pills.appendChild(el('span', { className: 'pill pill-outline', textContent: 'Experimental subset' }));
+            }
+            if (!entry.artifacts || !entry.artifacts.length) {
+              pills.appendChild(el('span', { className: 'pill pill-muted', textContent: 'Local package' }));
+            }
+            if (entry.id === 'num.numpy') {
+              pills.appendChild(el('span', { className: 'pill pill-outline', textContent: 'Native OpenBLAS (Linux/macOS)' }));
+            }
+          }
+          if (entry.license) {
+            pills.appendChild(el('span', { className: 'pill', textContent: 'License: ' + entry.license }));
+          }
+          (entry.capabilities || []).forEach(function (cap) {
+            pills.appendChild(el('span', { className: 'pill pill-muted', textContent: cap }));
+          });
+          card.appendChild(pills);
+
+          // Exported Stars & aliases
+          var shortAliases = (entry.aliases || []).filter(function (a) { return a && a !== entry.alias; });
+          var metaText = [];
+          if (entry.stars && entry.stars.length) {
+            metaText.push('Stars: ' + entry.stars.slice(0, 3).join(', '));
+          }
+          if (shortAliases.length) {
+            metaText.push('Short: ' + shortAliases.join(', '));
+          }
+          if (metaText.length) {
+            card.appendChild(el('p', { className: 'neb-meta', textContent: metaText.join(' · ') }));
+          }
+
+          // Command box (real CLI syntax for available entries, honest note for planned)
+          var alias = entry.alias || (entry.aliases && entry.aliases[0]) || entry.id;
+          var cmd = 'era load ' + alias;
+          if (!isPlanned) {
+            var copyBtn = el('button', {
+              type: 'button',
+              className: 'copy-btn',
+              textContent: 'Copy',
+              'aria-label': 'Copy ' + cmd,
+              onClick: function () {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                  navigator.clipboard.writeText(cmd).then(function () {
+                    copyBtn.textContent = 'Copied';
+                    setTimeout(function () { copyBtn.textContent = 'Copy'; }, 1400);
+                  });
+                }
+              }
+            });
+            card.appendChild(el('div', { className: 'neb-cmd' }, [
+              el('code', { textContent: cmd }),
+              copyBtn
+            ]));
+          } else {
+            card.appendChild(el('div', { className: 'neb-cmd' }, [
+              el('code', { textContent: '# Not yet published' })
+            ]));
+          }
+
+          grid.appendChild(card);
+        });
+      }
+
+      function applyCatalog(entries, offline) {
+        allEntries = entries;
+        var localCount = entries.filter(function (n) { return !n.planned; }).length;
+        document.getElementById('hub-source-banner').textContent =
+          (offline ? 'Offline snapshot' : 'Source catalog') + ' · ' + localCount +
+          ' local packages · ' + (entries.length - localCount) + ' planned. Commands require the matching EDK or local sources.';
+        renderCards();
+      }
+
+      function loadCatalog() {
+        fetch('nebulae/catalog.json', { cache: 'no-cache' })
+          .then(function (r) {
+            if (!r.ok) { throw new Error('HTTP ' + r.status); }
+            return r.json();
+          })
+          .then(function (data) {
+            applyCatalog(data.nebulae.concat(data.planned || []), false);
+          })
+          .catch(function () {
+            var fallback = document.createElement('script');
+            fallback.src = 'nebulae/offline.js';
+            fallback.onload = function () { applyCatalog(window.eraOfflineCatalog, true); };
+            fallback.onerror = function () {
+              document.getElementById('hub-source-banner').textContent = 'Catalog unavailable. Reopen the hub with the nebulae folder present.';
+            };
+            document.head.appendChild(fallback);
+          });
+      }
+
+      document.getElementById('hub-search').addEventListener('input', function (ev) {
+        searchText = String(ev.target.value || '').trim().toLowerCase();
+        renderCards();
+      });
+
+      renderChips();
+      loadCatalog();
+    })();
+  </script>
+</body>
+</html>
