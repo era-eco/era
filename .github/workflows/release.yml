@@ -261,17 +261,8 @@ jobs:
             Pop-Location
           }
 
-          $trialDir = Join-Path $testRoot 'trial'
-          New-Item -ItemType Directory -Path $trialDir -Force | Out-Null
-          Copy-Item -LiteralPath "$bundle\examples\trial\csv_report.era" -Destination $trialDir -Force
-          Copy-Item -LiteralPath "$bundle\examples\trial\orders.csv" -Destination $trialDir -Force
-          Push-Location -LiteralPath $trialDir
-          try {
-            & $era run csv_report.era
-            if ($LASTEXITCODE -ne 0) { throw "Trial starter kit csv_report.era failed" }
-          } finally {
-            Pop-Location
-          }
+          & "$env:GITHUB_WORKSPACE/scripts/verify-trial.ps1" -Bundle $bundle -WorkDir (Join-Path $testRoot 'trial')
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CSV verification failed" }
 
           $installedDir = Join-Path $testRoot 'installed-era'
           & "$bundle\setup.cmd" --dir $installedDir --no-env --no-shortcut --non-interactive

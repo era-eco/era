@@ -60,6 +60,62 @@ namespace Era.M1.Tests
             return text.Replace("\r\n", "\n");
         }
 
+        [Test]
+        public void TrialReport_ValidatesRowsAndComputesExactProductTotals()
+        {
+            using (var ws = new TempWorkspace())
+            {
+                string trial = Path.Combine(TestToolRunner.FindRepoRoot(), "examples", "trial");
+                File.Copy(Path.Combine(trial, "csv_report.era"), ws.PathOf("csv_report.era"));
+                ToolResult check = TestToolRunner.RunTool("era", ws.Root, "check", "--strict", "csv_report.era");
+                Assert.Equal(0, check.ExitCode, check.StdErr);
+                ToolResult build = TestToolRunner.RunTool("era", ws.Root, "build", "csv_report.era", "-o", "report.erab");
+                Assert.Equal(0, build.ExitCode, build.StdErr);
+
+                const string header = "product,units,price_cents\n";
+                CheckReport(ws, File.ReadAllText(Path.Combine(trial, "orders.csv")), 5, "58", "$450.00 (45000 cents)", "Backpack ($135.00)");
+                CheckReport(ws, File.ReadAllText(Path.Combine(trial, "orders_week2.csv")), 5, "58", "$673.50 (67350 cents)", "Headphones ($178.00)");
+                CheckReport(ws, header, 0, "0", "$0.00 (0 cents)", "none");
+                CheckReport(ws, header + "Sample,50000,50000", 1, "50000", "$25000000.00 (2500000000 cents)", "Sample ($25000000.00)");
+                CheckReport(ws, header + "Pen,1,600\nBook,1,1000\nPen,1,600", 3, "3", "$22.00 (2200 cents)", "Pen ($12.00)");
+                CheckReport(ws, header + "\"A,B\",0,1\nZero,2,0", 2, "2", "$0.00 (0 cents)", "A,B ($0.00)");
+                CheckReport(ws, header + "Max,1,9223372036854775807", 1, "1", "$92233720368547758.07 (9223372036854775807 cents)", "Max ($92233720368547758.07)");
+
+                CheckRejected(ws, "", "row 1: missing header");
+                CheckRejected(ws, "product,price_cents,units\nPen,12,2", "row 1: expected header");
+                CheckRejected(ws, header + "Pen,1,200\nMug,3", "row 3: expected product,units,price_cents");
+                CheckRejected(ws, header + "Mug,1,20,extra", "row 2: expected product,units,price_cents");
+                CheckRejected(ws, header + "  ,1,5", "row 2: missing product");
+                CheckRejected(ws, header + "Mug,1,", "row 2: price_cents");
+                CheckRejected(ws, header + "Mug,abc,2", "row 2: units");
+                CheckRejected(ws, header + "Return,-1,750", "row 2: units cannot be negative");
+                CheckRejected(ws, header + "Item,1,-50", "row 2: price_cents cannot be negative");
+                CheckRejected(ws, header + "Item,9223372036854775808,0", "row 2: units");
+                CheckRejected(ws, header + "Item,2,9223372036854775807", "row 2: total revenue");
+                CheckRejected(ws, header + "Item,1,9223372036854775807\nItem,1,1", "row 3: total revenue");
+                CheckRejected(ws, header + "Item,9223372036854775807,0\nItem,1,0", "row 3: total units");
+            }
+        }
+
+        private static void CheckReport(TempWorkspace ws, string csv, int count, string units, string revenue, string top)
+        {
+            ws.WriteFile("orders.csv", csv);
+            ToolResult run = TestToolRunner.RunTool("era", ws.Root, "report.erab");
+            Assert.Equal(0, run.ExitCode, run.StdErr);
+            Assert.Equal("=== Order Report: orders.csv ===\nRows:          " + count +
+                "\nTotal units:   " + units + "\nTotal revenue: " + revenue +
+                "\nTop product:   " + top + "\n", NormalizeLines(run.StdOut), csv);
+        }
+
+        private static void CheckRejected(TempWorkspace ws, string csv, string reason)
+        {
+            ws.WriteFile("orders.csv", csv);
+            ToolResult run = TestToolRunner.RunTool("era", ws.Root, "report.erab");
+            Assert.True(run.ExitCode != 0, "Expected failure for " + csv);
+            Assert.Equal("", run.StdOut, "No partial report on failure");
+            Assert.Contains("orders.csv " + reason, run.StdErr, run.StdErr);
+        }
+
         private static void AssertValidErabFile(string erabPath)
         {
             Assert.True(File.Exists(erabPath), "Expected .erab file at " + erabPath);

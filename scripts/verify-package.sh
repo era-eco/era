@@ -3,6 +3,7 @@
 set -euo pipefail
 
 archive="${1:?Expected a release .tar.gz archive}"
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ERA package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 tar -xzf "$archive" -C "$work"
@@ -146,18 +147,8 @@ PY
     echo "5/5 beginner diagnostic parity checks passed"
 fi
 
-# Check 3: Trial starter kit smoke test
-if [ -f "$bundle/examples/trial/csv_report.era" ]; then
-    mkdir -p "$work/trial"
-    cp "$bundle/examples/trial/csv_report.era" "$work/trial/"
-    cp "$bundle/examples/trial/orders.csv" "$work/trial/"
-    (
-        cd "$work/trial"
-        trial_out="$("$era" run csv_report.era)"
-        test -n "$trial_out"
-    )
-    echo "Trial starter kit smoke test passed"
-fi
+# Check 3: Share the exact report and rejection fixtures with Windows release CI.
+pwsh -NoProfile -File "$script_dir/verify-trial.ps1" -Bundle "$bundle" -WorkDir "$work/trial"
 
 # Check 4: One-step setup.sh & uninstall.sh smoke test
 test -x "$bundle/setup.sh"

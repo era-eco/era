@@ -1,46 +1,81 @@
 use Io
+use System
+use Collections
 use era.data
 
-function formatUsd using int totalCents returns String {
-    int dollars = totalCents / 100;
-    int cents = totalCents % 100;
-    if cents < 10 {
+function formatUsd using long totalCents returns String {
+    long dollars = totalCents / 100L;
+    long cents = totalCents % 100L;
+    if cents < 10L {
         return "$" + dollars + ".0" + cents;
     }
     return "$" + dollars + "." + cents;
 }
 
+function readAmount using String raw, String field and int rowNumber returns long {
+    String value = raw.trim();
+    if !Convert.isLong(value) {
+        fail "orders.csv row " + rowNumber + ": " + field + " must be a whole number in range.";
+    }
+    long amount = Convert.parseLong(value);
+    if amount < 0L {
+        fail "orders.csv row " + rowNumber + ": " + field + " cannot be negative.";
+    }
+    return amount;
+}
+
 function main {
     String text = File.readText("orders.csv");
     List of List of String rows = Csv.parse(text);
-
-    int rowCount = 0;
-    int totalUnits = 0;
-    int totalRevenueCents = 0;
-    String topProduct = "none";
-    int topRevenueCents = -1;
-
-    int i = 1;
-    loop (i < rows.size) {
-        List of String row = rows.get(i);
-        if row.size >= 3 {
-            String product = row.get(0);
-            int units = Integer.parse(row.get(1));
-            int priceCents = Integer.parse(row.get(2));
-            int revenueCents = units * priceCents;
-
-            rowCount = rowCount + 1;
-            totalUnits = totalUnits + units;
-            totalRevenueCents = totalRevenueCents + revenueCents;
-
-            if revenueCents > topRevenueCents {
-                topRevenueCents = revenueCents;
-                topProduct = product;
-            }
-        }
-        i = i + 1;
+    if rows.size == 0 {
+        fail "orders.csv row 1: missing header product,units,price_cents.";
+    }
+    List of String header = rows.get(0);
+    if header.size != 3 || header.get(0) != "product" || header.get(1) != "units" || header.get(2) != "price_cents" {
+        fail "orders.csv row 1: expected header product,units,price_cents.";
     }
 
+    long maxValue = 9223372036854775807L;
+    long totalUnits = 0L;
+    long totalRevenueCents = 0L;
+    StringMap<long> revenueByProduct = new StringMap<long>();
+    String topProduct = "none";
+    long topRevenueCents = -1L;
+
+    loop i from 1 until rows.size {
+        List of String row = rows.get(i);
+        int rowNumber = i + 1;
+        if row.size != 3 {
+            fail "orders.csv row " + rowNumber + ": expected product,units,price_cents.";
+        }
+        String product = row.get(0).trim();
+        if product == "" {
+            fail "orders.csv row " + rowNumber + ": missing product.";
+        }
+        long units = readAmount(row.get(1), "units", rowNumber);
+        long priceCents = readAmount(row.get(2), "price_cents", rowNumber);
+
+        // Bound the multiplication and both running totals before doing arithmetic.
+        if units > maxValue - totalUnits {
+            fail "orders.csv row " + rowNumber + ": total units exceed the 64-bit limit.";
+        }
+        if units > 0L && priceCents > (maxValue - totalRevenueCents) / units {
+            fail "orders.csv row " + rowNumber + ": total revenue exceeds the 64-bit limit.";
+        }
+        long revenueCents = units * priceCents;
+        totalUnits = totalUnits + units;
+        totalRevenueCents = totalRevenueCents + revenueCents;
+
+        // Nonnegative product totals can never exceed the checked report total.
+        long productCents = revenueByProduct.getOrDefault(product, 0L) + revenueCents;
+        revenueByProduct.put(product, productCents);
+        if productCents > topRevenueCents {
+            topRevenueCents = productCents;
+            topProduct = product;
+        }
+    }
+
+    int rowCount = rows.size - 1;
     print "=== Order Report: orders.csv ===";
     print "Rows:          " + rowCount;
     print "Total units:   " + totalUnits;

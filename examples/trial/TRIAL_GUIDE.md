@@ -44,6 +44,10 @@ Confirm you see:
 - `era check --strict csv_report.era` exits `0` with zero warnings and zero errors.
 - `era run csv_report.era` prints the summary report for `orders.csv` (5 rows, 58 total units, `$450.00` total revenue, top product `Backpack` at `$135.00`).
 
+The report expects the header `product,units,price_cents` and three fields per record. Product names are trimmed and case-sensitive. Units and prices must be nonnegative whole numbers. Returns are outside this example. Values and accumulated totals must fit signed 64-bit integers. An input error stops the report and identifies the CSV record, counting the header as row 1.
+
+The top product is ranked by combined revenue across all its orders. In a tie, the first product to reach the winning total keeps first place. A header without orders yields zero totals and no top product.
+
 ---
 
 ## Task 2 — Self-Repair (Unaided)
