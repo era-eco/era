@@ -38,6 +38,7 @@ namespace Era.M1.Loader
 
     public sealed class CosmosInstallOptions
     {
+        public string ProjectAlias;
         public bool Frozen;
         public bool Offline;
         public bool NoExperimental;
@@ -247,7 +248,9 @@ namespace Era.M1.Loader
                 o.Set("path", IndexEntry.Path ?? string.Empty);
                 o.Set("activeAdapter", IndexEntry.Adapter ?? string.Empty);
             }
-            o.Set("loadCommand", NebulaCatalog.GetLoadHint(Id ?? Query));
+            bool planned = !Installed && CatalogEntry != null && CatalogEntry.Planned;
+            o.Set("planned", planned);
+            if (!planned) o.Set("loadCommand", NebulaCatalog.GetLoadHint(Id ?? Query));
             return o;
         }
     }
@@ -601,10 +604,7 @@ namespace Era.M1.Loader
         public static string ResolveProjectRoot(string projectDir, bool createIfMissing)
         {
             string baseDir = string.IsNullOrEmpty(projectDir) ? Directory.GetCurrentDirectory() : Path.GetFullPath(projectDir);
-            if (File.Exists(CosmosPathResolver.GetProjectManifestPath(baseDir)) ||
-                File.Exists(CosmosPathResolver.GetProjectIndexPath(baseDir)) ||
-                File.Exists(CosmosPathResolver.GetLegacyProjectManifestPath(baseDir)) ||
-                File.Exists(CosmosPathResolver.GetLegacyProjectIndexPath(baseDir)))
+            if (CosmosPathResolver.HasProjectMarker(baseDir))
             {
                 return baseDir;
             }
@@ -630,6 +630,47 @@ namespace Era.M1.Loader
                 manifest.Name = "era-project";
             }
             return manifest;
+        }
+
+        // The loader must work without a compiler assembly. Exclude language keywords and
+        // standard modules that would be consumed before the project index is consulted.
+        private static readonly HashSet<string> ReservedImports = new HashSet<string>((
+            "as function using and returns return print int long float double bool byte short char void end true false " +
+            "if else loop for while break continue list type set new null use static const try catch finally throw " +
+            "throws fail public private protected interface implements enum extends abstract override super final match " +
+            "class async await package import own move borrow with era system io collections errors math stream time " +
+            "types regex logging security compiler csv json xml ini toml http_codec cli graph itertools matrix path " +
+            "stats test text validate").Split(' '), StringComparer.OrdinalIgnoreCase);
+
+        private static void ValidateAlias(string alias, string id, CosmosProjectIndex index)
+        {
+            if (string.IsNullOrEmpty(alias) || !System.Text.RegularExpressions.Regex.IsMatch(alias, @"\A[A-Za-z_][A-Za-z0-9_]*\z"))
+                throw new CosmosUsageException("Invalid project alias '" + alias + "'. Use a single ERA identifier.");
+            if (ReservedImports.Contains(alias))
+                throw new CosmosUsageException("Project alias '" + alias + "' is reserved by ERA.");
+            NebulaCatalogEntry known;
+            NebulaBundle group;
+            if ((NebulaCatalog.TryResolve(alias, out known) && known.Id != id) ||
+                (known == null && NebulaCatalog.TryGetBundle(alias, out group)))
+                throw new CosmosUsageException("Project alias '" + alias + "' conflicts with a catalog name.");
+            foreach (CosmosIndexEntry entry in index.Nebulae)
+            {
+                if (entry.Id == id) continue;
+                if (entry.MatchesName(alias) || entry.ResolveStarPath(alias) != null)
+                    throw new CosmosUsageException("Project alias '" + alias + "' conflicts with '" + entry.Id + "'.");
+            }
+        }
+
+        private static void BindAliases(CosmosProjectManifest manifest, CosmosProjectIndex index)
+        {
+            index.ProjectAliases.Clear();
+            foreach (var pair in manifest.Aliases)
+            {
+                if (!manifest.Nebulae.ContainsKey(pair.Value))
+                    throw new CosmosUsageException("Project alias '" + pair.Key + "' refers to an undeclared package.");
+                ValidateAlias(pair.Key, pair.Value, index);
+                index.ProjectAliases.Add(pair.Key, pair.Value);
+            }
         }
 
         public static CosmosLockfile LoadLockfile(string projectRoot)
@@ -746,6 +787,16 @@ namespace Era.M1.Loader
             }
 
             string canonicalId = ResolveCanonicalOrCustomId(requestedName, sourceOverride, projectRoot, spaceHome, opts.ExtraSourceDirs);
+            if (opts.ProjectAlias != null)
+            {
+                if (opts.Global) throw new CosmosUsageException("'as' is project-local and cannot be combined with --global.");
+                ValidateAlias(opts.ProjectAlias, canonicalId, index);
+                string bound;
+                if (projectManifest.Aliases.TryGetValue(opts.ProjectAlias, out bound) && bound != canonicalId)
+                    throw new CosmosUsageException("Project alias '" + opts.ProjectAlias + "' already refers to '" + bound + "'.");
+                if (opts.Frozen && bound == null)
+                    throw new CosmosUsageException("--frozen cannot add a new project alias.");
+            }
 
             if (opts.Frozen)
             {
@@ -805,24 +856,41 @@ namespace Era.M1.Loader
                 {
                     index.Save(CosmosPathResolver.GetActiveIndexPath(spaceHome));
                 }
-                else if (!opts.Frozen)
-                {
-                    projectManifest.Nebulae[rootResult.Manifest.Id] = constraint;
-                    if (!string.IsNullOrEmpty(opts.Adapter))
-                    {
-                        projectManifest.Adapters[rootResult.Manifest.Id] = opts.Adapter;
-                    }
-                    if (!string.IsNullOrEmpty(sourceOverride))
-                    {
-                        projectManifest.Sources[rootResult.Manifest.Id] = sourceOverride;
-                    }
-                    projectManifest.Save(CosmosPathResolver.GetProjectManifestPath(projectRoot));
-                    lockfile.Save(CosmosPathResolver.GetLockfilePath(projectRoot));
-                    index.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
-                }
                 else
                 {
-                    index.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
+                    if (!opts.Frozen)
+                    {
+                        projectManifest.Nebulae[rootResult.Manifest.Id] = constraint;
+                        if (opts.ProjectAlias != null)
+                            projectManifest.Aliases[opts.ProjectAlias] = rootResult.Manifest.Id;
+                    }
+                    BindAliases(projectManifest, index);
+                    if (CosmosPathResolver.UsesSpaceCosmosLayout(projectRoot))
+                    {
+                        foreach (CosmosInstallResult installed in installedMap.Values)
+                        {
+                            string storeDir = CosmosPathResolver.GetInstallDirectory(spaceHome, installed.Manifest.Id, installed.Manifest.Version);
+                            MirrorNebulaToProjectSpace(storeDir, projectRoot, installed.Manifest.Id, installed.Manifest.Version);
+                        }
+                    }
+                    if (!opts.Frozen)
+                    {
+                        if (!string.IsNullOrEmpty(opts.Adapter))
+                        {
+                            projectManifest.Adapters[rootResult.Manifest.Id] = opts.Adapter;
+                        }
+                        if (!string.IsNullOrEmpty(sourceOverride))
+                        {
+                            projectManifest.Sources[rootResult.Manifest.Id] = sourceOverride;
+                        }
+                        projectManifest.Save(CosmosPathResolver.GetWriteProjectManifestPath(projectRoot));
+                        lockfile.Save(CosmosPathResolver.GetWriteLockfilePath(projectRoot));
+                        index.Save(CosmosPathResolver.GetWriteProjectIndexPath(projectRoot));
+                    }
+                    else
+                    {
+                        index.Save(CosmosPathResolver.GetWriteProjectIndexPath(projectRoot));
+                    }
                 }
             }
 
@@ -1742,6 +1810,8 @@ namespace Era.M1.Loader
                 manifest.Nebulae.Remove(targetId);
                 manifest.Adapters.Remove(targetId);
                 manifest.Sources.Remove(targetId);
+                foreach (string alias in new List<string>(manifest.Aliases.Keys))
+                    if (manifest.Aliases[alias] == targetId) manifest.Aliases.Remove(alias);
 
                 var purgePaths = new List<string>();
                 for (int i = 0; i < toRemove.Count; i++)
@@ -1756,9 +1826,23 @@ namespace Era.M1.Loader
                     index.Remove(remId);
                 }
 
-                manifest.Save(CosmosPathResolver.GetProjectManifestPath(projectRoot));
-                lockfile.Save(CosmosPathResolver.GetLockfilePath(projectRoot));
-                index.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
+                BindAliases(manifest, index);
+                manifest.Save(CosmosPathResolver.GetWriteProjectManifestPath(projectRoot));
+                lockfile.Save(CosmosPathResolver.GetWriteLockfilePath(projectRoot));
+                index.Save(CosmosPathResolver.GetWriteProjectIndexPath(projectRoot));
+
+                if (CosmosPathResolver.UsesSpaceCosmosLayout(projectRoot))
+                {
+                    string projectNebulaeDir = CosmosPathResolver.GetProjectNebulaeDirectory(projectRoot);
+                    for (int i = 0; i < toRemove.Count; i++)
+                    {
+                        string mirroredIdDir = Path.Combine(projectNebulaeDir, toRemove[i]);
+                        if (Directory.Exists(mirroredIdDir))
+                        {
+                            TryDeleteDirectory(mirroredIdDir);
+                        }
+                    }
+                }
 
                 if (opts.Purge)
                 {
@@ -1912,9 +1996,22 @@ namespace Era.M1.Loader
                     syncResult.SyncedIds.Add(entry.Id);
                 }
 
+                BindAliases(projectManifest, index);
                 if (!opts.DryRun)
                 {
-                    index.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
+                    if (CosmosPathResolver.UsesSpaceCosmosLayout(projectRoot))
+                    {
+                        for (int i = 0; i < lockfile.Entries.Count; i++)
+                        {
+                            CosmosLockEntry entry = lockfile.Entries[i];
+                            string installDir = CosmosPathResolver.GetInstallDirectory(spaceHome, entry.Id, entry.Version);
+                            if (Directory.Exists(installDir))
+                            {
+                                MirrorNebulaToProjectSpace(installDir, projectRoot, entry.Id, entry.Version);
+                            }
+                        }
+                    }
+                    index.Save(CosmosPathResolver.GetWriteProjectIndexPath(projectRoot));
                 }
                 return syncResult;
             }
@@ -1966,10 +2063,19 @@ namespace Era.M1.Loader
             }
             syncResult.SyncedIds.Sort(StringComparer.Ordinal);
 
+            BindAliases(projectManifest, newIndex);
             if (!opts.DryRun)
             {
-                newLockfile.Save(CosmosPathResolver.GetLockfilePath(projectRoot));
-                newIndex.Save(CosmosPathResolver.GetProjectIndexPath(projectRoot));
+                if (CosmosPathResolver.UsesSpaceCosmosLayout(projectRoot))
+                {
+                    foreach (CosmosInstallResult installed in installedMap.Values)
+                    {
+                        string storeDir = CosmosPathResolver.GetInstallDirectory(spaceHome, installed.Manifest.Id, installed.Manifest.Version);
+                        MirrorNebulaToProjectSpace(storeDir, projectRoot, installed.Manifest.Id, installed.Manifest.Version);
+                    }
+                }
+                newLockfile.Save(CosmosPathResolver.GetWriteLockfilePath(projectRoot));
+                newIndex.Save(CosmosPathResolver.GetWriteProjectIndexPath(projectRoot));
             }
             return syncResult;
         }
@@ -2001,6 +2107,8 @@ namespace Era.M1.Loader
                 {
                     NebulaCatalogEntry cat;
                     string id = NebulaCatalog.TryResolve(names[i], out cat) ? cat.Id : names[i];
+                    string aliasId;
+                    if (manifest.Aliases.TryGetValue(names[i], out aliasId)) id = aliasId;
                     if (!manifest.Nebulae.ContainsKey(id))
                     {
                         if (!NebulaCatalog.IsKnownName(names[i]))
@@ -2053,6 +2161,9 @@ namespace Era.M1.Loader
                         item.Direct = manifest.Nebulae.ContainsKey(e.Id);
                         item.Global = false;
                         item.Aliases = new List<string>(e.Aliases ?? new List<string>());
+                        foreach (var pair in idx.ProjectAliases)
+                            if (pair.Value == e.Id && !item.Aliases.Exists(a => string.Equals(a, pair.Key, StringComparison.OrdinalIgnoreCase)))
+                                item.Aliases.Add(pair.Key);
                         items.Add(item);
                         seen.Add(e.Id);
                     }
@@ -2654,10 +2765,11 @@ namespace Era.M1.Loader
 
         /// <summary>
         /// Migrates a project or package directory from legacy Space filenames and keys
-        /// (era.space.json, era.space.lock, .era/space/index.json, space.json) to Cosmos/Nebula names
-        /// (era.cosmos.json, era.cosmos.lock, .era/cosmos/index.json, nebula.json) and rewrites
-        /// "exports" -> "stars", "spaces" -> "nebulae", and "space-abi-1" -> "nebula-abi-1".
-        /// Refuses to overwrite any destination file that already exists.
+        /// (era.space.json, era.space.lock, .era/space/index.json, space.json) and/or
+        /// previous root Cosmos files (era.cosmos.json, era.cosmos.lock, .era/cosmos/index.json)
+        /// into the unified .space/cosmos/ layout (.space/cosmos/cosmos.json, cosmos.lock, index.json)
+        /// and nebula.json, rewriting "exports" -> "stars", "spaces" -> "nebulae", and
+        /// "space-abi-1" -> "nebula-abi-1". Refuses to overwrite any destination file that already exists.
         /// </summary>
         public static CosmosMigrateResult Migrate(string targetDirectory, bool dryRun)
         {
@@ -2676,36 +2788,22 @@ namespace Era.M1.Loader
             using (CosmosDeprecation.BeginSuppressScope())
             {
                 var plan = new List<MigrationPlanItem>();
+                var conflicts = new List<string>();
 
+                string destProj = CosmosPathResolver.GetProjectManifestPath(root);
+                string prevProj = CosmosPathResolver.GetPreviousProjectManifestPath(root);
                 string legacyProj = CosmosPathResolver.GetLegacyProjectManifestPath(root);
-                if (File.Exists(legacyProj))
-                {
-                    var item = new MigrationPlanItem();
-                    item.FromPath = legacyProj;
-                    item.ToPath = CosmosPathResolver.GetProjectManifestPath(root);
-                    item.Kind = "project";
-                    plan.Add(item);
-                }
+                AddProjectFileMigration(plan, conflicts, legacyProj, prevProj, destProj, "project");
 
+                string destLock = CosmosPathResolver.GetLockfilePath(root);
+                string prevLock = CosmosPathResolver.GetPreviousLockfilePath(root);
                 string legacyLock = CosmosPathResolver.GetLegacyLockfilePath(root);
-                if (File.Exists(legacyLock))
-                {
-                    var item = new MigrationPlanItem();
-                    item.FromPath = legacyLock;
-                    item.ToPath = CosmosPathResolver.GetLockfilePath(root);
-                    item.Kind = "lockfile";
-                    plan.Add(item);
-                }
+                AddProjectFileMigration(plan, conflicts, legacyLock, prevLock, destLock, "lockfile");
 
+                string destIndex = CosmosPathResolver.GetProjectIndexPath(root);
+                string prevIndex = CosmosPathResolver.GetPreviousProjectIndexPath(root);
                 string legacyIndex = CosmosPathResolver.GetLegacyProjectIndexPath(root);
-                if (File.Exists(legacyIndex))
-                {
-                    var item = new MigrationPlanItem();
-                    item.FromPath = legacyIndex;
-                    item.ToPath = CosmosPathResolver.GetProjectIndexPath(root);
-                    item.Kind = "index";
-                    plan.Add(item);
-                }
+                AddProjectFileMigration(plan, conflicts, legacyIndex, prevIndex, destIndex, "index");
 
                 var legacyManifests = new List<string>();
                 CollectLegacyNebulaManifests(root, legacyManifests);
@@ -2722,10 +2820,9 @@ namespace Era.M1.Loader
                 }
 
                 // Refuse to overwrite ANY destination file that already exists (atomic pre-flight check).
-                var conflicts = new List<string>();
                 for (int i = 0; i < plan.Count; i++)
                 {
-                    if (File.Exists(plan[i].ToPath))
+                    if (File.Exists(plan[i].ToPath) && !conflicts.Contains(plan[i].ToPath))
                     {
                         conflicts.Add(plan[i].ToPath);
                     }
@@ -2755,13 +2852,9 @@ namespace Era.M1.Loader
                         File.Delete(item.FromPath);
                         if (item.Kind == "index")
                         {
-                            string oldIndexDir = Path.GetDirectoryName(item.FromPath);
-                            if (!string.IsNullOrEmpty(oldIndexDir) &&
-                                Directory.Exists(oldIndexDir) &&
-                                Directory.GetFileSystemEntries(oldIndexDir).Length == 0)
-                            {
-                                TryDeleteDirectory(oldIndexDir);
-                            }
+                            RemoveIfEmpty(Path.GetDirectoryName(item.FromPath));
+                            string eraDir = Path.Combine(root, CosmosPathResolver.ProjectEraDirectory);
+                            RemoveIfEmpty(eraDir);
                         }
                     }
 
@@ -2774,6 +2867,52 @@ namespace Era.M1.Loader
             }
 
             return result;
+        }
+
+        private static void AddProjectFileMigration(
+            List<MigrationPlanItem> plan,
+            List<string> conflicts,
+            string legacyPath,
+            string previousPath,
+            string destPath,
+            string kind)
+        {
+            bool hasLegacy = File.Exists(legacyPath);
+            bool hasPrevious = File.Exists(previousPath);
+            if (hasLegacy && hasPrevious)
+            {
+                if (!conflicts.Contains(previousPath))
+                {
+                    conflicts.Add(previousPath);
+                }
+                return;
+            }
+            if (hasLegacy)
+            {
+                var item = new MigrationPlanItem();
+                item.FromPath = legacyPath;
+                item.ToPath = destPath;
+                item.Kind = kind;
+                plan.Add(item);
+            }
+            else if (hasPrevious)
+            {
+                var item = new MigrationPlanItem();
+                item.FromPath = previousPath;
+                item.ToPath = destPath;
+                item.Kind = kind;
+                plan.Add(item);
+            }
+        }
+
+        private static void RemoveIfEmpty(string dirPath)
+        {
+            if (!string.IsNullOrEmpty(dirPath) &&
+                Directory.Exists(dirPath) &&
+                Directory.GetFileSystemEntries(dirPath).Length == 0)
+            {
+                TryDeleteDirectory(dirPath);
+            }
         }
 
         private static void CollectLegacyNebulaManifests(string directory, List<string> found)
@@ -2789,6 +2928,7 @@ namespace Era.M1.Loader
                 string name = Path.GetFileName(subdirs[i]);
                 if (string.Equals(name, ".git", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, ".era", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, CosmosPathResolver.ProjectSpaceDirectory, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "node_modules", StringComparison.OrdinalIgnoreCase))
@@ -3113,6 +3253,44 @@ namespace Era.M1.Loader
                 throw new CosmosManagerException("Failed to write downloaded archive '" + url + "': " + ex.Message, ex);
             }
 #endif
+        }
+
+        private static void MirrorNebulaToProjectSpace(string storeDir, string projectRoot, string id, string version)
+        {
+            if (string.IsNullOrEmpty(storeDir) || !Directory.Exists(storeDir))
+            {
+                return;
+            }
+            string destDir = CosmosPathResolver.GetProjectNebulaInstallDirectory(projectRoot, id, version);
+            if (Directory.Exists(destDir))
+            {
+                TryDeleteDirectory(destDir);
+            }
+            CopyDirectoryWithoutNative(storeDir, destDir);
+        }
+
+        private static void CopyDirectoryWithoutNative(string sourceDir, string destinationDir)
+        {
+            if (!Directory.Exists(destinationDir))
+            {
+                Directory.CreateDirectory(destinationDir);
+            }
+            string[] files = Directory.GetFiles(sourceDir);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string name = Path.GetFileName(files[i]);
+                File.Copy(files[i], Path.Combine(destinationDir, name), true);
+            }
+            string[] dirs = Directory.GetDirectories(sourceDir);
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                string name = Path.GetFileName(dirs[i]);
+                if (string.Equals(name, "native", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                CopyDirectoryWithoutNative(dirs[i], Path.Combine(destinationDir, name));
+            }
         }
 
         private static void CopyDirectory(string sourceDir, string destinationDir)

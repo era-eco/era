@@ -1,0 +1,153 @@
+use Errors
+use Collections
+
+type OlsResult {
+    double slope;
+    double intercept;
+    double rSquared;
+    List of double residValues;
+
+    OlsResult using double b1, double b0, double r2 and List of double resids throws InvalidArgumentError {
+        if resids == null {
+            throw new InvalidArgumentError("OlsResult residuals must not be null.");
+        }
+        List of double copied = new List of double();
+        loop int i = 0; i < resids.length; i++ {
+            copied.add(resids.get(i));
+        }
+        set slope = b1;
+        set intercept = b0;
+        set rSquared = r2;
+        set residValues = copied;
+    }
+
+    function predict using double x returns double {
+        return intercept + slope * x;
+    }
+
+    function residuals returns List of double {
+        List of double out = new List of double();
+        loop int i = 0; i < residValues.length; i++ {
+            out.add(residValues.get(i));
+        }
+        return out;
+    }
+
+    function summary returns String {
+        double s = _math_round(slope * 10000.0) / 10000.0;
+        double b = _math_round(intercept * 10000.0) / 10000.0;
+        double r2 = _math_round(rSquared * 10000.0) / 10000.0;
+        return "OLS(slope=" + _str_from_number(s) + ", intercept=" + _str_from_number(b) + ", r2=" + _str_from_number(r2) + ")";
+    }
+}
+
+type Statsmodels {
+    static function isAvailable returns bool {
+        return _nebula_available("data.statsmodels");
+    }
+
+    static function info returns String {
+        return _nebula_info("data.statsmodels");
+    }
+
+    static function ols using List of double xs and List of double ys returns OlsResult throws InvalidArgumentError {
+        if xs == null || ys == null {
+            throw new InvalidArgumentError("Statsmodels.ols requires non-null xs and ys.");
+        }
+        int n = xs.length;
+        if n != ys.length || n < 2 {
+            throw new InvalidArgumentError("Statsmodels.ols requires equal-length xs and ys with at least 2 points.");
+        }
+        double sumX = 0.0;
+        double sumY = 0.0;
+        loop int i = 0; i < n; i++ {
+            sumX = sumX + xs.get(i);
+            sumY = sumY + ys.get(i);
+        }
+        double meanX = sumX / n;
+        double meanY = sumY / n;
+
+        double sxx = 0.0;
+        double sxy = 0.0;
+        loop int i = 0; i < n; i++ {
+            double dx = xs.get(i) - meanX;
+            double dy = ys.get(i) - meanY;
+            sxx = sxx + dx * dx;
+            sxy = sxy + dx * dy;
+        }
+        if sxx == 0.0 {
+            throw new InvalidArgumentError("Statsmodels.ols requires non-constant xs (zero variance).");
+        }
+        double slope = sxy / sxx;
+        double intercept = meanY - slope * meanX;
+
+        double ssRes = 0.0;
+        double ssTot = 0.0;
+        List of double resids = new List of double();
+        loop int i = 0; i < n; i++ {
+            double x = xs.get(i);
+            double y = ys.get(i);
+            double pred = intercept + slope * x;
+            double r = y - pred;
+            resids.add(r);
+            ssRes = ssRes + r * r;
+            double dy = y - meanY;
+            ssTot = ssTot + dy * dy;
+        }
+        double rSquared = 1.0;
+        if ssTot == 0.0 {
+            if ssRes > 0.0 {
+                rSquared = 0.0;
+            }
+        } else {
+            rSquared = 1.0 - (ssRes / ssTot);
+        }
+        return new OlsResult(slope, intercept, rSquared, resids);
+    }
+
+    static function movingAverage using List of double values and int window returns List of double throws InvalidArgumentError {
+        if values == null {
+            throw new InvalidArgumentError("Statsmodels.movingAverage requires non-null values.");
+        }
+        if window <= 0 {
+            throw new InvalidArgumentError("Statsmodels.movingAverage requires window > 0.");
+        }
+        int n = values.length;
+        if window > n {
+            throw new InvalidArgumentError("Statsmodels.movingAverage window exceeds series length.");
+        }
+        List of double out = new List of double();
+        double rolling = 0.0;
+        loop int i = 0; i < n; i++ {
+            rolling = rolling + values.get(i);
+            if i >= window {
+                int dropIdx = i - window;
+                if dropIdx >= 0 && dropIdx < n {
+                    rolling = rolling - values.get(dropIdx);
+                }
+            }
+            if i >= window - 1 {
+                out.add(rolling / window);
+            }
+        }
+        return out;
+    }
+}
+
+type StatsModel {
+    static function isAvailable returns bool {
+        return Statsmodels.isAvailable();
+    }
+
+    static function info returns String {
+        return Statsmodels.info();
+    }
+
+    static function ols using List of double xs and List of double ys returns OlsResult throws InvalidArgumentError {
+        return Statsmodels.ols(xs, ys);
+    }
+
+    static function movingAverage using List of double values and int window returns List of double throws InvalidArgumentError {
+        return Statsmodels.movingAverage(values, window);
+    }
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "graph.networkx",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "NetworkX Graph Analytics Nebula",
+  "description": "Directed and undirected graph analytics, shortest paths, centrality, and PageRank for ERA.",
+  "license": "MIT",
+  "experimental": false,
+  "aliases": [
+    "networkx",
+    "nx"
+  ],
+  "tags": [
+    "graph",
+    "networkx",
+    "shortest-path",
+    "pagerank",
+    "analytics"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": false
+  },
+  "stars": {
+    "NetworkX": "facades/networkx.era",
+    "NxGraph": "facades/networkx.era",
+    "era.nebula.graph.networkx": "facades/networkx.era"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "viz.seaborn",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "Seaborn Statistical Visualization Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): statistical SVG charts including histograms, scatter plots with trendlines, bar mean charts, and heatmaps.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "seaborn",
+    "sns"
+  ],
+  "tags": [
+    "visualization",
+    "statistics",
+    "svg",
+    "charts",
+    "seaborn"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "Seaborn": "facades/seaborn.era",
+    "Sns": "facades/seaborn.era",
+    "era.nebula.viz.seaborn": "facades/seaborn.era"
+  }
+}

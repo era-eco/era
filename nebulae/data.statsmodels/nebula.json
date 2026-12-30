@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "data.statsmodels",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "Statsmodels Statistical Modeling Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): ordinary least squares regression (OLS), predictions, residuals, R-squared, and moving averages.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "statsmodels",
+    "sm"
+  ],
+  "tags": [
+    "data",
+    "statistics",
+    "regression",
+    "ols",
+    "statsmodels"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "Statsmodels": "facades/statsmodels.era",
+    "StatsModel": "facades/statsmodels.era",
+    "era.nebula.data.statsmodels": "facades/statsmodels.era"
+  }
+}

@@ -1,0 +1,210 @@
+use Errors
+use Collections
+
+type Polynomial {
+    List of double coeffs;
+
+    Polynomial using List of double coefficients throws InvalidArgumentError {
+        if coefficients == null {
+            throw new InvalidArgumentError("Polynomial coefficients must not be null.");
+        }
+        List of double copied = new List of double();
+        int lastNonZero = -1;
+        loop int i = 0; i < coefficients.length; i++ {
+            double c = coefficients.get(i);
+            copied.add(c);
+            if c != 0.0 {
+                lastNonZero = i;
+            }
+        }
+        List of double trimmed = new List of double();
+        if lastNonZero < 0 {
+            trimmed.add(0.0);
+        } else {
+            loop int j = 0; j <= lastNonZero; j++ {
+                if j < copied.length {
+                    trimmed.add(copied.get(j));
+                }
+            }
+        }
+        set coeffs = trimmed;
+    }
+
+    function degree returns int {
+        int n = coeffs.length;
+        if n == 0 {
+            return 0;
+        }
+        return n - 1;
+    }
+
+    function coeffAt using int power returns double {
+        if power < 0 || power >= coeffs.length {
+            return 0.0;
+        }
+        return coeffs.get(power);
+    }
+
+    function coefficients returns List of double {
+        List of double out = new List of double();
+        loop int i = 0; i < coeffs.length; i++ {
+            out.add(coeffs.get(i));
+        }
+        return out;
+    }
+
+    function eval using double x returns double {
+        double acc = 0.0;
+        int n = coeffs.length;
+        loop int i = n - 1; i >= 0; i-- {
+            if i >= 0 && i < n {
+                acc = acc * x + coeffs.get(i);
+            }
+        }
+        return acc;
+    }
+
+    function derivative returns Polynomial throws InvalidArgumentError {
+        List of double next = new List of double();
+        int n = coeffs.length;
+        if n <= 1 {
+            next.add(0.0);
+            return new Polynomial(next);
+        }
+        loop int i = 1; i < n; i++ {
+            double c = coeffs.get(i);
+            next.add(c * i);
+        }
+        return new Polynomial(next);
+    }
+
+    function add using Polynomial other returns Polynomial throws InvalidArgumentError {
+        if other == null {
+            throw new InvalidArgumentError("Polynomial.add requires a non-null Polynomial.");
+        }
+        int maxLen = coeffs.length;
+        if other.coeffs.length > maxLen {
+            maxLen = other.coeffs.length;
+        }
+        List of double next = new List of double();
+        loop int i = 0; i < maxLen; i++ {
+            double sum = coeffAt(i) + other.coeffAt(i);
+            next.add(sum);
+        }
+        return new Polynomial(next);
+    }
+
+    function scale using double factor returns Polynomial throws InvalidArgumentError {
+        List of double next = new List of double();
+        loop int i = 0; i < coeffs.length; i++ {
+            next.add(coeffs.get(i) * factor);
+        }
+        return new Polynomial(next);
+    }
+
+    static function formatCoeff using double val returns String {
+        double rounded = _math_round(val * 10000.0) / 10000.0;
+        if rounded == 0.0 {
+            rounded = 0.0;
+        }
+        int asInt = rounded.toInt();
+        if rounded == asInt {
+            return _str_from_int(asInt);
+        }
+        return _str_from_number(rounded);
+    }
+
+    function toString returns String {
+        int n = coeffs.length;
+        if n == 0 {
+            return "0";
+        }
+        String result = "";
+        loop int i = n - 1; i >= 0; i-- {
+            if i < 0 || i >= n {
+                continue;
+            }
+            double c = coeffs.get(i);
+            if c == 0.0 {
+                continue;
+            }
+            bool isNeg = c < 0.0;
+            double absC = c;
+            if isNeg {
+                absC = 0.0 - c;
+            }
+            String term = "";
+            if i == 0 {
+                term = Polynomial.formatCoeff(absC);
+            } else {
+                String mag = "";
+                if absC != 1.0 {
+                    mag = Polynomial.formatCoeff(absC) + "*";
+                }
+                if i == 1 {
+                    term = mag + "x";
+                } else {
+                    term = mag + "x^" + _str_from_int(i);
+                }
+            }
+            if result == "" {
+                if isNeg {
+                    result = "-" + term;
+                } else {
+                    result = term;
+                }
+            } else {
+                if isNeg {
+                    result = result + " - " + term;
+                } else {
+                    result = result + " + " + term;
+                }
+            }
+        }
+        if result == "" {
+            return "0";
+        }
+        return result;
+    }
+}
+
+type SymPy {
+    static function isAvailable returns bool {
+        return _nebula_available("num.sympy");
+    }
+
+    static function info returns String {
+        return _nebula_info("num.sympy");
+    }
+
+    static function poly using List of double coefficients returns Polynomial throws InvalidArgumentError {
+        return new Polynomial(coefficients);
+    }
+
+    static function constant using double c returns Polynomial throws InvalidArgumentError {
+        List of double coeffs = new List of double();
+        coeffs.add(c);
+        return new Polynomial(coeffs);
+    }
+
+    static function linear using double intercept and double slope returns Polynomial throws InvalidArgumentError {
+        List of double coeffs = new List of double();
+        coeffs.add(intercept);
+        coeffs.add(slope);
+        return new Polynomial(coeffs);
+    }
+}
+
+type Sym {
+    static function isAvailable returns bool {
+        return SymPy.isAvailable();
+    }
+
+    static function info returns String {
+        return SymPy.info();
+    }
+
+    static function poly using List of double coefficients returns Polynomial throws InvalidArgumentError {
+        return SymPy.poly(coefficients);
+    }
+}

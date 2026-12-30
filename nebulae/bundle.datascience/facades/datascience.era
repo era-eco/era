@@ -1,0 +1,36 @@
+use Errors
+use NumPy
+use Pandas
+use Matplotlib
+
+type DataScience {
+    static function isAvailable returns bool {
+        return _nebula_available("bundle.datascience");
+    }
+
+    static function info returns String {
+        return _nebula_info("bundle.datascience");
+    }
+
+    static function version returns String {
+        return "1.0.0";
+    }
+
+    static function components returns String {
+        return "num.numpy,data.pandas,viz.matplotlib";
+    }
+
+    static function allComponentsAvailable returns bool {
+        return NumPy.isAvailable() && Pandas.isAvailable() && MatPlot.isAvailable();
+    }
+
+    static function quickDescribe using List of double values returns String throws InvalidArgumentError, NebulaError {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("DataScience.quickDescribe requires a non-empty list of values.");
+        }
+        NDArray arr = NumPy.array(values);
+        double total = arr.sum();
+        double avg = arr.mean();
+        return "count=" + _str_from_int(arr.size) + ",sum=" + _str_from_number(total) + ",mean=" + _str_from_number(avg);
+    }
+}

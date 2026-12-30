@@ -1,0 +1,440 @@
+use Errors
+use Collections
+use Io
+
+type HttpReq {
+    String reqMethod;
+    String reqPath;
+    String reqBody;
+    StringMap<String> pathParams;
+    StringMap<String> queryParams;
+
+    HttpReq using String m, String p, String b, StringMap<String> pParams and StringMap<String> qParams {
+        String safeMethod = m;
+        if safeMethod == null {
+            safeMethod = "GET";
+        } else {
+            safeMethod = safeMethod.toUpperCase();
+        }
+        String safePath = p;
+        if safePath == null || safePath == "" {
+            safePath = "/";
+        }
+        String safeBody = b;
+        if safeBody == null {
+            safeBody = "";
+        }
+        StringMap<String> safePathParams = pParams;
+        if safePathParams == null {
+            safePathParams = new StringMap<String>();
+        }
+        StringMap<String> safeQueryParams = qParams;
+        if safeQueryParams == null {
+            safeQueryParams = new StringMap<String>();
+        }
+        set reqMethod = safeMethod;
+        set reqPath = safePath;
+        set reqBody = safeBody;
+        set pathParams = safePathParams;
+        set queryParams = safeQueryParams;
+    }
+
+    function method returns String {
+        return reqMethod;
+    }
+
+    function path returns String {
+        return reqPath;
+    }
+
+    function body returns String {
+        return reqBody;
+    }
+
+    function hasPathParam using String name returns bool {
+        if name == null {
+            return false;
+        }
+        return pathParams.containsKey(name);
+    }
+
+    function pathParam using String name returns String {
+        if name == null {
+            return "";
+        }
+        return pathParams.getOrDefault(name, "");
+    }
+
+    function hasQueryParam using String name returns bool {
+        if name == null {
+            return false;
+        }
+        return queryParams.containsKey(name);
+    }
+
+    function queryParam using String name returns String {
+        if name == null {
+            return "";
+        }
+        return queryParams.getOrDefault(name, "");
+    }
+}
+
+type HttpRes {
+    int statusCode;
+    String resContentType;
+    String resBody;
+
+    HttpRes using int status, String contentType and String bodyText {
+        String safeType = contentType;
+        if safeType == null || safeType.trim() == "" {
+            safeType = "text/plain; charset=utf-8";
+        }
+        String safeBody = bodyText;
+        if safeBody == null {
+            safeBody = "";
+        }
+        set statusCode = status;
+        set resContentType = safeType;
+        set resBody = safeBody;
+    }
+
+    function status returns int {
+        return statusCode;
+    }
+
+    function contentType returns String {
+        return resContentType;
+    }
+
+    function body returns String {
+        return resBody;
+    }
+
+    function reasonPhrase returns String {
+        if statusCode == 200 {
+            return "OK";
+        }
+        if statusCode == 201 {
+            return "Created";
+        }
+        if statusCode == 204 {
+            return "No Content";
+        }
+        if statusCode == 400 {
+            return "Bad Request";
+        }
+        if statusCode == 401 {
+            return "Unauthorized";
+        }
+        if statusCode == 403 {
+            return "Forbidden";
+        }
+        if statusCode == 404 {
+            return "Not Found";
+        }
+        if statusCode == 405 {
+            return "Method Not Allowed";
+        }
+        if statusCode == 500 {
+            return "Internal Server Error";
+        }
+        return "Status";
+    }
+
+    function toHttp11 returns String {
+        StringBuilder sb = new StringBuilder();
+        sb.append("HTTP/1.1 ");
+        sb.appendInt(statusCode);
+        sb.append(" ");
+        sb.append(reasonPhrase());
+        sb.append("\r\nContent-Type: ");
+        sb.append(resContentType);
+        sb.append("\r\nContent-Length: ");
+        sb.appendInt(resBody.length);
+        sb.append("\r\n\r\n");
+        sb.append(resBody);
+        return sb.toString();
+    }
+}
+
+interface RouteHandler {
+    function handle using HttpReq req returns HttpRes;
+}
+
+type FnRouteHandler implements RouteHandler {
+    (HttpReq) -> HttpRes callback;
+
+    FnRouteHandler using (HttpReq) -> HttpRes fn {
+        set callback = fn;
+    }
+
+    function handle using HttpReq req returns HttpRes {
+        (HttpReq) -> HttpRes fn = callback;
+        return fn(req);
+    }
+}
+
+type RouteEntry {
+    String httpMethod;
+    String pathTemplate;
+    List of String segments;
+    RouteHandler handler;
+
+    RouteEntry using String methodName, String template and RouteHandler routeHandler throws InvalidArgumentError {
+        if methodName == null || methodName.trim() == "" {
+            throw new InvalidArgumentError("RouteEntry method must not be empty.");
+        }
+        if template == null || template.trim() == "" {
+            throw new InvalidArgumentError("RouteEntry path template must not be empty.");
+        }
+        if routeHandler == null {
+            throw new InvalidArgumentError("RouteEntry handler must not be null.");
+        }
+        String normalizedTemplate = template.trim();
+        if !normalizedTemplate.startsWith("/") {
+            normalizedTemplate = "/" + normalizedTemplate;
+        }
+        set httpMethod = methodName.trim().toUpperCase();
+        set pathTemplate = normalizedTemplate;
+        set segments = Router.splitPathSegments(normalizedTemplate);
+        set handler = routeHandler;
+    }
+
+    function matchesPath using List of String actualSegments and StringMap<String> extracted returns bool {
+        if segments.length != actualSegments.length {
+            return false;
+        }
+        loop int i = 0; i < segments.length; i++ {
+            String pat = segments.get(i);
+            String act = actualSegments.get(i);
+            if pat.startsWith("{") && pat.endsWith("}") && pat.length > 2 {
+                String paramName = pat.substring(1, pat.length - 1);
+                extracted.put(paramName, act);
+            } else if pat != act {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+type RouterApp {
+    String appTitle;
+    String appVersion;
+    List of RouteEntry routes;
+
+    RouterApp using String titleText and String versionText {
+        String safeTitle = titleText;
+        if safeTitle == null || safeTitle.trim() == "" {
+            safeTitle = "ERA Router App";
+        }
+        String safeVersion = versionText;
+        if safeVersion == null || safeVersion.trim() == "" {
+            safeVersion = "1.0.0";
+        }
+        set appTitle = safeTitle;
+        set appVersion = safeVersion;
+        set routes = new List of RouteEntry();
+    }
+
+    function title returns String {
+        return appTitle;
+    }
+
+    function version returns String {
+        return appVersion;
+    }
+
+    function routeCount returns int {
+        return routes.length;
+    }
+
+    function route using String methodName, String template and RouteHandler handler returns RouterApp throws InvalidArgumentError {
+        routes.add(new RouteEntry(methodName, template, handler));
+        return this;
+    }
+
+    function get using String template and RouteHandler handler returns RouterApp throws InvalidArgumentError {
+        return route("GET", template, handler);
+    }
+
+    function post using String template and RouteHandler handler returns RouterApp throws InvalidArgumentError {
+        return route("POST", template, handler);
+    }
+
+    function put using String template and RouteHandler handler returns RouterApp throws InvalidArgumentError {
+        return route("PUT", template, handler);
+    }
+
+    function delete using String template and RouteHandler handler returns RouterApp throws InvalidArgumentError {
+        return route("DELETE", template, handler);
+    }
+
+    function routeFn using String methodName, String template and (HttpReq) -> HttpRes fn returns RouterApp throws InvalidArgumentError {
+        if fn == null {
+            throw new InvalidArgumentError("RouterApp.routeFn handler function must not be null.");
+        }
+        return route(methodName, template, new FnRouteHandler(fn));
+    }
+
+    function getFn using String template and (HttpReq) -> HttpRes fn returns RouterApp throws InvalidArgumentError {
+        return routeFn("GET", template, fn);
+    }
+
+    function postFn using String template and (HttpReq) -> HttpRes fn returns RouterApp throws InvalidArgumentError {
+        return routeFn("POST", template, fn);
+    }
+
+    function dispatch using String methodName, String fullPath and String bodyText returns HttpRes {
+        String upperMethod = "GET";
+        if methodName != null && methodName.trim() != "" {
+            upperMethod = methodName.trim().toUpperCase();
+        }
+        String rawTarget = fullPath;
+        if rawTarget == null || rawTarget == "" {
+            rawTarget = "/";
+        }
+
+        String pathOnly = rawTarget;
+        String queryPart = "";
+        int qIdx = rawTarget.indexOf("?");
+        if qIdx >= 0 {
+            pathOnly = rawTarget.substring(0, qIdx);
+            if qIdx + 1 < rawTarget.length {
+                queryPart = rawTarget.substring(qIdx + 1);
+            }
+        }
+        if pathOnly == "" {
+            pathOnly = "/";
+        }
+        if !pathOnly.startsWith("/") {
+            pathOnly = "/" + pathOnly;
+        }
+
+        List of String actualSegments = Router.splitPathSegments(pathOnly);
+        StringMap<String> queryParams = Router.parseQueryString(queryPart);
+        bool pathMatchedWrongMethod = false;
+
+        loop int i = 0; i < routes.length; i++ {
+            RouteEntry entry = routes.get(i);
+            StringMap<String> extracted = new StringMap<String>();
+            if entry.matchesPath(actualSegments, extracted) {
+                if entry.httpMethod == upperMethod {
+                    HttpReq req = new HttpReq(upperMethod, pathOnly, bodyText, extracted, queryParams);
+                    return entry.handler.handle(req);
+                }
+                pathMatchedWrongMethod = true;
+            }
+        }
+
+        if pathMatchedWrongMethod {
+            return Router.json(405, "{\"detail\":\"Method Not Allowed\"}");
+        }
+        return Router.notFoundJson("Not Found: " + pathOnly);
+    }
+
+    function openApiSummaryJson returns String {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"title\":\"");
+        sb.append(Router.escapeJson(appTitle));
+        sb.append("\",\"version\":\"");
+        sb.append(Router.escapeJson(appVersion));
+        sb.append("\",\"routes\":[");
+        loop int i = 0; i < routes.length; i++ {
+            if i > 0 {
+                sb.append(",");
+            }
+            RouteEntry entry = routes.get(i);
+            sb.append("{\"method\":\"");
+            sb.append(Router.escapeJson(entry.httpMethod));
+            sb.append("\",\"path\":\"");
+            sb.append(Router.escapeJson(entry.pathTemplate));
+            sb.append("\"}");
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+}
+
+type Router {
+    static function isAvailable returns bool {
+        return _nebula_available("web.router");
+    }
+
+    static function info returns String {
+        return _nebula_info("web.router");
+    }
+
+    static function app using String title and String version returns RouterApp {
+        return new RouterApp(title, version);
+    }
+
+    static function json using int status and String bodyText returns HttpRes {
+        return new HttpRes(status, "application/json", bodyText);
+    }
+
+    static function okJson using String bodyText returns HttpRes {
+        return Router.json(200, bodyText);
+    }
+
+    static function notFoundJson using String message returns HttpRes {
+        String safeMsg = message;
+        if safeMsg == null {
+            safeMsg = "Not Found";
+        }
+        return Router.json(404, "{\"detail\":\"" + Router.escapeJson(safeMsg) + "\"}");
+    }
+
+    static function escapeJson using String raw returns String {
+        if raw == null {
+            return "";
+        }
+        String s = raw.replace("\\", "\\\\");
+        s = s.replace("\"", "\\\"");
+        s = s.replace("\n", "\\n");
+        s = s.replace("\r", "\\r");
+        s = s.replace("\t", "\\t");
+        return s;
+    }
+
+    static function splitPathSegments using String pathText returns List of String {
+        List of String out = new List of String();
+        if pathText == null || pathText == "" {
+            return out;
+        }
+        List of String rawParts = pathText.split("/");
+        loop int i = 0; i < rawParts.length; i++ {
+            String part = rawParts.get(i);
+            if part != "" {
+                out.add(part);
+            }
+        }
+        return out;
+    }
+
+    static function parseQueryString using String queryText returns StringMap<String> {
+        StringMap<String> map = new StringMap<String>();
+        if queryText == null || queryText == "" {
+            return map;
+        }
+        List of String pairs = queryText.split("&");
+        loop int i = 0; i < pairs.length; i++ {
+            String pair = pairs.get(i);
+            if pair != "" {
+                int eqIdx = pair.indexOf("=");
+                if eqIdx > 0 {
+                    String k = pair.substring(0, eqIdx);
+                    String v = "";
+                    if eqIdx + 1 < pair.length {
+                        v = pair.substring(eqIdx + 1);
+                    }
+                    map.put(k, v);
+                } else if eqIdx < 0 {
+                    map.put(pair, "");
+                }
+            }
+        }
+        return map;
+    }
+}

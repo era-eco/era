@@ -23,6 +23,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify Cosmos catalog against package manifests
+        run: node scripts/sync-nebula-catalog.js --check
+
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:

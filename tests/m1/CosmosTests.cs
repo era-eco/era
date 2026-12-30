@@ -425,7 +425,8 @@ namespace Era.M1.Tests
                 // 1. era cosmos init (project) and scaffolded Nebula package
                 int initProj = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "cosmos", "init");
                 Assert.Equal(0, initProj, "cosmos init project failed: " + stderr);
-                Assert.True(File.Exists(CosmosPathResolver.GetProjectManifestPath(scope.ProjectDir)), "era.cosmos.json created");
+                Assert.True(File.Exists(CosmosPathResolver.GetProjectManifestPath(scope.ProjectDir)), ".space/cosmos/cosmos.json created");
+                Assert.False(File.Exists(CosmosPathResolver.GetPreviousProjectManifestPath(scope.ProjectDir)), "no loose root era.cosmos.json created");
 
                 string scaffoldDir = Path.Combine(scope.Root, "scaffold_nebula");
                 int initNebula = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "cosmos", "init", "nebula.custom", "--dir", scaffoldDir);
@@ -438,8 +439,11 @@ namespace Era.M1.Tests
                 int loadEcho = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "echo", "--from", echoSourceDir);
                 Assert.Equal(0, loadEcho, "era load echo failed: " + stderr);
                 Assert.Equal(string.Empty, stderr, "Canonical load command should not emit deprecation notes");
-                Assert.True(File.Exists(CosmosPathResolver.GetProjectIndexPath(scope.ProjectDir)), ".era/cosmos/index.json created");
-                Assert.True(File.Exists(CosmosPathResolver.GetLockfilePath(scope.ProjectDir)), "era.cosmos.lock created");
+                Assert.True(File.Exists(CosmosPathResolver.GetProjectIndexPath(scope.ProjectDir)), ".space/cosmos/index.json created");
+                Assert.True(File.Exists(CosmosPathResolver.GetLockfilePath(scope.ProjectDir)), ".space/cosmos/cosmos.lock created");
+                Assert.True(
+                    File.Exists(Path.Combine(CosmosPathResolver.GetProjectNebulaInstallDirectory(scope.ProjectDir, "space.echo", "1.0.0"), NebulaManifest.FileName)),
+                    ".space/cosmos/nebulae/space.echo/1.0.0/nebula.json mirrored");
 
                 // 3. Stored & Deflated .zip install + SHA-256 verify + mismatch failure
                 string pkgStaging = Path.Combine(scope.Root, "pkg_src");
@@ -522,6 +526,9 @@ namespace Era.M1.Tests
                 Assert.False(
                     Directory.Exists(CosmosPathResolver.GetInstallDirectory(scope.CosmosHome, "space.echo", "1.0.0")),
                     "Purged space.echo install directory should be deleted");
+                Assert.False(
+                    Directory.Exists(Path.Combine(CosmosPathResolver.GetProjectNebulaeDirectory(scope.ProjectDir), "space.echo")),
+                    "Mirrored .space/cosmos/nebulae/space.echo should be deleted on unload");
 
                 // Create stale staging/cache files and verify cosmos clean removes them
                 string stagingTrash = Path.Combine(CosmosPathResolver.GetStagingDirectory(scope.CosmosHome), "stale_tmp");
@@ -842,10 +849,10 @@ namespace Era.M1.Tests
                 Assert.Equal(0, unloadFrom, "era unload echo from Cosmos failed: " + stderr);
                 Assert.Equal(string.Empty, stderr, "'from Cosmos' must not emit a deprecation note");
 
-                // 2. Legacy 'era load ... to Space' and 'era unload ... from Space' work and emit one-line notes on stderr
+                // 2. First-class 'era load ... to Space' and 'era unload ... from Space' work with NO deprecation note
                 int loadLegacy = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "echo", "to", "Space", "--from", echoSourceDir);
-                Assert.Equal(0, loadLegacy, "legacy era load to Space failed: " + stderr);
-                Assert.Contains("note: 'era load ... to Space' is now 'era load <name>'", stderr, "Legacy load note");
+                Assert.Equal(0, loadLegacy, "era load to Space failed: " + stderr);
+                Assert.Equal(string.Empty, stderr, "'to Space' must not emit a deprecation note");
 
                 // 3. Legacy 'era space ...' subcommands work and print note to stderr while keeping --json stdout clean
                 int spaceList = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "space", "list");
@@ -859,8 +866,8 @@ namespace Era.M1.Tests
                 Assert.True(docObj.GetBool("ok", false), "Legacy era space doctor --json stdout remains valid JSON");
 
                 int unloadLegacy = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "unload", "echo", "from", "Space");
-                Assert.Equal(0, unloadLegacy, "legacy era unload from Space failed: " + stderr);
-                Assert.Contains("note: 'era unload ... from Space' is now 'era unload <name>'", stderr, "Legacy unload note");
+                Assert.Equal(0, unloadLegacy, "era unload from Space failed: " + stderr);
+                Assert.Equal(string.Empty, stderr, "'from Space' must not emit a deprecation note");
 
                 // 4. Legacy space.json with "abiVersion": "space-abi-1" and "exports" is accepted with notes
                 string legacyPkgDir = Path.Combine(scope.Root, "legacy_pkg");
@@ -1032,30 +1039,31 @@ namespace Era.M1.Tests
                 Assert.Equal(0, dryCode, "migrate --dry-run failed: " + stderr);
                 Assert.Contains("Would migrate", stdout, "dry-run output mentions Would migrate");
                 Assert.True(File.Exists(Path.Combine(migDir, "era.space.json")), "dry-run must preserve era.space.json");
-                Assert.False(File.Exists(Path.Combine(migDir, "era.cosmos.json")), "dry-run must not create era.cosmos.json");
+                Assert.False(File.Exists(CosmosPathResolver.GetProjectManifestPath(migDir)), "dry-run must not create .space/cosmos/cosmos.json");
 
-                // 2. Full migration renames files and rewrites keys
+                // 2. Full migration moves files into .space/cosmos/ and rewrites keys
                 int migCode = RunCosmosCli(migDir, out stdout, out stderr, "cosmos", "migrate");
                 Assert.Equal(0, migCode, "era cosmos migrate failed: " + stderr);
 
                 Assert.False(File.Exists(Path.Combine(migDir, "era.space.json")), "era.space.json removed");
                 Assert.False(File.Exists(Path.Combine(migDir, "era.space.lock")), "era.space.lock removed");
                 Assert.False(File.Exists(Path.Combine(oldIdxDir, "index.json")), ".era/space/index.json removed");
+                Assert.False(Directory.Exists(Path.Combine(migDir, ".era")), "empty .era directory removed");
                 Assert.False(File.Exists(Path.Combine(pkgDir, "space.json")), "space.json removed");
 
-                string newProjPath = Path.Combine(migDir, "era.cosmos.json");
-                string newLockPath = Path.Combine(migDir, "era.cosmos.lock");
+                string newProjPath = CosmosPathResolver.GetProjectManifestPath(migDir);
+                string newLockPath = CosmosPathResolver.GetLockfilePath(migDir);
                 string newIdxPath = CosmosPathResolver.GetProjectIndexPath(migDir);
                 string newPkgPath = Path.Combine(pkgDir, "nebula.json");
 
-                Assert.True(File.Exists(newProjPath), "era.cosmos.json created");
-                Assert.True(File.Exists(newLockPath), "era.cosmos.lock created");
-                Assert.True(File.Exists(newIdxPath), ".era/cosmos/index.json created");
+                Assert.True(File.Exists(newProjPath), ".space/cosmos/cosmos.json created");
+                Assert.True(File.Exists(newLockPath), ".space/cosmos/cosmos.lock created");
+                Assert.True(File.Exists(newIdxPath), ".space/cosmos/index.json created");
                 Assert.True(File.Exists(newPkgPath), "nebula.json created");
 
                 NebulaJsonObject projJson = NebulaJson.ReadObjectFile(newProjPath);
-                Assert.True(projJson.ContainsKey("nebulae"), "era.cosmos.json has 'nebulae'");
-                Assert.False(projJson.ContainsKey("spaces"), "era.cosmos.json removed 'spaces'");
+                Assert.True(projJson.ContainsKey("nebulae"), "cosmos.json has 'nebulae'");
+                Assert.False(projJson.ContainsKey("spaces"), "cosmos.json removed 'spaces'");
 
                 NebulaJsonObject lockJson = NebulaJson.ReadObjectFile(newLockPath);
                 Assert.Equal("nebula-abi-1", lockJson.GetString("abiVersion"), "lockfile abiVersion rewritten");
@@ -1256,6 +1264,365 @@ namespace Era.M1.Tests
             Assert.Contains("{\"v\":42}\n", output, "Raw syscalls 79+80 (NebulaOpen+NebulaCall) succeeded");
             Assert.Contains("6\n", output, "Raw syscall 81 (NebulaCallBin) scaled 3.0 * 2 = 6");
             Assert.Contains("SpaceError\nlegacy-erab-trap\n", output, "Pre-rename .erab without NebulaError caught bridge error as SpaceError");
+        }
+
+        [Test]
+        public void Cosmos_SpaceCosmosLayout_FirstLoad_Reuse_And_Unload_CleanRoot()
+        {
+            string repoRoot = TestToolRunner.FindRepoRoot();
+            string echoSourceDir = Path.Combine(Path.Combine(repoRoot, "nebulae"), "space.echo");
+            string numpySourceDir = Path.Combine(Path.Combine(repoRoot, "nebulae"), "num.numpy");
+
+            using (TempScope scope = new TempScope("space_cosmos_layout"))
+            {
+                string stdout;
+                string stderr;
+
+                // 1. First load creates .space/cosmos/ with zero loose root clutter and zero deprecation notes
+                int loadEcho = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "echo", "to", "space", "--from", echoSourceDir);
+                Assert.Equal(0, loadEcho, "era load echo to space failed: " + stderr);
+                Assert.Equal(string.Empty, stderr, "era load echo to space should produce clean stderr");
+
+                string cosmosJson = CosmosPathResolver.GetProjectManifestPath(scope.ProjectDir);
+                string cosmosLock = CosmosPathResolver.GetLockfilePath(scope.ProjectDir);
+                string cosmosIndex = CosmosPathResolver.GetProjectIndexPath(scope.ProjectDir);
+                string echoMirror = CosmosPathResolver.GetProjectNebulaInstallDirectory(scope.ProjectDir, "space.echo", "1.0.0");
+
+                Assert.True(File.Exists(cosmosJson), ".space/cosmos/cosmos.json created");
+                Assert.True(File.Exists(cosmosLock), ".space/cosmos/cosmos.lock created");
+                Assert.True(File.Exists(cosmosIndex), ".space/cosmos/index.json created");
+                Assert.True(File.Exists(Path.Combine(echoMirror, NebulaManifest.FileName)), "echo nebula.json mirrored");
+                Assert.True(File.Exists(Path.Combine(Path.Combine(echoMirror, "facades"), "echo.era")), "echo facade mirrored");
+
+                Assert.False(File.Exists(Path.Combine(scope.ProjectDir, "era.cosmos.json")), "no loose era.cosmos.json at project root");
+                Assert.False(File.Exists(Path.Combine(scope.ProjectDir, "era.cosmos.lock")), "no loose era.cosmos.lock at project root");
+                Assert.False(Directory.Exists(Path.Combine(scope.ProjectDir, ".era")), "no loose .era directory at project root");
+
+                // 2. Second load reuses .space/cosmos/ and populates num.numpy
+                int loadNumpy = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "numpy", "to", "space", "--from", numpySourceDir);
+                Assert.Equal(0, loadNumpy, "era load numpy to space failed: " + stderr);
+                Assert.Equal(string.Empty, stderr, "era load numpy to space should produce clean stderr");
+
+                string numpyMirror = CosmosPathResolver.GetProjectNebulaInstallDirectory(scope.ProjectDir, "num.numpy", "1.0.0");
+                Assert.True(File.Exists(Path.Combine(numpyMirror, NebulaManifest.FileName)), "numpy nebula.json mirrored");
+                Assert.False(File.Exists(Path.Combine(scope.ProjectDir, "era.cosmos.json")), "still no loose era.cosmos.json after second load");
+                Assert.False(File.Exists(Path.Combine(scope.ProjectDir, "era.cosmos.lock")), "still no loose era.cosmos.lock after second load");
+                Assert.False(Directory.Exists(Path.Combine(scope.ProjectDir, ".era")), "still no loose .era directory after second load");
+
+                // 3. Index entry Path MUST continue pointing to global store (for native FFI SHA-256 tamper checks)
+                CosmosProjectIndex idx = CosmosManager.LoadProjectIndex(scope.ProjectDir);
+                CosmosIndexEntry numpyIdxEntry;
+                Assert.True(idx.TryFindNebula("numpy", out numpyIdxEntry), "numpy entry present in index.json");
+                string expectedStorePath = CosmosPathResolver.GetInstallDirectory(scope.CosmosHome, "num.numpy", "1.0.0");
+                Assert.Equal(Path.GetFullPath(expectedStorePath), Path.GetFullPath(numpyIdxEntry.Path), "index Path must point at global store");
+
+                // 4. Package with native/ skips copying native binaries into .space/cosmos/nebulae/
+                string pkgRoot = Path.Combine(scope.Root, "native_pkg_src");
+                string nativePkgDir = CreateNebulaPackageDir(pkgRoot, "nebula.natcheck", "natcheck", "NatCheckStar", "natcheck.era", false);
+                string nativeSub = Path.Combine(nativePkgDir, "native");
+                Directory.CreateDirectory(nativeSub);
+                File.WriteAllBytes(Path.Combine(nativeSub, "libdummy.so"), new byte[] { 1, 2, 3, 4 });
+
+                int loadNative = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "nebula.natcheck", "to", "space", "--from", nativePkgDir);
+                Assert.Equal(0, loadNative, "load nebula.natcheck failed: " + stderr);
+                string natMirror = CosmosPathResolver.GetProjectNebulaInstallDirectory(scope.ProjectDir, "nebula.natcheck", "1.0.0");
+                Assert.True(File.Exists(Path.Combine(natMirror, NebulaManifest.FileName)), "natcheck nebula.json mirrored");
+                Assert.False(Directory.Exists(Path.Combine(natMirror, "native")), "native/ directory must not be mirrored into .space/cosmos/nebulae/");
+                Assert.True(
+                    File.Exists(Path.Combine(Path.Combine(CosmosPathResolver.GetInstallDirectory(scope.CosmosHome, "nebula.natcheck", "1.0.0"), "native"), "libdummy.so")),
+                    "native/ binary remains in global store");
+
+                // 5. Unload echo from space cleans up .space/cosmos/nebulae/space.echo while keeping num.numpy
+                int unloadEcho = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "unload", "echo", "from", "space");
+                Assert.Equal(0, unloadEcho, "era unload echo from space failed: " + stderr);
+                Assert.Equal(string.Empty, stderr, "era unload echo from space should produce clean stderr");
+                Assert.False(
+                    Directory.Exists(Path.Combine(CosmosPathResolver.GetProjectNebulaeDirectory(scope.ProjectDir), "space.echo")),
+                    ".space/cosmos/nebulae/space.echo deleted on unload");
+                Assert.True(File.Exists(Path.Combine(numpyMirror, NebulaManifest.FileName)), "num.numpy mirror preserved after unloading echo");
+            }
+        }
+
+        [Test]
+        public void Cosmos_LegacyRootEraCosmos_Resolves_And_Migrates_ToSpaceCosmos()
+        {
+            string repoRoot = TestToolRunner.FindRepoRoot();
+            string echoSourceDir = Path.Combine(Path.Combine(repoRoot, "nebulae"), "space.echo");
+
+            using (TempScope scope = new TempScope("prev_root_migrate"))
+            {
+                string stdout;
+                string stderr;
+
+                // Seed the global store by loading echo in a separate helper project
+                string seedProj = Path.Combine(scope.Root, "seed");
+                Directory.CreateDirectory(seedProj);
+                int seedLoad = RunCosmosCli(seedProj, out stdout, out stderr, "load", "echo", "--from", echoSourceDir);
+                Assert.Equal(0, seedLoad, "seed load echo failed: " + stderr);
+
+                string echoStoreDir = CosmosPathResolver.GetInstallDirectory(scope.CosmosHome, "space.echo", "1.0.0");
+                string echoSha = CosmosManager.ComputeDirectorySha256(echoStoreDir);
+
+                // Create a project using the previous root era.cosmos.json / era.cosmos.lock / .era/cosmos/index.json layout
+                string oldProj = Path.Combine(scope.Root, "prev_root_proj");
+                string oldIdxDir = Path.Combine(Path.Combine(oldProj, ".era"), "cosmos");
+                Directory.CreateDirectory(oldIdxDir);
+
+                File.WriteAllText(
+                    Path.Combine(oldProj, "era.cosmos.json"),
+                    "{\n  \"schemaVersion\": 1,\n  \"name\": \"prev-root\",\n  \"nebulae\": { \"space.echo\": \"*\" }\n}\n",
+                    Utf8NoBom);
+                File.WriteAllText(
+                    Path.Combine(oldProj, "era.cosmos.lock"),
+                    "{\n  \"lockfileVersion\": 1,\n  \"abiVersion\": \"nebula-abi-1\",\n  \"nebulae\": [\n" +
+                    "    { \"id\": \"space.echo\", \"version\": \"1.0.0\", \"requested\": \"*\", \"source\": \"local\", \"sha256\": \"" + echoSha + "\", \"adapter\": \"inproc_reference\", \"abiVersion\": \"nebula-abi-1\", \"experimental\": false, \"direct\": true, \"dependencies\": [] }\n" +
+                    "  ]\n}\n",
+                    Utf8NoBom);
+                File.WriteAllText(
+                    Path.Combine(oldIdxDir, "index.json"),
+                    "{\n  \"indexVersion\": 1,\n  \"abiVersion\": \"nebula-abi-1\",\n  \"nebulae\": [\n" +
+                    "    { \"id\": \"space.echo\", \"version\": \"1.0.0\", \"path\": \"" + NebulaJson.Escape(echoStoreDir) + "\", \"adapter\": \"inproc_reference\", \"experimental\": false, \"aliases\": [\"echo\"], \"stars\": { \"EchoSpace\": \"facades/echo.era\" } }\n" +
+                    "  ]\n}\n",
+                    Utf8NoBom);
+
+                Assert.False(CosmosPathResolver.UsesSpaceCosmosLayout(oldProj), "Previous root project should keep old layout until migrated");
+                Assert.Equal(
+                    Path.Combine(oldProj, "era.cosmos.json"),
+                    CosmosPathResolver.ResolveProjectManifestPath(oldProj),
+                    "ResolveProjectManifestPath falls back to root era.cosmos.json");
+
+                int docBefore = RunCosmosCli(oldProj, out stdout, out stderr, "cosmos", "doctor");
+                Assert.Equal(0, docBefore, "doctor should pass on previous root layout: " + stderr + "\n" + stdout);
+
+                // Migrate previous root layout into .space/cosmos/
+                int migCode = RunCosmosCli(oldProj, out stdout, out stderr, "cosmos", "migrate");
+                Assert.Equal(0, migCode, "migrate on previous root project failed: " + stderr);
+
+                Assert.False(File.Exists(Path.Combine(oldProj, "era.cosmos.json")), "root era.cosmos.json moved");
+                Assert.False(File.Exists(Path.Combine(oldProj, "era.cosmos.lock")), "root era.cosmos.lock moved");
+                Assert.False(Directory.Exists(Path.Combine(oldProj, ".era")), "empty .era directory removed");
+
+                Assert.True(File.Exists(CosmosPathResolver.GetProjectManifestPath(oldProj)), ".space/cosmos/cosmos.json created");
+                Assert.True(File.Exists(CosmosPathResolver.GetLockfilePath(oldProj)), ".space/cosmos/cosmos.lock created");
+                Assert.True(File.Exists(CosmosPathResolver.GetProjectIndexPath(oldProj)), ".space/cosmos/index.json created");
+                Assert.True(CosmosPathResolver.UsesSpaceCosmosLayout(oldProj), "Migrated project now uses .space/cosmos/ layout");
+
+                int docAfter = RunCosmosCli(oldProj, out stdout, out stderr, "cosmos", "doctor");
+                Assert.Equal(0, docAfter, "doctor should pass after migrate: " + stderr + "\n" + stdout);
+
+                // Refuse-to-overwrite when .space/cosmos/cosmos.json already exists
+                string conflictProj = Path.Combine(scope.Root, "space_conflict_proj");
+                Directory.CreateDirectory(conflictProj);
+                string keepContent = "{\n  \"schemaVersion\": 1,\n  \"name\": \"keep-space\",\n  \"nebulae\": {}\n}\n";
+                NebulaJson.WriteTextAtomic(CosmosPathResolver.GetProjectManifestPath(conflictProj), keepContent);
+                File.WriteAllText(
+                    Path.Combine(conflictProj, "era.cosmos.json"),
+                    "{\n  \"schemaVersion\": 1,\n  \"name\": \"root-old\",\n  \"nebulae\": {}\n}\n",
+                    Utf8NoBom);
+
+                int conflictCode = RunCosmosCli(conflictProj, out stdout, out stderr, "cosmos", "migrate");
+                Assert.Equal(1, conflictCode, "migrate must refuse to overwrite existing .space/cosmos/cosmos.json");
+                Assert.Contains("Refusing to overwrite", stderr, "Refuse-to-overwrite diagnostic");
+                Assert.Equal(keepContent, File.ReadAllText(CosmosPathResolver.GetProjectManifestPath(conflictProj), Utf8NoBom), "Existing .space/cosmos/cosmos.json untouched");
+            }
+        }
+
+        [Test]
+        public void ProjectAlias_LoadUseSyncAndUnloadAcrossNestedSourceFiles()
+        {
+            using (var scope = new TempScope("import_alias"))
+            {
+                string dir = scope.ProjectDir;
+                string stdout, stderr;
+                ToolResult load = TestToolRunner.RunTool("era", dir, "load", "pandas", "as", "pd", "--offline");
+                Assert.Equal(0, load.ExitCode, load.StdErr);
+                Assert.Contains("use pd", load.StdOut, load.StdOut);
+                Assert.Equal(0, RunCosmosCli(dir, out stdout, out stderr,
+                    "load", "data.pandas@1.0.0", "as", "sales", "to", "space", "--offline", "--json"), stderr);
+                Assert.Contains("\"projectAlias\"", stdout, stdout);
+                Assert.Equal(0, RunCosmosCli(dir, out stdout, out stderr, "load", "router", "as", "api", "--offline"), stderr);
+                string manifestPath = CosmosPathResolver.GetProjectManifestPath(dir);
+                string indexPath = CosmosPathResolver.GetProjectIndexPath(dir);
+                CosmosProjectManifest manifest = CosmosProjectManifest.Load(manifestPath);
+                Assert.Equal("data.pandas", manifest.Aliases["pd"], "Built-in alias explicitly requested");
+                Assert.Equal("data.pandas", manifest.Aliases["sales"], "Custom alias");
+                Assert.Equal("web.router", manifest.Aliases["api"], "Router alias");
+                string source = scope.WriteProjectFile("src/report.era",
+                    "use pd\nuse sales\nuse Pandas\nuse api\nuse Router\n" +
+                    "function main {\n" +
+                    "    print Pandas.parseCsvRows(\"name\\nERA\").size;\n" +
+                    "    RouterApp app = Router.app(\"Demo\", \"1\");\n" +
+                    "    app.getFn(\"/ping\", (req) => Router.okJson(\"{}\"));\n" +
+                    "    print app.dispatch(\"GET\", \"/ping\", \"\").status();\n" +
+                    "}\n");
+                foreach (bool frozen in new bool[] { true, false })
+                {
+                    File.Delete(indexPath);
+                    string[] args = frozen ? new string[] { "cosmos", "sync", "--frozen", "--offline" }
+                                           : new string[] { "cosmos", "sync", "--offline" };
+                    Assert.Equal(0, RunCosmosCli(dir, out stdout, out stderr, args), stderr);
+                    Assert.Equal("data.pandas", CosmosProjectIndex.Load(indexPath).ProjectAliases["sales"], "Rebuilt index");
+                    ToolResult run = TestToolRunner.RunTool("era", Path.GetDirectoryName(source), "run", "report.era");
+                    Assert.Equal(0, run.ExitCode, run.StdErr);
+                    Assert.Equal("2\n200\n", NormalizeLines(run.StdOut), run.StdOut);
+                }
+                string other = Directory.CreateDirectory(Path.Combine(scope.Root, "other")).FullName;
+                Assert.Equal(0, RunCosmosCli(other, out stdout, out stderr, "load", "pandas", "--offline"), stderr);
+                CosmosIndexEntry found;
+                Assert.False(CosmosProjectIndex.LoadForProject(other).TryFindNebula("sales", out found), "No cross-project leak");
+                Assert.Equal(0, RunCosmosCli(dir, out stdout, out stderr, "unload", "sales"), stderr);
+                Assert.Equal(1, CosmosProjectManifest.Load(manifestPath).Aliases.Count, "Only api survives");
+                Assert.False(CosmosProjectIndex.Load(indexPath).TryFindNebula("sales", out found), "Alias removed");
+                Assert.True(CosmosProjectIndex.Load(indexPath).TryFindNebula("api", out found), "Unrelated alias intact");
+            }
+        }
+
+        [Test]
+        public void ProjectAlias_RejectsShadowingAndInvalidSyntaxWithoutChangingProject()
+        {
+            using (var scope = new TempScope("alias_conflicts"))
+            {
+                string dir = scope.ProjectDir;
+                string stdout, stderr;
+                Assert.Equal(0, RunCosmosCli(dir, out stdout, out stderr, "load", "pandas", "as", "sales", "--offline"), stderr);
+                string[] files = { CosmosPathResolver.GetProjectManifestPath(dir), CosmosPathResolver.GetLockfilePath(dir),
+                    CosmosPathResolver.GetProjectIndexPath(dir) };
+                string[] before = Array.ConvertAll<string, string>(files, File.ReadAllText);
+                foreach (string args in new string[] {
+                    "load router as SALES", "load pandas as System", "load pandas as np", "load pandas as 42",
+                    "load pandas as bad-name", "load pandas as use", "load pandas as", "load pandas as one two",
+                    "load pandas,router as both", "load router as api --global", "load pandas as tables --frozen"
+                })
+                {
+                    int rc = RunCosmosCli(dir, out stdout, out stderr, (args + " --offline").Split(' '));
+                    Assert.True(rc != 0 && stderr.Length > 0, "Expected rejection of " + args);
+                }
+                Assert.Equal(0, RunCosmosCli(dir, out stdout, out stderr, "load", "router", "as", "api", "--dry-run", "--offline"), stderr);
+                for (int i = 0; i < files.Length; i++)
+                    Assert.Equal(before[i], File.ReadAllText(files[i]), "Unchanged " + files[i]);
+            }
+        }
+
+        [Test]
+        public void Catalog_AllManifestAliasesResolveAndLoadOffline()
+        {
+            string root = Path.Combine(TestToolRunner.FindRepoRoot(), "nebulae");
+            int count = 0;
+            foreach (string dir in Directory.GetDirectories(root))
+            {
+                if (!File.Exists(Path.Combine(dir, "nebula.json"))) continue;
+                NebulaManifest manifest = NebulaManifest.LoadFromDirectory(dir);
+                NebulaCatalogEntry entry = NebulaCatalog.Find(manifest.Id);
+                Assert.NotNull(entry, manifest.Id);
+                Assert.False(entry.Planned, manifest.Id);
+                Assert.Equal(manifest.Aliases[0], entry.PreferredAlias, manifest.Id);
+                Assert.Equal(manifest.Experimental, entry.Experimental, manifest.Id);
+                Assert.Equal(manifest.Adapter.Kind, entry.DefaultAdapterKind, manifest.Id);
+                Assert.Equal(manifest.Aliases.Count, entry.Aliases.Length, manifest.Id);
+                Assert.Equal(manifest.Stars.Count, entry.Stars.Length, manifest.Id);
+                foreach (string alias in manifest.Aliases)
+                    Assert.True(NebulaCatalog.Find(alias) == entry, "Alias " + alias);
+                foreach (string star in manifest.Stars.Keys)
+                    Assert.True(NebulaCatalog.Find(star) == entry, "Star " + star);
+                using (var scope = new TempScope("aliases"))
+                {
+                    string stdout, stderr;
+                    int rc = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", entry.PreferredAlias, "--offline");
+                    Assert.Equal(0, rc, manifest.Id + ": " + stderr);
+                    Assert.Contains("Loaded " + manifest.Id + "@" + manifest.Version, stdout, stdout);
+                    rc = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "cosmos", "sync", "--offline", "--frozen");
+                    Assert.Equal(0, rc, manifest.Id + ": " + stderr);
+                }
+                count++;
+            }
+            int available = 0;
+            foreach (NebulaCatalogEntry entry in NebulaCatalog.Entries)
+                if (!entry.Planned) available++;
+            Assert.Equal(count, available, "Catalog and local manifest counts");
+        }
+
+        [Test]
+        public void Catalog_InstalledAliasesExposeTheirStarsToRealPrograms()
+        {
+            using (var scope = new TempScope("import"))
+            {
+                ToolResult load = TestToolRunner.RunTool("era", scope.ProjectDir, "load",
+                    "statsmodels", "catboost", "optuna", "shap", "sympy", "--offline");
+                Assert.Equal(0, load.ExitCode, load.StdErr);
+                scope.WriteProjectFile("model.era",
+                    "use Statsmodels\nuse CatBoost\nuse Optuna\nuse Shap\nuse SymPy\n" +
+                    "function main {\n" +
+                    "    print Statsmodels.movingAverage([2.0, 4.0], 2).get(0) == 3.0;\n" +
+                    "    print CatBoost.regressor(2, 0.1, 3).getDepth();\n" +
+                    "    print Optuna.minimizeStudy().trialCount();\n" +
+                    "    print Shap.topFeatureIndex([0.1, 0.9]);\n" +
+                    "    print SymPy.linear(1.0, 3.0).degree();\n" +
+                    "}\n");
+                ToolResult run = TestToolRunner.RunTool("era", scope.ProjectDir, "run", "model.era");
+                Assert.Equal(0, run.ExitCode, run.StdErr);
+                Assert.Equal("true\n2\n0\n1\n1\n", NormalizeLines(run.StdOut), run.StdOut);
+            }
+        }
+
+        [Test]
+        public void Catalog_ReportsPlannedAndExperimentalWithoutAdvertisingMissingDownloads()
+        {
+            using (var scope = new TempScope("status"))
+            {
+                string stdout, stderr;
+                int rc = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "cosmos", "info", "torch", "--json");
+                Assert.Equal(0, rc, stderr);
+                Assert.Contains("\"planned\":true", stdout.Replace(" ", ""), stdout);
+                Assert.False(stdout.Contains("loadCommand"), stdout);
+                rc = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "cosmos", "search", "catboost");
+                Assert.Equal(0, rc, stderr);
+                Assert.Contains("[experimental]", stdout, stdout);
+                rc = RunCosmosCli(scope.ProjectDir, out stdout, out stderr, "load", "catboost", "--no-experimental", "--offline");
+                Assert.Equal(1, rc, stderr);
+                Assert.Contains("experimental", stderr.ToLowerInvariant(), stderr);
+            }
+        }
+
+        [Test]
+        public void NebulaCatalog_NewWavePureEraEntries_Registered()
+        {
+            string[] ids = new string[]
+            {
+                "data.validate",
+                "graph.networkx",
+                "test.pytest",
+                "web.router",
+                "bundle.datascience"
+            };
+            string[] aliases = new string[]
+            {
+                "validate",
+                "networkx",
+                "pytest",
+                "router",
+                "datascience"
+            };
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                NebulaCatalogEntry entry;
+                Assert.True(NebulaCatalog.TryResolve(aliases[i], out entry), "Alias should resolve: " + aliases[i]);
+                Assert.Equal(ids[i], entry.Id, "Canonical id for alias " + aliases[i]);
+                Assert.False(entry.Experimental, ids[i] + " should be non-experimental");
+                Assert.Equal(NebulaAdapterSpec.KindInprocReference, entry.DefaultAdapterKind, ids[i] + " default adapter");
+            }
+
+            NebulaCatalogEntry pydantic;
+            Assert.True(NebulaCatalog.TryResolve("pydantic", out pydantic), "pydantic alias");
+            Assert.Equal("data.validate", pydantic.Id, "pydantic -> data.validate");
+
+            NebulaCatalogEntry nx;
+            Assert.True(NebulaCatalog.TryResolve("nx", out nx), "nx alias");
+            Assert.Equal("graph.networkx", nx.Id, "nx -> graph.networkx");
+
+            NebulaBundle dsBundle;
+            Assert.True(NebulaCatalog.TryGetBundle("DataScience", out dsBundle), "DataScience bundle preserved");
+            Assert.True(dsBundle.NebulaIds.Length >= 4, "DataScience bundle still lists >= 4 nebulae");
         }
     }
 }

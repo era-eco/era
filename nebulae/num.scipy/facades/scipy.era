@@ -1,0 +1,297 @@
+use Errors
+use Collections
+
+type SciPy {
+    static function isAvailable returns bool {
+        return _nebula_available("num.scipy");
+    }
+
+    static function info returns String {
+        return _nebula_info("num.scipy");
+    }
+
+    static function absVal using double x returns double {
+        if x < 0.0 {
+            return 0.0 - x;
+        }
+        return x;
+    }
+
+    static function trapezoid using List of double ys and double dx returns double throws InvalidArgumentError {
+        if ys == null {
+            throw new InvalidArgumentError("SciPy.trapezoid requires a non-null list of values.");
+        }
+        if dx <= 0.0 {
+            throw new InvalidArgumentError("SciPy.trapezoid requires dx > 0.");
+        }
+        int n = ys.length;
+        if n < 2 {
+            throw new InvalidArgumentError("SciPy.trapezoid requires at least 2 sample points.");
+        }
+        double total = 0.0;
+        loop int i = 0; i < n - 1; i++ {
+            double y0 = ys.get(i);
+            double y1 = ys.get(i + 1);
+            total = total + 0.5 * (y0 + y1) * dx;
+        }
+        return total;
+    }
+
+    static function simpson using List of double ys and double dx returns double throws InvalidArgumentError {
+        if ys == null {
+            throw new InvalidArgumentError("SciPy.simpson requires a non-null list of values.");
+        }
+        if dx <= 0.0 {
+            throw new InvalidArgumentError("SciPy.simpson requires dx > 0.");
+        }
+        int n = ys.length;
+        if n < 3 {
+            throw new InvalidArgumentError("SciPy.simpson requires at least 3 sample points.");
+        }
+        if (n % 2) == 0 {
+            throw new InvalidArgumentError("SciPy.simpson requires an odd number of sample points.");
+        }
+        double total = ys.get(0) + ys.get(n - 1);
+        loop int i = 1; i < n - 1; i++ {
+            double y = ys.get(i);
+            if (i % 2) == 1 {
+                total = total + 4.0 * y;
+            } else {
+                total = total + 2.0 * y;
+            }
+        }
+        return total * (dx / 3.0);
+    }
+
+    static function derivative using (double) -> double fn, double x and double h returns double throws InvalidArgumentError {
+        if fn == null {
+            throw new InvalidArgumentError("SciPy.derivative requires a non-null function.");
+        }
+        if h <= 0.0 {
+            throw new InvalidArgumentError("SciPy.derivative requires h > 0.");
+        }
+        double fPlus = fn(x + h);
+        double fMinus = fn(x - h);
+        return (fPlus - fMinus) / (2.0 * h);
+    }
+
+    static function bisectRoot using (double) -> double fn, double a, double b, double tol and int maxIter returns double throws InvalidArgumentError {
+        if fn == null {
+            throw new InvalidArgumentError("SciPy.bisectRoot requires a non-null function.");
+        }
+        if tol <= 0.0 {
+            throw new InvalidArgumentError("SciPy.bisectRoot requires tol > 0.");
+        }
+        if maxIter <= 0 {
+            throw new InvalidArgumentError("SciPy.bisectRoot requires maxIter > 0.");
+        }
+        double lo = a;
+        double hi = b;
+        double fLo = fn(lo);
+        double fHi = fn(hi);
+        if SciPy.absVal(fLo) <= tol {
+            return lo;
+        }
+        if SciPy.absVal(fHi) <= tol {
+            return hi;
+        }
+        if (fLo < 0.0 && fHi < 0.0) || (fLo > 0.0 && fHi > 0.0) {
+            throw new InvalidArgumentError("SciPy.bisectRoot requires fn(a) and fn(b) to have opposite signs.");
+        }
+        double mid = lo;
+        loop int i = 0; i < maxIter; i++ {
+            mid = 0.5 * (lo + hi);
+            double fMid = fn(mid);
+            double halfWidth = SciPy.absVal(hi - lo) * 0.5;
+            if SciPy.absVal(fMid) <= tol || halfWidth <= tol {
+                return mid;
+            }
+            if (fLo < 0.0 && fMid < 0.0) || (fLo > 0.0 && fMid > 0.0) {
+                lo = mid;
+                fLo = fMid;
+            } else {
+                hi = mid;
+            }
+        }
+        return mid;
+    }
+
+    static function lerp using double a, double b and double t returns double {
+        return a + (b - a) * t;
+    }
+
+    static function mean using List of double values returns double throws InvalidArgumentError {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("SciPy.mean requires a non-empty list.");
+        }
+        double sum = 0.0;
+        loop int i = 0; i < values.length; i++ {
+            sum = sum + values.get(i);
+        }
+        return sum / values.length;
+    }
+
+    static function variance using List of double values returns double throws InvalidArgumentError {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("SciPy.variance requires a non-empty list.");
+        }
+        double m = SciPy.mean(values);
+        double acc = 0.0;
+        loop int i = 0; i < values.length; i++ {
+            double d = values.get(i) - m;
+            acc = acc + d * d;
+        }
+        return acc / values.length;
+    }
+
+    static function std using List of double values returns double throws InvalidArgumentError {
+        double v = SciPy.variance(values);
+        return _math_sqrt(v);
+    }
+
+    static function median using List of double values returns double throws InvalidArgumentError {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("SciPy.median requires a non-empty list.");
+        }
+        List of double sorted = new List of double();
+        loop int i = 0; i < values.length; i++ {
+            sorted.add(values.get(i));
+        }
+        int n = sorted.length;
+        loop int i = 1; i < n; i++ {
+            double key = sorted.get(i);
+            int j = i - 1;
+            while j >= 0 && sorted.get(j) > key {
+                sorted.set(j + 1, sorted.get(j));
+                j = j - 1;
+            }
+            sorted.set(j + 1, key);
+        }
+        int mid = n / 2;
+        if (n % 2) == 1 {
+            return sorted.get(mid);
+        }
+        return 0.5 * (sorted.get(mid - 1) + sorted.get(mid));
+    }
+
+    static function pearsonCorr using List of double xs and List of double ys returns double throws InvalidArgumentError {
+        if xs == null || ys == null {
+            throw new InvalidArgumentError("SciPy.pearsonCorr requires non-null lists.");
+        }
+        if xs.length != ys.length || xs.length < 2 {
+            throw new InvalidArgumentError("SciPy.pearsonCorr requires equal-length lists with at least 2 elements.");
+        }
+        double mx = SciPy.mean(xs);
+        double my = SciPy.mean(ys);
+        double num = 0.0;
+        double dx2 = 0.0;
+        double dy2 = 0.0;
+        loop int i = 0; i < xs.length; i++ {
+            double dx = xs.get(i) - mx;
+            double dy = ys.get(i) - my;
+            num = num + dx * dy;
+            dx2 = dx2 + dx * dx;
+            dy2 = dy2 + dy * dy;
+        }
+        double denom = _math_sqrt(dx2 * dy2);
+        if denom == 0.0 {
+            return 0.0;
+        }
+        return num / denom;
+    }
+
+    static function normPdf using double x, double mu and double sigma returns double throws InvalidArgumentError {
+        if sigma <= 0.0 {
+            throw new InvalidArgumentError("SciPy.normPdf requires sigma > 0.");
+        }
+        double pi = 3.14159265358979323846;
+        double z = (x - mu) / sigma;
+        double coeff = 1.0 / (sigma * _math_sqrt(2.0 * pi));
+        return coeff * _math_exp(-0.5 * z * z);
+    }
+
+    static function erfApprox using double x returns double {
+        double sign = 1.0;
+        double ax = x;
+        if ax < 0.0 {
+            sign = -1.0;
+            ax = 0.0 - ax;
+        }
+        double p = 0.3275911;
+        double a1 = 0.254829592;
+        double a2 = -0.284496736;
+        double a3 = 1.421413741;
+        double a4 = -1.453152027;
+        double a5 = 1.061405429;
+        double t = 1.0 / (1.0 + p * ax);
+        double poly = ((((a5 * t + a4) * t) + a3) * t + a2) * t + a1;
+        double y = 1.0 - (poly * t * _math_exp(0.0 - ax * ax));
+        return sign * y;
+    }
+
+    static function normCdf using double x, double mu and double sigma returns double throws InvalidArgumentError {
+        if sigma <= 0.0 {
+            throw new InvalidArgumentError("SciPy.normCdf requires sigma > 0.");
+        }
+        double z = (x - mu) / (sigma * _math_sqrt(2.0));
+        return 0.5 * (1.0 + SciPy.erfApprox(z));
+    }
+}
+
+type Sci {
+    static function isAvailable returns bool {
+        return SciPy.isAvailable();
+    }
+
+    static function info returns String {
+        return SciPy.info();
+    }
+
+    static function trapezoid using List of double ys and double dx returns double throws InvalidArgumentError {
+        return SciPy.trapezoid(ys, dx);
+    }
+
+    static function simpson using List of double ys and double dx returns double throws InvalidArgumentError {
+        return SciPy.simpson(ys, dx);
+    }
+
+    static function derivative using (double) -> double fn, double x and double h returns double throws InvalidArgumentError {
+        return SciPy.derivative(fn, x, h);
+    }
+
+    static function bisectRoot using (double) -> double fn, double a, double b, double tol and int maxIter returns double throws InvalidArgumentError {
+        return SciPy.bisectRoot(fn, a, b, tol, maxIter);
+    }
+
+    static function lerp using double a, double b and double t returns double {
+        return SciPy.lerp(a, b, t);
+    }
+
+    static function mean using List of double values returns double throws InvalidArgumentError {
+        return SciPy.mean(values);
+    }
+
+    static function variance using List of double values returns double throws InvalidArgumentError {
+        return SciPy.variance(values);
+    }
+
+    static function std using List of double values returns double throws InvalidArgumentError {
+        return SciPy.std(values);
+    }
+
+    static function median using List of double values returns double throws InvalidArgumentError {
+        return SciPy.median(values);
+    }
+
+    static function pearsonCorr using List of double xs and List of double ys returns double throws InvalidArgumentError {
+        return SciPy.pearsonCorr(xs, ys);
+    }
+
+    static function normPdf using double x, double mu and double sigma returns double throws InvalidArgumentError {
+        return SciPy.normPdf(x, mu, sigma);
+    }
+
+    static function normCdf using double x, double mu and double sigma returns double throws InvalidArgumentError {
+        return SciPy.normCdf(x, mu, sigma);
+    }
+}

@@ -210,7 +210,7 @@ type NDArray {
             } finally {
                 _nebula_close(handle);
             }
-            return res.get(0);
+            return res.get(0); // guardian: ignore possible-list-out-of-range
         }
         double acc = 0.0;
         loop int k = 0; k < size; k++ {

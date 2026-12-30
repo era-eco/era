@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "ml.optuna",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "Optuna Hyperparameter Optimization Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Trial tracking, best parameter selection, and 1D grid search optimization.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "optuna"
+  ],
+  "tags": [
+    "ml",
+    "optuna",
+    "hyperparameter",
+    "optimization",
+    "tuning"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "Optuna": "facades/optuna.era",
+    "era.nebula.ml.optuna": "facades/optuna.era"
+  }
+}

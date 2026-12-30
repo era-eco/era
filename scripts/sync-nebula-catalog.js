@@ -1,0 +1,104 @@
+// node scripts/sync-nebula-catalog.js [--check]
+// Run when a Nebula manifest changes. The compiler and EDK need no Node runtime.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const dir = path.join(root, 'nebulae');
+const categories = { space: 'reference', num: 'numeric', viz: 'visualization', test: 'testing' };
+const stringify = JSON.stringify;
+
+function generate(filename, text) {
+  const file = path.join(root, filename);
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') === text) return;
+  if (process.argv.includes('--check')) throw new Error('Stale ' + filename + '. Run node scripts/sync-nebula-catalog.js');
+  fs.writeFileSync(file, text, 'utf8');
+}
+
+const packages = [];
+for (const id of fs.readdirSync(dir).sort()) {
+  const file = path.join(dir, id, 'nebula.json');
+  if (!fs.existsSync(file)) continue;
+  const m = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+  if (id !== m.id || !m.aliases?.length || !Object.keys(m.stars).length) throw new Error('Invalid manifest ' + file);
+  for (const target of Object.values(m.stars)) {
+    if (!fs.statSync(path.join(dir, id, target)).isFile()) throw new Error('Missing Star for ' + id);
+  }
+  const domain = id.split('.')[0];
+  packages.push({
+    id, version: m.version, abiVersion: m.abiVersion, name: m.name,
+    alias: m.aliases[0], aliases: m.aliases, stars: Object.keys(m.stars),
+    category: categories[domain] || domain, description: m.description, license: m.license,
+    experimental: m.experimental || m.adapter.experimental || false, builtin: id === 'space.echo',
+    defaultAdapter: m.adapter.kind, capabilities: m.capabilities || [],
+    dependencies: m.dependencies || {}, artifacts: []
+  });
+}
+
+// Discovery only. Keep roadmap entries out of installable packages and release artifacts.
+const planned = [
+  ['dl.torch', 'PyTorch', ['torch','pytorch'], ['Torch','PyTorch'], 'deep-learning', 'Tensors and neural networks.'],
+  ['dl.tensorflow', 'TensorFlow', ['tensorflow','tf'], ['TensorFlow'], 'deep-learning', 'Tensors and neural networks.'],
+  ['dl.jax', 'JAX', ['jax'], ['Jax'], 'deep-learning', 'Numerical transformations.'],
+  ['dl.onnx', 'ONNX Runtime', ['onnx'], ['Onnx'], 'deep-learning', 'Portable model inference.'],
+  ['genai.transformers', 'Transformers', ['transformers','hf'], ['Transformers'], 'genai', 'Pretrained transformer models.'],
+  ['genai.tokenizers', 'Tokenizers', ['tokenizers'], ['Tokenizers'], 'genai', 'Text tokenization.'],
+  ['genai.langchain', 'LangChain', ['langchain'], ['LangChain'], 'genai', 'LLM workflow orchestration.'],
+  ['genai.openai', 'OpenAI', ['openai'], ['OpenAI'], 'genai', 'Hosted API client.'],
+  ['cv.opencv', 'OpenCV', ['opencv','cv2'], ['OpenCV'], 'vision', 'Computer vision and image processing.']
+].map(([id, name, aliases, stars, category, description]) => ({
+  id, name, alias: aliases[0], aliases, stars, category, description, planned: true,
+  experimental: true, builtin: false, defaultAdapter: id === 'genai.openai' ? 'service' : 'local_runtime'
+}));
+
+const names = new Map();
+const entries = packages.concat(planned);
+for (const e of entries) {
+  if (e.planned && packages.some(p => p.id === e.id)) throw new Error('Remove implemented roadmap item ' + e.id);
+  for (const name of [e.id, ...e.aliases, ...e.stars]) {
+    const key = name.toLowerCase();
+    if (names.has(key) && names.get(key) !== e.id) throw new Error('Ambiguous Nebula name ' + name);
+    names.set(key, e.id);
+  }
+}
+
+// "datascience" is the starter package. Preserve the separate hyphenated legacy group.
+const bundles = [
+  ['data-science', 'Legacy five-package group including SciPy and scikit-learn.',
+    ['num.numpy', 'num.scipy', 'data.pandas', 'viz.matplotlib', 'ml.sklearn']],
+  ['DeepLearning', 'NumPy, PyTorch, TensorFlow and Matplotlib.',
+    ['num.numpy', 'dl.torch', 'dl.tensorflow', 'viz.matplotlib']],
+  ['GenAI', 'Transformers, tokenizers, LangChain, OpenAI client and PyTorch.',
+    ['genai.transformers', 'genai.tokenizers', 'genai.langchain', 'genai.openai', 'dl.torch']]
+].map(([name, description, nebulae]) => {
+  for (const id of nebulae) {
+    if (!entries.some(e => e.id === id)) throw new Error('Unknown package ' + id + ' in ' + name);
+  }
+  return {name, description, nebulae, planned: planned.some(e => nebulae.includes(e.id))};
+});
+
+function array(values) {
+  return 'new string[] { ' + values.map(v => stringify(v)).join(', ') + ' }';
+}
+const rows = entries.map(e => '                new NebulaCatalogEntry(' +
+  [stringify(e.id), stringify(e.alias), array(e.aliases), array(e.stars)].join(', ') + ',\n                    ' +
+  [stringify(e.category), stringify(e.description), e.experimental, e.builtin, stringify(e.defaultAdapter), !!e.planned].join(', ') + '),');
+generate('loader/NebulaCatalog.Generated.cs', [
+  '// Generated by scripts/sync-nebula-catalog.js from nebulae/*/nebula.json and roadmap entries.',
+  'namespace Era.M1.Loader', '{', '    public static partial class NebulaCatalog', '    {',
+  '        private static NebulaCatalogEntry[] BuildEntries()', '        {',
+  '            return new NebulaCatalogEntry[]', '            {', ...rows,
+  '            };', '        }', '',
+  '        private static NebulaBundle[] BuildBundles()', '        {',
+  '            return new NebulaBundle[]', '            {',
+  ...bundles.map(b => '                new NebulaBundle(' + stringify(b.name) + ', ' +
+    stringify(b.description) + ', ' + array(b.nebulae) + ', ' + b.planned + '),'),
+  '            };', '        }', '    }', '}', ''
+].join('\n'));
+
+const catalog = { schemaVersion: 1, query: '', nebulae: packages, bundles, planned };
+generate('website/nebulae/catalog.json', stringify(catalog, null, 2) + '\n');
+// Local file previews cannot fetch JSON in many browsers. Use the same metadata offline.
+generate('website/nebulae/offline.js', '// Generated by scripts/sync-nebula-catalog.js\nwindow.eraOfflineCatalog = [\n' +
+  entries.map(e => '  ' + stringify(e)).join(',\n') + '\n];\n');
+console.log('Cosmos catalog verified with ' + packages.length + ' local packages and ' + planned.length + ' planned entries.');

@@ -1,0 +1,346 @@
+use Errors
+use Collections
+
+type Seaborn {
+    static function isAvailable returns bool {
+        return _nebula_available("viz.seaborn");
+    }
+
+    static function info returns String {
+        return _nebula_info("viz.seaborn");
+    }
+
+    static function escapeXml using String raw returns String {
+        if raw == null {
+            return "";
+        }
+        String s = raw.replace("&", "&amp;");
+        s = s.replace("<", "&lt;");
+        s = s.replace(">", "&gt;");
+        s = s.replace("\"", "&quot;");
+        s = s.replace("'", "&apos;");
+        return s;
+    }
+
+    static function fmt using double val returns String {
+        double rounded = _math_round(val * 100.0) / 100.0;
+        if rounded == 0.0 {
+            rounded = 0.0;
+        }
+        return _str_from_number(rounded);
+    }
+
+    static function heatColor using double t returns String {
+        double clamped = t;
+        if clamped < 0.0 {
+            clamped = 0.0;
+        }
+        if clamped > 1.0 {
+            clamped = 1.0;
+        }
+        int r = _math_round(239.0 - clamped * 209.0).toInt();
+        int g = _math_round(246.0 - clamped * 182.0).toInt();
+        int b = _math_round(255.0 - clamped * 80.0).toInt();
+        return "rgb(" + _str_from_int(r) + "," + _str_from_int(g) + "," + _str_from_int(b) + ")";
+    }
+
+    static function histogramSvg using List of double values, int bins and String title returns String throws InvalidArgumentError {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Seaborn.histogramSvg requires a non-empty list of values.");
+        }
+        int binCount = bins;
+        if binCount <= 0 {
+            binCount = 5;
+        }
+        double minVal = values.get(0);
+        double maxVal = values.get(0);
+        loop int i = 1; i < values.length; i++ {
+            double v = values.get(i);
+            if v < minVal {
+                minVal = v;
+            }
+            if v > maxVal {
+                maxVal = v;
+            }
+        }
+        double span = maxVal - minVal;
+        if span == 0.0 {
+            span = 1.0;
+        }
+        List of int counts = new List of int();
+        loop int b = 0; b < binCount; b++ {
+            counts.add(0);
+        }
+        loop int i = 0; i < values.length; i++ {
+            double ratio = (values.get(i) - minVal) / span;
+            int idx = _math_floor(ratio * binCount).toInt();
+            if idx < 0 {
+                idx = 0;
+            }
+            if idx >= binCount {
+                idx = binCount - 1;
+            }
+            counts.set(idx, counts.get(idx) + 1);
+        }
+        int maxCount = 1;
+        loop int b = 0; b < binCount; b++ {
+            if counts.get(b) > maxCount {
+                maxCount = counts.get(b);
+            }
+        }
+
+        int width = 640;
+        int height = 360;
+        double padL = 56.0;
+        double padR = 24.0;
+        double padT = 48.0;
+        double padB = 48.0;
+        double plotW = width - padL - padR;
+        double plotH = height - padT - padB;
+        double barW = plotW / binCount;
+
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + _str_from_int(width) + "\" height=\"" + _str_from_int(height) + "\" viewBox=\"0 0 " + _str_from_int(width) + " " + _str_from_int(height) + "\">";
+        svg = svg + "<rect width=\"100%\" height=\"100%\" fill=\"#f8fafc\"/>";
+        svg = svg + "<text x=\"" + Seaborn.fmt(width * 0.5) + "\" y=\"28\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#0f172a\">" + Seaborn.escapeXml(title) + "</text>";
+        svg = svg + "<line x1=\"" + Seaborn.fmt(padL) + "\" y1=\"" + Seaborn.fmt(padT + plotH) + "\" x2=\"" + Seaborn.fmt(padL + plotW) + "\" y2=\"" + Seaborn.fmt(padT + plotH) + "\" stroke=\"#64748b\" stroke-width=\"1\"/>";
+        loop int b = 0; b < binCount; b++ {
+            int c = counts.get(b);
+            double h = (c * 1.0 / maxCount) * plotH;
+            double x = padL + b * barW + 2.0;
+            double y = padT + plotH - h;
+            double w = barW - 4.0;
+            if w < 1.0 {
+                w = 1.0;
+            }
+            svg = svg + "<rect x=\"" + Seaborn.fmt(x) + "\" y=\"" + Seaborn.fmt(y) + "\" width=\"" + Seaborn.fmt(w) + "\" height=\"" + Seaborn.fmt(h) + "\" fill=\"#4c72b0\" opacity=\"0.88\"/>";
+            svg = svg + "<text x=\"" + Seaborn.fmt(x + w * 0.5) + "\" y=\"" + Seaborn.fmt(y - 4.0) + "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"10\" fill=\"#334155\">" + _str_from_int(c) + "</text>";
+        }
+        svg = svg + "</svg>";
+        return svg;
+    }
+
+    static function scatterTrendSvg using List of double xs, List of double ys and String title returns String throws InvalidArgumentError {
+        if xs == null || ys == null || xs.length != ys.length || xs.length < 2 {
+            throw new InvalidArgumentError("Seaborn.scatterTrendSvg requires equal-length xs and ys with at least 2 points.");
+        }
+        int n = xs.length;
+        double minX = xs.get(0);
+        double maxX = xs.get(0);
+        double minY = ys.get(0);
+        double maxY = ys.get(0);
+        double sumX = 0.0;
+        double sumY = 0.0;
+        loop int i = 0; i < n; i++ {
+            double x = xs.get(i);
+            double y = ys.get(i);
+            sumX = sumX + x;
+            sumY = sumY + y;
+            if x < minX { minX = x; }
+            if x > maxX { maxX = x; }
+            if y < minY { minY = y; }
+            if y > maxY { maxY = y; }
+        }
+        double meanX = sumX / n;
+        double meanY = sumY / n;
+        double sxx = 0.0;
+        double sxy = 0.0;
+        loop int i = 0; i < n; i++ {
+            double dx = xs.get(i) - meanX;
+            double dy = ys.get(i) - meanY;
+            sxx = sxx + dx * dx;
+            sxy = sxy + dx * dy;
+        }
+        double slope = 0.0;
+        if sxx != 0.0 {
+            slope = sxy / sxx;
+        }
+        double intercept = meanY - slope * meanX;
+        double spanX = maxX - minX;
+        double spanY = maxY - minY;
+        if spanX == 0.0 { spanX = 1.0; }
+        if spanY == 0.0 { spanY = 1.0; }
+
+        int width = 640;
+        int height = 360;
+        double padL = 56.0;
+        double padR = 24.0;
+        double padT = 48.0;
+        double padB = 48.0;
+        double plotW = width - padL - padR;
+        double plotH = height - padT - padB;
+
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + _str_from_int(width) + "\" height=\"" + _str_from_int(height) + "\" viewBox=\"0 0 " + _str_from_int(width) + " " + _str_from_int(height) + "\">";
+        svg = svg + "<rect width=\"100%\" height=\"100%\" fill=\"#f8fafc\"/>";
+        svg = svg + "<text x=\"" + Seaborn.fmt(width * 0.5) + "\" y=\"28\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#0f172a\">" + Seaborn.escapeXml(title) + "</text>";
+        svg = svg + "<rect x=\"" + Seaborn.fmt(padL) + "\" y=\"" + Seaborn.fmt(padT) + "\" width=\"" + Seaborn.fmt(plotW) + "\" height=\"" + Seaborn.fmt(plotH) + "\" fill=\"#ffffff\" stroke=\"#cbd5e1\"/>";
+
+        double ty1 = intercept + slope * minX;
+        double ty2 = intercept + slope * maxX;
+        double lx1 = padL;
+        double lx2 = padL + plotW;
+        double ly1 = padT + plotH - ((ty1 - minY) / spanY) * plotH;
+        double ly2 = padT + plotH - ((ty2 - minY) / spanY) * plotH;
+        svg = svg + "<line x1=\"" + Seaborn.fmt(lx1) + "\" y1=\"" + Seaborn.fmt(ly1) + "\" x2=\"" + Seaborn.fmt(lx2) + "\" y2=\"" + Seaborn.fmt(ly2) + "\" stroke=\"#c44e52\" stroke-width=\"2\" stroke-dasharray=\"6,4\"/>";
+
+        loop int i = 0; i < n; i++ {
+            double px = padL + ((xs.get(i) - minX) / spanX) * plotW;
+            double py = padT + plotH - ((ys.get(i) - minY) / spanY) * plotH;
+            svg = svg + "<circle cx=\"" + Seaborn.fmt(px) + "\" cy=\"" + Seaborn.fmt(py) + "\" r=\"4.5\" fill=\"#4c72b0\" opacity=\"0.85\"/>";
+        }
+        svg = svg + "</svg>";
+        return svg;
+    }
+
+    static function barMeanSvg using List of String labels, List of List of double groups and String title returns String throws InvalidArgumentError {
+        if labels == null || groups == null || labels.length != groups.length || labels.length == 0 {
+            throw new InvalidArgumentError("Seaborn.barMeanSvg requires non-empty equal-length labels and groups.");
+        }
+        List of double means = new List of double();
+        double maxMean = 0.0;
+        loop int i = 0; i < groups.length; i++ {
+            List of double grp = groups.get(i);
+            if grp == null || grp.length == 0 {
+                throw new InvalidArgumentError("Seaborn.barMeanSvg group at index " + _str_from_int(i) + " must not be empty.");
+            }
+            double sum = 0.0;
+            loop int j = 0; j < grp.length; j++ {
+                sum = sum + grp.get(j);
+            }
+            double m = sum / grp.length;
+            means.add(m);
+            if i == 0 || m > maxMean {
+                maxMean = m;
+            }
+        }
+        if maxMean <= 0.0 {
+            maxMean = 1.0;
+        }
+        int width = 640;
+        int height = 360;
+        double padL = 56.0;
+        double padR = 24.0;
+        double padT = 48.0;
+        double padB = 56.0;
+        double plotW = width - padL - padR;
+        double plotH = height - padT - padB;
+        double slotW = plotW / labels.length;
+
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + _str_from_int(width) + "\" height=\"" + _str_from_int(height) + "\" viewBox=\"0 0 " + _str_from_int(width) + " " + _str_from_int(height) + "\">";
+        svg = svg + "<rect width=\"100%\" height=\"100%\" fill=\"#f8fafc\"/>";
+        svg = svg + "<text x=\"" + Seaborn.fmt(width * 0.5) + "\" y=\"28\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#0f172a\">" + Seaborn.escapeXml(title) + "</text>";
+        loop int i = 0; i < labels.length; i++ {
+            double m = means.get(i);
+            double clamped = m;
+            if clamped < 0.0 {
+                clamped = 0.0;
+            }
+            double barH = 0.0;
+            if maxMean != 0.0 {
+                barH = (clamped / maxMean) * plotH;
+            }
+            double barW = slotW * 0.65;
+            double x = padL + i * slotW + (slotW - barW) * 0.5;
+            double y = padT + plotH - barH;
+            svg = svg + "<rect x=\"" + Seaborn.fmt(x) + "\" y=\"" + Seaborn.fmt(y) + "\" width=\"" + Seaborn.fmt(barW) + "\" height=\"" + Seaborn.fmt(barH) + "\" fill=\"#55a868\" rx=\"2\"/>";
+            svg = svg + "<text x=\"" + Seaborn.fmt(x + barW * 0.5) + "\" y=\"" + Seaborn.fmt(y - 4.0) + "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"11\" fill=\"#1e293b\">" + Seaborn.fmt(m) + "</text>";
+            svg = svg + "<text x=\"" + Seaborn.fmt(x + barW * 0.5) + "\" y=\"" + Seaborn.fmt(padT + plotH + 18.0) + "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"11\" fill=\"#334155\">" + Seaborn.escapeXml(labels.get(i)) + "</text>";
+        }
+        svg = svg + "</svg>";
+        return svg;
+    }
+
+    static function heatmapSvg using List of List of double matrix, List of String rowLabels, List of String colLabels and String title returns String throws InvalidArgumentError {
+        if matrix == null || matrix.length == 0 {
+            throw new InvalidArgumentError("Seaborn.heatmapSvg requires a non-empty matrix.");
+        }
+        int nRows = matrix.length;
+        int nCols = matrix.get(0).length;
+        if nCols == 0 {
+            throw new InvalidArgumentError("Seaborn.heatmapSvg matrix rows must be non-empty.");
+        }
+        double minVal = matrix.get(0).get(0);
+        double maxVal = minVal;
+        loop int r = 0; r < nRows; r++ {
+            List of double row = matrix.get(r);
+            if row == null || row.length != nCols {
+                throw new InvalidArgumentError("Seaborn.heatmapSvg requires a rectangular matrix.");
+            }
+            loop int c = 0; c < nCols; c++ {
+                double v = row.get(c);
+                if v < minVal { minVal = v; }
+                if v > maxVal { maxVal = v; }
+            }
+        }
+        double span = maxVal - minVal;
+        if span == 0.0 {
+            span = 1.0;
+        }
+        int width = 640;
+        int height = 400;
+        double padL = 80.0;
+        double padR = 24.0;
+        double padT = 52.0;
+        double padB = 48.0;
+        double cellW = (width - padL - padR) / nCols;
+        double cellH = (height - padT - padB) / nRows;
+
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + _str_from_int(width) + "\" height=\"" + _str_from_int(height) + "\" viewBox=\"0 0 " + _str_from_int(width) + " " + _str_from_int(height) + "\">";
+        svg = svg + "<rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>";
+        svg = svg + "<text x=\"" + Seaborn.fmt(width * 0.5) + "\" y=\"28\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#0f172a\">" + Seaborn.escapeXml(title) + "</text>";
+        loop int r = 0; r < nRows; r++ {
+            List of double row = matrix.get(r);
+            double y = padT + r * cellH;
+            if rowLabels != null && r < rowLabels.length {
+                svg = svg + "<text x=\"" + Seaborn.fmt(padL - 8.0) + "\" y=\"" + Seaborn.fmt(y + cellH * 0.5 + 4.0) + "\" text-anchor=\"end\" font-family=\"sans-serif\" font-size=\"11\" fill=\"#334155\">" + Seaborn.escapeXml(rowLabels.get(r)) + "</text>";
+            }
+            loop int c = 0; c < nCols; c++ {
+                double v = row.get(c);
+                double t = (v - minVal) / span;
+                double x = padL + c * cellW;
+                String fill = Seaborn.heatColor(t);
+                String textColor = "#0f172a";
+                if t > 0.6 {
+                    textColor = "#ffffff";
+                }
+                svg = svg + "<rect x=\"" + Seaborn.fmt(x) + "\" y=\"" + Seaborn.fmt(y) + "\" width=\"" + Seaborn.fmt(cellW) + "\" height=\"" + Seaborn.fmt(cellH) + "\" fill=\"" + fill + "\" stroke=\"#ffffff\" stroke-width=\"1\"/>";
+                svg = svg + "<text x=\"" + Seaborn.fmt(x + cellW * 0.5) + "\" y=\"" + Seaborn.fmt(y + cellH * 0.5 + 4.0) + "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"11\" fill=\"" + textColor + "\">" + Seaborn.fmt(v) + "</text>";
+            }
+        }
+        if colLabels != null {
+            loop int c = 0; c < nCols; c++ {
+                if c < colLabels.length {
+                    double x = padL + c * cellW + cellW * 0.5;
+                    svg = svg + "<text x=\"" + Seaborn.fmt(x) + "\" y=\"" + Seaborn.fmt(padT + nRows * cellH + 18.0) + "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"11\" fill=\"#334155\">" + Seaborn.escapeXml(colLabels.get(c)) + "</text>";
+                }
+            }
+        }
+        svg = svg + "</svg>";
+        return svg;
+    }
+}
+
+type Sns {
+    static function isAvailable returns bool {
+        return Seaborn.isAvailable();
+    }
+
+    static function info returns String {
+        return Seaborn.info();
+    }
+
+    static function histogramSvg using List of double values, int bins and String title returns String throws InvalidArgumentError {
+        return Seaborn.histogramSvg(values, bins, title);
+    }
+
+    static function scatterTrendSvg using List of double xs, List of double ys and String title returns String throws InvalidArgumentError {
+        return Seaborn.scatterTrendSvg(xs, ys, title);
+    }
+
+    static function barMeanSvg using List of String labels, List of List of double groups and String title returns String throws InvalidArgumentError {
+        return Seaborn.barMeanSvg(labels, groups, title);
+    }
+
+    static function heatmapSvg using List of List of double matrix, List of String rowLabels, List of String colLabels and String title returns String throws InvalidArgumentError {
+        return Seaborn.heatmapSvg(matrix, rowLabels, colLabels, title);
+    }
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "viz.plotly",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "Plotly Interactive Visualization Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): self-contained interactive HTML/SVG line, bar, and scatter charts with inline tooltips and titles.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "plotly"
+  ],
+  "tags": [
+    "visualization",
+    "interactive",
+    "html",
+    "svg",
+    "plotly"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "Plotly": "facades/plotly.era",
+    "era.nebula.viz.plotly": "facades/plotly.era"
+  }
+}

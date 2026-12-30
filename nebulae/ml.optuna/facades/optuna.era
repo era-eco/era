@@ -1,0 +1,107 @@
+use Errors
+
+type OptunaStudy {
+    bool minimize;
+    List of double params;
+    List of double values;
+    int bestIndex;
+
+    OptunaStudy using bool shouldMinimize {
+        set minimize = shouldMinimize;
+        set params = new List of double();
+        set values = new List of double();
+        set bestIndex = -1;
+    }
+
+    function addTrial using double param and double value returns OptunaStudy {
+        int idx = params.length;
+        params.add(param);
+        values.add(value);
+        if bestIndex < 0 {
+            set bestIndex = idx;
+        } else {
+            double curBest = values.get(bestIndex);
+            if minimize {
+                if value < curBest {
+                    set bestIndex = idx;
+                }
+            } else {
+                if value > curBest {
+                    set bestIndex = idx;
+                }
+            }
+        }
+        return this;
+    }
+
+    function trialCount returns int {
+        return params.length;
+    }
+
+    function isMinimize returns bool {
+        return minimize;
+    }
+
+    function bestValue returns double throws InvalidArgumentError {
+        if bestIndex < 0 || bestIndex >= values.length {
+            throw new InvalidArgumentError("OptunaStudy has no completed trials.");
+        }
+        return values.get(bestIndex);
+    }
+
+    function bestParam returns double throws InvalidArgumentError {
+        if bestIndex < 0 || bestIndex >= params.length {
+            throw new InvalidArgumentError("OptunaStudy has no completed trials.");
+        }
+        return params.get(bestIndex);
+    }
+
+    function paramAt using int idx returns double throws InvalidArgumentError {
+        if idx < 0 || idx >= params.length {
+            throw new InvalidArgumentError("OptunaStudy.paramAt index out of bounds.");
+        }
+        return params.get(idx);
+    }
+
+    function valueAt using int idx returns double throws InvalidArgumentError {
+        if idx < 0 || idx >= values.length {
+            throw new InvalidArgumentError("OptunaStudy.valueAt index out of bounds.");
+        }
+        return values.get(idx);
+    }
+
+    function gridSearch1D using double low, double high and List of double candidateScores returns double throws InvalidArgumentError {
+        if candidateScores == null || candidateScores.length == 0 {
+            throw new InvalidArgumentError("OptunaStudy.gridSearch1D requires non-empty candidateScores.");
+        }
+        if high < low {
+            throw new InvalidArgumentError("OptunaStudy.gridSearch1D requires high >= low.");
+        }
+        int steps = candidateScores.length;
+        if steps == 1 {
+            addTrial(low, candidateScores.get(0));
+            return bestParam();
+        }
+        double span = high - low;
+        double denom = (steps - 1).toDouble();
+        loop int i = 0; i < steps; i++ {
+            double param = low + span * i.toDouble() / denom;
+            addTrial(param, candidateScores.get(i));
+        }
+        return bestParam();
+    }
+}
+
+type Optuna {
+    static function createStudy using bool minimize returns OptunaStudy {
+        return new OptunaStudy(minimize);
+    }
+
+    static function minimizeStudy returns OptunaStudy {
+        return new OptunaStudy(true);
+    }
+
+    static function maximizeStudy returns OptunaStudy {
+        return new OptunaStudy(false);
+    }
+}

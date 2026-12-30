@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "test.pytest",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "PyTest Assertions & Runner Nebula",
+  "description": "Expressive test runner, parameterized cases, approximate numeric assertions, and suite reports for ERA.",
+  "license": "MIT",
+  "experimental": false,
+  "aliases": [
+    "pytest"
+  ],
+  "tags": [
+    "testing",
+    "pytest",
+    "assertions",
+    "suite"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": false
+  },
+  "stars": {
+    "PyTest": "facades/pytest.era",
+    "era.nebula.test.pytest": "facades/pytest.era"
+  }
+}

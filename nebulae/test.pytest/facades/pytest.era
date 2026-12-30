@@ -1,0 +1,156 @@
+use Errors
+use Collections
+use Io
+
+type PyTestSuite {
+    String name;
+    int passed;
+    int failed;
+    List of String failureList;
+
+    PyTestSuite using String suiteTitle {
+        String resolved = suiteTitle;
+        if resolved == null || resolved.trim() == "" {
+            resolved = "default";
+        } else {
+            resolved = resolved.trim();
+        }
+        set name = resolved;
+        set passed = 0;
+        set failed = 0;
+        set failureList = new List of String();
+    }
+
+    static function safeLabel using String caseName returns String {
+        if caseName == null || caseName == "" {
+            return "<unnamed>";
+        }
+        return caseName;
+    }
+
+    function suiteName returns String {
+        return name;
+    }
+
+    function passedCount returns int {
+        return passed;
+    }
+
+    function failedCount returns int {
+        return failed;
+    }
+
+    function totalCount returns int {
+        return passed + failed;
+    }
+
+    function allPassed returns bool {
+        return failed == 0;
+    }
+
+    function failures returns List of String {
+        return Collections.copy(failureList);
+    }
+
+    function checkTrue using String caseName and bool cond returns bool {
+        if cond {
+            set passed = passed + 1;
+            return true;
+        }
+        set failed = failed + 1;
+        failureList.add(PyTestSuite.safeLabel(caseName) + ": expected true");
+        return false;
+    }
+
+    function checkFalse using String caseName and bool cond returns bool {
+        if !cond {
+            set passed = passed + 1;
+            return true;
+        }
+        set failed = failed + 1;
+        failureList.add(PyTestSuite.safeLabel(caseName) + ": expected false");
+        return false;
+    }
+
+    function checkEqualStr using String caseName, String expected and String actual returns bool {
+        if expected == actual {
+            set passed = passed + 1;
+            return true;
+        }
+        String expText = expected;
+        if expText == null {
+            expText = "null";
+        }
+        String actText = actual;
+        if actText == null {
+            actText = "null";
+        }
+        set failed = failed + 1;
+        failureList.add(PyTestSuite.safeLabel(caseName) + ": expected '" + expText + "' but got '" + actText + "'");
+        return false;
+    }
+
+    function checkEqualInt using String caseName, int expected and int actual returns bool {
+        if expected == actual {
+            set passed = passed + 1;
+            return true;
+        }
+        set failed = failed + 1;
+        failureList.add(PyTestSuite.safeLabel(caseName) + ": expected " + _str_from_int(expected) + " but got " + _str_from_int(actual));
+        return false;
+    }
+
+    function checkApprox using String caseName, double expected, double actual and double tol returns bool {
+        if PyTest.approx(expected, actual, tol) {
+            set passed = passed + 1;
+            return true;
+        }
+        double absTol = tol;
+        if absTol < 0.0 {
+            absTol = 0.0 - absTol;
+        }
+        set failed = failed + 1;
+        failureList.add(PyTestSuite.safeLabel(caseName) + ": expected " + _str_from_number(expected) + " +/- " + _str_from_number(absTol) + " but got " + _str_from_number(actual));
+        return false;
+    }
+
+    function summary returns String {
+        StringBuilder sb = new StringBuilder();
+        sb.append("[");
+        sb.append(name);
+        sb.append("] ");
+        sb.appendInt(passed);
+        sb.append(" passed, ");
+        sb.appendInt(failed);
+        sb.append(" failed (total ");
+        sb.appendInt(passed + failed);
+        sb.append(")");
+        return sb.toString();
+    }
+}
+
+type PyTest {
+    static function isAvailable returns bool {
+        return _nebula_available("test.pytest");
+    }
+
+    static function info returns String {
+        return _nebula_info("test.pytest");
+    }
+
+    static function suite using String name returns PyTestSuite {
+        return new PyTestSuite(name);
+    }
+
+    static function approx using double a, double b and double tol returns bool {
+        double diff = a - b;
+        if diff < 0.0 {
+            diff = 0.0 - diff;
+        }
+        double absTol = tol;
+        if absTol < 0.0 {
+            absTol = 0.0 - absTol;
+        }
+        return diff <= absTol;
+    }
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "ml.xgboost",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "XGBoost Gradient Boosting Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Regularized gradient-boosted decision stumps with L2 leaf penalty and feature importance.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "xgboost",
+    "xgb"
+  ],
+  "tags": [
+    "ml",
+    "xgboost",
+    "gradient-boosting",
+    "regression",
+    "trees"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "XGBoost": "facades/xgboost.era",
+    "Xgb": "facades/xgboost.era",
+    "era.nebula.ml.xgboost": "facades/xgboost.era"
+  }
+}

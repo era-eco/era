@@ -7,14 +7,11 @@ namespace Era.M1.Loader
 {
     /// <summary>
     /// Command-line interface for Era Cosmos / Nebulae / Stars:
-    ///   era load &lt;names&gt;[@ver] ... [into Cosmos] [options]
-    ///   era unload &lt;names&gt; ... [from Cosmos] [options]
+    ///   era load &lt;name&gt;[@ver] [as &lt;alias&gt;] [to space | into Cosmos] [options]
+    ///   era unload &lt;names&gt; ... [from space | from Cosmos] [options]
     ///   era cosmos list|search|info|remove|update|sync|doctor|clean|init|migrate [args] [options]
     ///
-    /// Legacy Space forms remain supported for one release with a one-line note on stderr:
-    ///   era load &lt;names&gt;[@ver] ... to Space [options]
-    ///   era unload &lt;names&gt; ... from Space [options]
-    ///   era space ...
+    /// Legacy 'era space ...' remains supported for one release with a one-line note on stderr.
     ///
     /// Exit codes:
     ///   0 = success
@@ -107,8 +104,9 @@ namespace Era.M1.Loader
                 return;
             }
             writer.WriteLine("Era Cosmos Commands (Cosmos = environment, Nebula = package, Star = module):");
-            writer.WriteLine("  era load <name>[@ver] ... [into Cosmos] [options]");
-            writer.WriteLine("  era unload <name> ... [from Cosmos] [--purge] [--global] [--dry-run]");
+            writer.WriteLine("  era load <name>[@ver] ... [to space | into Cosmos] [options]");
+            writer.WriteLine("  era load <name>[@ver] as <alias> [options]   Project import, e.g. era load pandas as pd, then use pd");
+            writer.WriteLine("  era unload <name> ... [from space | from Cosmos] [--purge] [--global] [--dry-run]");
             writer.WriteLine("  era cosmos list [--global] [--json]");
             writer.WriteLine("  era cosmos search [query] [--json]");
             writer.WriteLine("  era cosmos info <name> [--json]");
@@ -124,7 +122,7 @@ namespace Era.M1.Loader
             writer.WriteLine("  --from <dir|zip|url>   Install from a local directory, .zip archive, or HTTPS URL");
             writer.WriteLine("  --sha256 <hex>         Verify archive or Nebula tree SHA-256 checksum");
             writer.WriteLine("  --adapter <kind>       Select adapter (inproc_reference, local_runtime, service, native_ffi)");
-            writer.WriteLine("  --frozen               Verify against era.cosmos.lock without modifying it");
+            writer.WriteLine("  --frozen               Verify against .space/cosmos/cosmos.lock (or legacy era.cosmos.lock) without modifying it");
             writer.WriteLine("  --offline              Disable network downloads");
             writer.WriteLine("  --no-experimental      Reject experimental Nebulae or adapters");
             writer.WriteLine("  --global               Install into global active.json instead of project manifest");
@@ -199,13 +197,12 @@ namespace Era.M1.Loader
             {
                 if (toSpaceIdx == 0)
                 {
-                    throw new CosmosUsageException("Specify at least one Nebula (package) name before 'to Space'.");
+                    throw new CosmosUsageException("Specify at least one Nebula (package) name before 'to space'.");
                 }
                 if (toSpaceIdx + 2 < positional.Count)
                 {
-                    throw new CosmosUsageException("Unexpected argument '" + positional[toSpaceIdx + 2] + "' after 'to Space'.");
+                    throw new CosmosUsageException("Unexpected argument '" + positional[toSpaceIdx + 2] + "' after 'to space'.");
                 }
-                CosmosDeprecation.EmitNote("note: 'era load ... to Space' is now 'era load <name>'");
                 count = toSpaceIdx;
             }
             else if (intoCosmosIdx >= 0)
@@ -226,7 +223,18 @@ namespace Era.M1.Loader
                 throw new CosmosUsageException("Specify at least one Nebula (package) name. Usage: era load <name>[@ver] ... [options]");
             }
 
+            for (int i = 0; i < count; i++)
+            {
+                if (!string.Equals(positional[i], "as", StringComparison.OrdinalIgnoreCase)) continue;
+                if (i != 1 || count != 3)
+                    throw new CosmosUsageException("Use 'era load <one package> as <alias>' (for example, era load pandas as pd).");
+                opts.ProjectAlias = positional[2];
+                count = 1;
+                break;
+            }
             var specs = ExpandNebulaSpecs(positional, count);
+            if (opts.ProjectAlias != null && specs.Count != 1)
+                throw new CosmosUsageException("An import alias requires one package, not a group.");
             if (specs.Count == 0)
             {
                 throw new CosmosUsageException("Specify at least one Nebula (package) name. Usage: era load <name>[@ver] ... [options]");
@@ -258,6 +266,7 @@ namespace Era.M1.Loader
                     item.Set("adapter", results[i].IndexEntry.Adapter);
                     item.Set("path", results[i].InstalledPath);
                     item.Set("sha256", results[i].LockEntry.Sha256);
+                    if (opts.ProjectAlias != null) item.Set("projectAlias", opts.ProjectAlias);
                     list.Add(item);
                 }
                 root.Set("loaded", list);
@@ -272,6 +281,7 @@ namespace Era.M1.Loader
                     stdout.WriteLine(
                         verb + " " + r.Manifest.Id + "@" + r.Manifest.Version +
                         " (adapter: " + r.IndexEntry.Adapter + ") -> " + r.InstalledPath);
+                    if (opts.ProjectAlias != null) stdout.WriteLine("  Project import: use " + opts.ProjectAlias);
                     if (HasNativeFfiAdapter(r.Manifest, r.IndexEntry))
                     {
                         stdout.WriteLine(
@@ -359,9 +369,8 @@ namespace Era.M1.Loader
             {
                 if (fromSpaceIdx + 2 < positional.Count)
                 {
-                    throw new CosmosUsageException("Unexpected argument '" + positional[fromSpaceIdx + 2] + "' after 'from Space'.");
+                    throw new CosmosUsageException("Unexpected argument '" + positional[fromSpaceIdx + 2] + "' after 'from space'.");
                 }
-                CosmosDeprecation.EmitNote("note: 'era unload ... from Space' is now 'era unload <name>'");
                 count = fromSpaceIdx;
             }
             else if (fromCosmosIdx >= 0)
@@ -585,6 +594,8 @@ namespace Era.M1.Loader
                     o.Set("category", matches[i].Category);
                     o.Set("description", matches[i].Description);
                     o.Set("experimental", matches[i].Experimental);
+                    o.Set("planned", matches[i].Planned);
+                    o.Set("defaultAdapter", matches[i].DefaultAdapterKind);
                     o.Set("builtin", matches[i].Builtin);
                     entriesJson.Add(o);
                 }
@@ -596,6 +607,7 @@ namespace Era.M1.Loader
                     bo.Set("name", matchingBundles[i].Name);
                     bo.Set("description", matchingBundles[i].Description);
                     bo.Set("nebulae", new List<string>(matchingBundles[i].NebulaIds));
+                    bo.Set("planned", matchingBundles[i].Planned);
                     bundlesJson.Add(bo);
                 }
                 root.Set("bundles", bundlesJson);
@@ -612,7 +624,8 @@ namespace Era.M1.Loader
             {
                 NebulaCatalogEntry e = matches[i];
                 string aliases = e.Aliases.Length > 0 ? " [" + string.Join(", ", e.Aliases) + "]" : string.Empty;
-                stdout.WriteLine(e.Id + aliases + " - " + e.Description);
+                string status = e.Planned ? " [planned]" : e.Experimental ? " [experimental]" : string.Empty;
+                stdout.WriteLine(e.Id + aliases + status + " - " + e.Description);
             }
             if (matchingBundles.Count > 0)
             {
@@ -620,7 +633,7 @@ namespace Era.M1.Loader
                 for (int i = 0; i < matchingBundles.Count; i++)
                 {
                     NebulaBundle b = matchingBundles[i];
-                    stdout.WriteLine("  " + b.Name + " (" + string.Join(", ", b.NebulaIds) + ") - " + b.Description);
+                    stdout.WriteLine("  " + b.Name + (b.Planned ? " [planned]" : "") + " (" + string.Join(", ", b.NebulaIds) + ") - " + b.Description);
                 }
             }
             return 0;
@@ -667,7 +680,11 @@ namespace Era.M1.Loader
             }
 
             stdout.WriteLine("Nebula (package): " + report.Id);
-            stdout.WriteLine("Status: " + (report.Installed ? "loaded" : "not loaded"));
+            bool planned = !report.Installed && report.CatalogEntry != null && report.CatalogEntry.Planned;
+            stdout.WriteLine("Status: " + (report.Installed ? "loaded" : planned ? "planned" : "not loaded"));
+            bool experimental = report.Manifest != null ? report.Manifest.Experimental :
+                report.CatalogEntry != null && report.CatalogEntry.Experimental;
+            if (experimental && !planned) stdout.WriteLine("Experimental: yes");
             if (report.Manifest != null)
             {
                 stdout.WriteLine("Version: " + report.Manifest.Version);
@@ -699,7 +716,7 @@ namespace Era.M1.Loader
                 {
                     stdout.WriteLine("Stars (modules): " + string.Join(", ", report.CatalogEntry.Stars));
                 }
-                stdout.WriteLine("Load with: " + NebulaCatalog.GetLoadHint(report.Id));
+                if (!planned) stdout.WriteLine("Load with: " + NebulaCatalog.GetLoadHint(report.Id));
             }
             return 0;
         }
@@ -1162,8 +1179,16 @@ namespace Era.M1.Loader
                         }
                     }
 
+                    NebulaCatalogEntry catalogEntry;
                     NebulaBundle bundle;
-                    if (NebulaCatalog.TryGetBundle(name, out bundle))
+                    if (NebulaCatalog.TryResolve(name, out catalogEntry))
+                    {
+                        var s = new NebulaSpec();
+                        s.Name = name;
+                        s.VersionConstraint = ver;
+                        specs.Add(s);
+                    }
+                    else if (NebulaCatalog.TryGetBundle(name, out bundle))
                     {
                         for (int b = 0; b < bundle.NebulaIds.Length; b++)
                         {

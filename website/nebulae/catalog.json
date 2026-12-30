@@ -3,20 +3,337 @@
   "query": "",
   "nebulae": [
     {
-      "id": "space.echo",
+      "id": "bundle.datascience",
       "version": "1.0.0",
       "abiVersion": "nebula-abi-1",
-      "name": "Echo Reference Nebula",
-      "alias": "echo",
-      "aliases": ["echo", "nebula.echo"],
-      "stars": ["EchoSpace", "era.nebula.echo", "era.space.echo"],
-      "category": "reference",
-      "description": "Deterministic reference Nebula (echo, vector math, stats) used to verify the Nebula bridge.",
+      "name": "DataScience Starter Bundle",
+      "alias": "datascience",
+      "aliases": [
+        "datascience",
+        "DataScience",
+        "ds"
+      ],
+      "stars": [
+        "DataScience",
+        "era.nebula.bundle.datascience"
+      ],
+      "category": "bundle",
+      "description": "Curated beginner DataScience bundle loading num.numpy, data.pandas, and viz.matplotlib in one command.",
       "license": "MIT",
       "experimental": false,
-      "builtin": true,
+      "builtin": false,
       "defaultAdapter": "inproc_reference",
-      "capabilities": ["cpu"],
+      "capabilities": [
+        "cpu",
+        "fs:read",
+        "fs:write"
+      ],
+      "dependencies": {
+        "num.numpy": ">=1.0.0 <2.0.0",
+        "data.pandas": ">=1.0.0 <2.0.0",
+        "viz.matplotlib": ">=1.0.0 <2.0.0"
+      },
+      "artifacts": []
+    },
+    {
+      "id": "data.pandas",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Pandas Tabular Nebula",
+      "alias": "pandas",
+      "aliases": [
+        "pandas",
+        "pd"
+      ],
+      "stars": [
+        "Pandas",
+        "DataFrame",
+        "era.nebula.data.pandas",
+        "era.space.data.pandas"
+      ],
+      "category": "data",
+      "description": "Tabular Series and DataFrame analytics, CSV I/O, grouping, joins, and summary statistics for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu",
+        "fs:read",
+        "fs:write"
+      ],
+      "dependencies": {
+        "num.numpy": ">=1.0.0 <2.0.0"
+      },
+      "artifacts": []
+    },
+    {
+      "id": "data.polars",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Polars Columnar DataFrame Nebula",
+      "alias": "polars",
+      "aliases": [
+        "polars",
+        "pl"
+      ],
+      "stars": [
+        "Polars",
+        "Pl",
+        "era.nebula.data.polars"
+      ],
+      "category": "data",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): columnar PlSeries and PlFrame operations with aggregation, filtering, and slicing.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "data.statsmodels",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Statsmodels Statistical Modeling Nebula",
+      "alias": "statsmodels",
+      "aliases": [
+        "statsmodels",
+        "sm"
+      ],
+      "stars": [
+        "Statsmodels",
+        "StatsModel",
+        "era.nebula.data.statsmodels"
+      ],
+      "category": "data",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): ordinary least squares regression (OLS), predictions, residuals, R-squared, and moving averages.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "data.validate",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Data Validation & Schema Nebula",
+      "alias": "validate",
+      "aliases": [
+        "validate",
+        "pydantic",
+        "pandera"
+      ],
+      "stars": [
+        "DataValidate",
+        "Schema",
+        "era.nebula.data.validate"
+      ],
+      "category": "data",
+      "description": "Declarative field, record, and table schema validation for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "graph.networkx",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "NetworkX Graph Analytics Nebula",
+      "alias": "networkx",
+      "aliases": [
+        "networkx",
+        "nx"
+      ],
+      "stars": [
+        "NetworkX",
+        "NxGraph",
+        "era.nebula.graph.networkx"
+      ],
+      "category": "graph",
+      "description": "Directed and undirected graph analytics, shortest paths, centrality, and PageRank for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "ml.catboost",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "CatBoost Oblivious Trees Nebula",
+      "alias": "catboost",
+      "aliases": [
+        "catboost",
+        "cb"
+      ],
+      "stars": [
+        "CatBoost",
+        "era.nebula.ml.catboost"
+      ],
+      "category": "ml",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Symmetric oblivious threshold-pair gradient boosting regressor over pure ERA.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "ml.lightgbm",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "LightGBM Histogram Boosting Nebula",
+      "alias": "lightgbm",
+      "aliases": [
+        "lightgbm",
+        "lgbm"
+      ],
+      "stars": [
+        "LightGBM",
+        "Lgbm",
+        "era.nebula.ml.lightgbm"
+      ],
+      "category": "ml",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Histogram-binned gradient boosting regressor over pure ERA.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "ml.optuna",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Optuna Hyperparameter Optimization Nebula",
+      "alias": "optuna",
+      "aliases": [
+        "optuna"
+      ],
+      "stars": [
+        "Optuna",
+        "era.nebula.ml.optuna"
+      ],
+      "category": "ml",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Trial tracking, best parameter selection, and 1D grid search optimization.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "ml.shap",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "SHAP Explainability Nebula",
+      "alias": "shap",
+      "aliases": [
+        "shap"
+      ],
+      "stars": [
+        "Shap",
+        "era.nebula.ml.shap"
+      ],
+      "category": "ml",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Linear SHAP attributions, baseline deltas, and mean absolute feature importance.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "ml.sklearn",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Scikit-Learn Classical ML Nebula",
+      "alias": "sklearn",
+      "aliases": [
+        "sklearn",
+        "scikit",
+        "scikit-learn",
+        "forest",
+        "randomforest"
+      ],
+      "stars": [
+        "SkLearn",
+        "ScikitLearn",
+        "RandomForest",
+        "era.nebula.ml.sklearn"
+      ],
+      "category": "ml",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Classical ML scalers, 1D linear regression, k-NN classifier, random forest regressor, and evaluation metrics.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "ml.xgboost",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "XGBoost Gradient Boosting Nebula",
+      "alias": "xgboost",
+      "aliases": [
+        "xgboost",
+        "xgb"
+      ],
+      "stars": [
+        "XGBoost",
+        "Xgb",
+        "era.nebula.ml.xgboost"
+      ],
+      "category": "ml",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Regularized gradient-boosted decision stumps with L2 leaf penalty and feature importance.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
       "dependencies": {},
       "artifacts": []
     },
@@ -26,34 +343,131 @@
       "abiVersion": "nebula-abi-1",
       "name": "NumPy Numerical Nebula",
       "alias": "numpy",
-      "aliases": ["numpy", "np"],
-      "stars": ["NumPy", "era.nebula.num.numpy", "era.space.num.numpy"],
+      "aliases": [
+        "numpy",
+        "np"
+      ],
+      "stars": [
+        "NumPy",
+        "era.nebula.num.numpy",
+        "era.space.num.numpy"
+      ],
       "category": "numeric",
       "description": "N-dimensional numerical arrays, vectorized math, statistics, and linear algebra for ERA.",
       "license": "MIT",
       "experimental": false,
       "builtin": false,
       "defaultAdapter": "inproc_reference",
-      "capabilities": ["cpu"],
+      "capabilities": [
+        "cpu"
+      ],
       "dependencies": {},
       "artifacts": []
     },
     {
-      "id": "data.pandas",
+      "id": "num.scipy",
       "version": "1.0.0",
       "abiVersion": "nebula-abi-1",
-      "name": "Pandas Tabular Nebula",
-      "alias": "pandas",
-      "aliases": ["pandas", "pd"],
-      "stars": ["Pandas", "DataFrame", "era.nebula.data.pandas", "era.space.data.pandas"],
-      "category": "data",
-      "description": "Tabular Series and DataFrame analytics, CSV I/O, grouping, joins, and summary statistics for ERA.",
+      "name": "SciPy Scientific Computing Nebula",
+      "alias": "scipy",
+      "aliases": [
+        "scipy",
+        "sci"
+      ],
+      "stars": [
+        "SciPy",
+        "Sci",
+        "era.nebula.num.scipy"
+      ],
+      "category": "numeric",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): numerical integration, differentiation, root-finding, interpolation, descriptive stats, correlation, and normal distributions.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "num.sympy",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "SymPy Symbolic Polynomial Nebula",
+      "alias": "sympy",
+      "aliases": [
+        "sympy",
+        "sym"
+      ],
+      "stars": [
+        "SymPy",
+        "Sym",
+        "era.nebula.num.sympy"
+      ],
+      "category": "numeric",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): symbolic univariate polynomial algebra with evaluation, differentiation, addition, scaling, and formatting.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "space.echo",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Echo Reference Nebula",
+      "alias": "echo",
+      "aliases": [
+        "echo",
+        "nebula.echo"
+      ],
+      "stars": [
+        "EchoSpace",
+        "era.nebula.echo",
+        "era.space.echo"
+      ],
+      "category": "reference",
+      "description": "Deterministic reference Nebula (echo, vector math, stats) used to verify the Nebula bridge.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": true,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "test.pytest",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "PyTest Assertions & Runner Nebula",
+      "alias": "pytest",
+      "aliases": [
+        "pytest"
+      ],
+      "stars": [
+        "PyTest",
+        "era.nebula.test.pytest"
+      ],
+      "category": "testing",
+      "description": "Expressive test runner, parameterized cases, approximate numeric assertions, and suite reports for ERA.",
       "license": "MIT",
       "experimental": false,
       "builtin": false,
       "defaultAdapter": "inproc_reference",
-      "capabilities": ["cpu", "fs:read", "fs:write"],
-      "dependencies": { "num.numpy": ">=1.0.0 <2.0.0" },
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
       "artifacts": []
     },
     {
@@ -62,18 +476,306 @@
       "abiVersion": "nebula-abi-1",
       "name": "Matplotlib Visualization Nebula",
       "alias": "matplotlib",
-      "aliases": ["matplotlib", "matplot", "mpl", "plt"],
-      "stars": ["MatPlot", "Matplotlib", "era.nebula.viz.matplotlib", "era.space.viz.matplotlib"],
+      "aliases": [
+        "matplotlib",
+        "matplot",
+        "mpl",
+        "plt"
+      ],
+      "stars": [
+        "MatPlot",
+        "Matplotlib",
+        "era.nebula.viz.matplotlib",
+        "era.space.viz.matplotlib"
+      ],
       "category": "visualization",
       "description": "SVG and interactive HTML chart rendering (line, scatter, bar, histogram) for ERA.",
       "license": "MIT",
       "experimental": false,
       "builtin": false,
       "defaultAdapter": "inproc_reference",
-      "capabilities": ["cpu", "fs:write"],
-      "dependencies": { "num.numpy": ">=1.0.0 <2.0.0" },
+      "capabilities": [
+        "cpu",
+        "fs:write"
+      ],
+      "dependencies": {
+        "num.numpy": ">=1.0.0 <2.0.0"
+      },
+      "artifacts": []
+    },
+    {
+      "id": "viz.plotly",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Plotly Interactive Visualization Nebula",
+      "alias": "plotly",
+      "aliases": [
+        "plotly"
+      ],
+      "stars": [
+        "Plotly",
+        "era.nebula.viz.plotly"
+      ],
+      "category": "visualization",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): self-contained interactive HTML/SVG line, bar, and scatter charts with inline tooltips and titles.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "viz.seaborn",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Seaborn Statistical Visualization Nebula",
+      "alias": "seaborn",
+      "aliases": [
+        "seaborn",
+        "sns"
+      ],
+      "stars": [
+        "Seaborn",
+        "Sns",
+        "era.nebula.viz.seaborn"
+      ],
+      "category": "visualization",
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): statistical SVG charts including histograms, scatter plots with trendlines, bar mean charts, and heatmaps.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "artifacts": []
+    },
+    {
+      "id": "web.router",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "ERA Router",
+      "alias": "router",
+      "aliases": [
+        "router"
+      ],
+      "stars": [
+        "Router",
+        "era.nebula.web.router"
+      ],
+      "category": "web",
+      "description": "Match HTTP routes, extract path and query parameters, and return JSON responses in process using pure ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
       "artifacts": []
     }
   ],
-  "bundles": []
+  "bundles": [
+    {
+      "name": "data-science",
+      "description": "Legacy five-package group including SciPy and scikit-learn.",
+      "nebulae": [
+        "num.numpy",
+        "num.scipy",
+        "data.pandas",
+        "viz.matplotlib",
+        "ml.sklearn"
+      ],
+      "planned": false
+    },
+    {
+      "name": "DeepLearning",
+      "description": "NumPy, PyTorch, TensorFlow and Matplotlib.",
+      "nebulae": [
+        "num.numpy",
+        "dl.torch",
+        "dl.tensorflow",
+        "viz.matplotlib"
+      ],
+      "planned": true
+    },
+    {
+      "name": "GenAI",
+      "description": "Transformers, tokenizers, LangChain, OpenAI client and PyTorch.",
+      "nebulae": [
+        "genai.transformers",
+        "genai.tokenizers",
+        "genai.langchain",
+        "genai.openai",
+        "dl.torch"
+      ],
+      "planned": true
+    }
+  ],
+  "planned": [
+    {
+      "id": "dl.torch",
+      "name": "PyTorch",
+      "alias": "torch",
+      "aliases": [
+        "torch",
+        "pytorch"
+      ],
+      "stars": [
+        "Torch",
+        "PyTorch"
+      ],
+      "category": "deep-learning",
+      "description": "Tensors and neural networks.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "local_runtime"
+    },
+    {
+      "id": "dl.tensorflow",
+      "name": "TensorFlow",
+      "alias": "tensorflow",
+      "aliases": [
+        "tensorflow",
+        "tf"
+      ],
+      "stars": [
+        "TensorFlow"
+      ],
+      "category": "deep-learning",
+      "description": "Tensors and neural networks.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "local_runtime"
+    },
+    {
+      "id": "dl.jax",
+      "name": "JAX",
+      "alias": "jax",
+      "aliases": [
+        "jax"
+      ],
+      "stars": [
+        "Jax"
+      ],
+      "category": "deep-learning",
+      "description": "Numerical transformations.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "local_runtime"
+    },
+    {
+      "id": "dl.onnx",
+      "name": "ONNX Runtime",
+      "alias": "onnx",
+      "aliases": [
+        "onnx"
+      ],
+      "stars": [
+        "Onnx"
+      ],
+      "category": "deep-learning",
+      "description": "Portable model inference.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "local_runtime"
+    },
+    {
+      "id": "genai.transformers",
+      "name": "Transformers",
+      "alias": "transformers",
+      "aliases": [
+        "transformers",
+        "hf"
+      ],
+      "stars": [
+        "Transformers"
+      ],
+      "category": "genai",
+      "description": "Pretrained transformer models.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "local_runtime"
+    },
+    {
+      "id": "genai.tokenizers",
+      "name": "Tokenizers",
+      "alias": "tokenizers",
+      "aliases": [
+        "tokenizers"
+      ],
+      "stars": [
+        "Tokenizers"
+      ],
+      "category": "genai",
+      "description": "Text tokenization.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "local_runtime"
+    },
+    {
+      "id": "genai.langchain",
+      "name": "LangChain",
+      "alias": "langchain",
+      "aliases": [
+        "langchain"
+      ],
+      "stars": [
+        "LangChain"
+      ],
+      "category": "genai",
+      "description": "LLM workflow orchestration.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "local_runtime"
+    },
+    {
+      "id": "genai.openai",
+      "name": "OpenAI",
+      "alias": "openai",
+      "aliases": [
+        "openai"
+      ],
+      "stars": [
+        "OpenAI"
+      ],
+      "category": "genai",
+      "description": "Hosted API client.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "service"
+    },
+    {
+      "id": "cv.opencv",
+      "name": "OpenCV",
+      "alias": "opencv",
+      "aliases": [
+        "opencv",
+        "cv2"
+      ],
+      "stars": [
+        "OpenCV"
+      ],
+      "category": "vision",
+      "description": "Computer vision and image processing.",
+      "planned": true,
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "local_runtime"
+    }
+  ]
 }

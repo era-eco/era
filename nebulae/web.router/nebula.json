@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "web.router",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "ERA Router",
+  "description": "Match HTTP routes, extract path and query parameters, and return JSON responses in process using pure ERA.",
+  "license": "MIT",
+  "experimental": false,
+  "aliases": [
+    "router"
+  ],
+  "tags": [
+    "web",
+    "http",
+    "routing",
+    "api",
+    "router",
+    "json"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": false
+  },
+  "stars": {
+    "Router": "facades/router.era",
+    "era.nebula.web.router": "facades/router.era"
+  }
+}

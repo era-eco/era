@@ -1,0 +1,335 @@
+use Errors
+use Collections
+
+type NxEdge {
+    int targetIdx;
+    double weight;
+
+    NxEdge using int toIdx and double edgeWeight {
+        set targetIdx = toIdx;
+        set weight = edgeWeight;
+    }
+}
+
+type NxGraph {
+    bool directed;
+    List of String nodeIds;
+    StringMap<int> nodeIndex;
+    List of List of NxEdge adj;
+    int totalEdges;
+
+    NxGraph using bool isDirectedGraph {
+        set directed = isDirectedGraph;
+        set nodeIds = new List of String();
+        set nodeIndex = new StringMap<int>();
+        set adj = new List of List of NxEdge();
+        set totalEdges = 0;
+    }
+
+    function isDirected returns bool {
+        return directed;
+    }
+
+    function nodeCount returns int {
+        return nodeIds.length;
+    }
+
+    function edgeCount returns int {
+        return totalEdges;
+    }
+
+    function hasNode using String id returns bool {
+        if id == null {
+            return false;
+        }
+        return nodeIndex.containsKey(id);
+    }
+
+    function ensureNode using String id returns int throws InvalidArgumentError {
+        if id == null || id.trim() == "" {
+            throw new InvalidArgumentError("NxGraph node id must not be empty.");
+        }
+        if nodeIndex.containsKey(id) {
+            return nodeIndex.get(id);
+        }
+        int idx = nodeIds.length;
+        nodeIds.add(id);
+        nodeIndex.put(id, idx);
+        adj.add(new List of NxEdge());
+        return idx;
+    }
+
+    function addNode using String id returns void throws InvalidArgumentError {
+        ensureNode(id);
+    }
+
+    function addEdge using String u, String v and double weight returns void throws InvalidArgumentError {
+        int uIdx = ensureNode(u);
+        int vIdx = ensureNode(v);
+        adj.get(uIdx).add(new NxEdge(vIdx, weight));
+        if !directed && uIdx != vIdx {
+            adj.get(vIdx).add(new NxEdge(uIdx, weight));
+        }
+        set totalEdges = totalEdges + 1;
+    }
+
+    function addUnweightedEdge using String u and String v returns void throws InvalidArgumentError {
+        addEdge(u, v, 1.0);
+    }
+
+    function hasEdge using String u and String v returns bool {
+        if !hasNode(u) || !hasNode(v) {
+            return false;
+        }
+        int uIdx = nodeIndex.get(u);
+        int vIdx = nodeIndex.get(v);
+        List of NxEdge edges = adj.get(uIdx);
+        loop int i = 0; i < edges.length; i++ {
+            if edges.get(i).targetIdx == vIdx {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function neighbors using String u returns List of String {
+        List of String out = new List of String();
+        if !hasNode(u) {
+            return out;
+        }
+        int uIdx = nodeIndex.get(u);
+        List of NxEdge edges = adj.get(uIdx);
+        loop int i = 0; i < edges.length; i++ {
+            int tIdx = edges.get(i).targetIdx;
+            out.add(nodeIds.get(tIdx));
+        }
+        return out;
+    }
+
+    function degree using String u returns int {
+        if !hasNode(u) {
+            return 0;
+        }
+        int uIdx = nodeIndex.get(u);
+        return adj.get(uIdx).length;
+    }
+
+    function bfsOrder using String start returns List of String {
+        List of String order = new List of String();
+        if !hasNode(start) {
+            return order;
+        }
+        int n = nodeIds.length;
+        List of bool visited = new List of bool();
+        loop int i = 0; i < n; i++ {
+            visited.add(false);
+        }
+        int startIdx = nodeIndex.get(start);
+        List of int queue = new List of int();
+        visited.set(startIdx, true);
+        queue.add(startIdx);
+        int head = 0;
+        loop head < queue.length {
+            int cur = queue.get(head);
+            head = head + 1;
+            order.add(nodeIds.get(cur));
+            List of NxEdge edges = adj.get(cur);
+            loop int i = 0; i < edges.length; i++ {
+                int nxt = edges.get(i).targetIdx;
+                if !visited.get(nxt) {
+                    visited.set(nxt, true);
+                    queue.add(nxt);
+                }
+            }
+        }
+        return order;
+    }
+
+    function shortestPathCost using String start and String goal returns double throws InvalidArgumentError {
+        if !hasNode(start) || !hasNode(goal) {
+            return -1.0;
+        }
+        int startIdx = nodeIndex.get(start);
+        int goalIdx = nodeIndex.get(goal);
+        if startIdx == goalIdx {
+            return 0.0;
+        }
+        int n = nodeIds.length;
+        List of double dist = new List of double();
+        List of bool reached = new List of bool();
+        List of bool settled = new List of bool();
+        loop int i = 0; i < n; i++ {
+            dist.add(0.0);
+            reached.add(false);
+            settled.add(false);
+        }
+        dist.set(startIdx, 0.0);
+        reached.set(startIdx, true);
+
+        loop int step = 0; step < n; step++ {
+            int best = -1;
+            double bestDist = 0.0;
+            loop int i = 0; i < n; i++ {
+                if !settled.get(i) && reached.get(i) {
+                    double d = dist.get(i);
+                    if best < 0 || d < bestDist {
+                        best = i;
+                        bestDist = d;
+                    }
+                }
+            }
+            if best < 0 {
+                break;
+            }
+            if best == goalIdx {
+                return bestDist;
+            }
+            settled.set(best, true);
+            List of NxEdge edges = adj.get(best);
+            loop int e = 0; e < edges.length; e++ {
+                NxEdge edge = edges.get(e);
+                if edge.weight < 0.0 {
+                    throw new InvalidArgumentError("NxGraph.shortestPathCost does not support negative edge weights.");
+                }
+                int nxt = edge.targetIdx;
+                if !settled.get(nxt) {
+                    double cand = bestDist + edge.weight;
+                    if !reached.get(nxt) || cand < dist.get(nxt) {
+                        dist.set(nxt, cand);
+                        reached.set(nxt, true);
+                    }
+                }
+            }
+        }
+
+        if reached.get(goalIdx) {
+            return dist.get(goalIdx);
+        }
+        return -1.0;
+    }
+
+    function connectedComponentsCount returns int {
+        int n = nodeIds.length;
+        if n == 0 {
+            return 0;
+        }
+        // Build undirected adjacency so directed graphs report weakly connected components.
+        List of List of int undir = new List of List of int();
+        loop int i = 0; i < n; i++ {
+            undir.add(new List of int());
+        }
+        loop int u = 0; u < n; u++ {
+            List of NxEdge edges = adj.get(u);
+            loop int e = 0; e < edges.length; e++ {
+                int v = edges.get(e).targetIdx;
+                undir.get(u).add(v);
+                if directed && u != v {
+                    undir.get(v).add(u);
+                }
+            }
+        }
+
+        List of bool visited = new List of bool();
+        loop int i = 0; i < n; i++ {
+            visited.add(false);
+        }
+        int components = 0;
+        loop int start = 0; start < n; start++ {
+            if visited.get(start) {
+                continue;
+            }
+            components = components + 1;
+            List of int queue = new List of int();
+            visited.set(start, true);
+            queue.add(start);
+            int head = 0;
+            loop head < queue.length {
+                int cur = queue.get(head);
+                head = head + 1;
+                List of int nbrs = undir.get(cur);
+                loop int j = 0; j < nbrs.length; j++ {
+                    int nxt = nbrs.get(j);
+                    if !visited.get(nxt) {
+                        visited.set(nxt, true);
+                        queue.add(nxt);
+                    }
+                }
+            }
+        }
+        return components;
+    }
+
+    function pageRank using int iterations and double damping returns StringMap<double> throws InvalidArgumentError {
+        if iterations < 0 {
+            throw new InvalidArgumentError("NxGraph.pageRank iterations must be non-negative.");
+        }
+        if damping < 0.0 || damping > 1.0 {
+            throw new InvalidArgumentError("NxGraph.pageRank damping must be in [0.0, 1.0].");
+        }
+        StringMap<double> scores = new StringMap<double>();
+        int n = nodeIds.length;
+        if n == 0 {
+            return scores;
+        }
+        double nFloat = n.toDouble();
+        double initRank = 1.0 / nFloat;
+        List of double ranks = new List of double();
+        List of double nextRanks = new List of double();
+        loop int i = 0; i < n; i++ {
+            ranks.add(initRank);
+            nextRanks.add(0.0);
+        }
+
+        double baseScore = (1.0 - damping) / nFloat;
+        loop int it = 0; it < iterations; it++ {
+            double danglingSum = 0.0;
+            loop int i = 0; i < n; i++ {
+                nextRanks.set(i, baseScore);
+                if adj.get(i).length == 0 {
+                    danglingSum = danglingSum + ranks.get(i);
+                }
+            }
+            double danglingShare = damping * danglingSum / nFloat;
+            loop int i = 0; i < n; i++ {
+                nextRanks.set(i, nextRanks.get(i) + danglingShare);
+            }
+            loop int u = 0; u < n; u++ {
+                List of NxEdge edges = adj.get(u);
+                int outDeg = edges.length;
+                if outDeg > 0 {
+                    double share = damping * ranks.get(u) / outDeg.toDouble();
+                    loop int e = 0; e < outDeg; e++ {
+                        int v = edges.get(e).targetIdx;
+                        nextRanks.set(v, nextRanks.get(v) + share);
+                    }
+                }
+            }
+            loop int i = 0; i < n; i++ {
+                ranks.set(i, nextRanks.get(i));
+            }
+        }
+
+        loop int i = 0; i < n; i++ {
+            scores.put(nodeIds.get(i), ranks.get(i));
+        }
+        return scores;
+    }
+}
+
+type NetworkX {
+    static function isAvailable returns bool {
+        return _nebula_available("graph.networkx");
+    }
+
+    static function info returns String {
+        return _nebula_info("graph.networkx");
+    }
+
+    static function graph returns NxGraph {
+        return new NxGraph(false);
+    }
+
+    static function diGraph returns NxGraph {
+        return new NxGraph(true);
+    }
+}

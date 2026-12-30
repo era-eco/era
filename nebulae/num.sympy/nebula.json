@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "num.sympy",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "SymPy Symbolic Polynomial Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): symbolic univariate polynomial algebra with evaluation, differentiation, addition, scaling, and formatting.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "sympy",
+    "sym"
+  ],
+  "tags": [
+    "numeric",
+    "symbolic",
+    "polynomial",
+    "algebra",
+    "sympy"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "SymPy": "facades/sympy.era",
+    "Sym": "facades/sympy.era",
+    "era.nebula.num.sympy": "facades/sympy.era"
+  }
+}

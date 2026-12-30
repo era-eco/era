@@ -1898,6 +1898,7 @@ namespace Era.M1.Vm
             writer.WriteLine("  era check [--strict] <file.era>");
             writer.WriteLine("  era watch [--strict] <file.era>");
             writer.WriteLine("  era load <name> [--from <path|url>] [--sha256 <hex>] [--global]");
+            writer.WriteLine("  era load <name> as <alias>    Project import, e.g. era load pandas as pd, then use pd");
             writer.WriteLine("  era unload <name> [--global]");
             writer.WriteLine("  era cosmos <list|search|info|update|sync|doctor|clean|init|migrate> [options]");
             writer.WriteLine("  era sdk [list]");

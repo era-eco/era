@@ -1,0 +1,221 @@
+use Errors
+
+type LgbmStump {
+    int featureIdx;
+    double threshold;
+    double leftLeaf;
+    double rightLeaf;
+    double gain;
+
+    LgbmStump using int fIdx, double thresh, double lLeaf, double rLeaf and double splitGain {
+        set featureIdx = fIdx;
+        set threshold = thresh;
+        set leftLeaf = lLeaf;
+        set rightLeaf = rLeaf;
+        set gain = splitGain;
+    }
+
+    function predictRow using List of double row returns double throws InvalidArgumentError {
+        if row == null || featureIdx < 0 || featureIdx >= row.length {
+            throw new InvalidArgumentError("LgbmStump feature index out of bounds.");
+        }
+        if row.get(featureIdx) <= threshold {
+            return leftLeaf;
+        }
+        return rightLeaf;
+    }
+}
+
+type LgbmBooster {
+    int maxBins;
+    double learningRate;
+    int nEstimators;
+    double baseScore;
+    List of LgbmStump trees;
+    bool fitted;
+
+    LgbmBooster using int bins, double lr and int estimators throws InvalidArgumentError {
+        if bins < 2 {
+            throw new InvalidArgumentError("LgbmBooster maxBins must be at least 2.");
+        }
+        if lr <= 0.0 {
+            throw new InvalidArgumentError("LgbmBooster learningRate must be positive.");
+        }
+        if estimators <= 0 {
+            throw new InvalidArgumentError("LgbmBooster nEstimators must be positive.");
+        }
+        set maxBins = bins;
+        set learningRate = lr;
+        set nEstimators = estimators;
+        set baseScore = 0.0;
+        set trees = new List of LgbmStump();
+        set fitted = false;
+    }
+
+    static function findBin using double val, double lo, double hi and int bins returns int {
+        if val <= lo {
+            return 0;
+        }
+        if val >= hi {
+            return bins - 1;
+        }
+        double width = (hi - lo) / bins.toDouble();
+        loop int b = 0; b < bins - 1; b++ {
+            double edge = lo + width * (b + 1).toDouble();
+            if val <= edge {
+                return b;
+            }
+        }
+        return bins - 1;
+    }
+
+    static function fitHistogramStump using List of List of double xs, List of double residuals, int nFeat and int bins returns LgbmStump {
+        int n = xs.length;
+        double totalG = 0.0;
+        loop int i = 0; i < n; i++ {
+            totalG = totalG + residuals.get(i);
+        }
+        double totalH = n.toDouble();
+        double rootScore = (totalG * totalG) / totalH;
+        int bestF = 0;
+        double bestThresh = 0.0;
+        double bestLeft = 0.0;
+        double bestRight = 0.0;
+        double bestGain = 0.0;
+
+        loop int f = 0; f < nFeat; f++ {
+            double lo = xs.get(0).get(f);
+            double hi = lo;
+            loop int r = 1; r < n; r++ {
+                double v = xs.get(r).get(f);
+                if v < lo {
+                    lo = v;
+                }
+                if v > hi {
+                    hi = v;
+                }
+            }
+            if hi - lo <= 1e-12 {
+                continue;
+            }
+            List of double binGrad = new List of double();
+            List of double binCount = new List of double();
+            loop int bInit = 0; bInit < bins; bInit++ {
+                binGrad.add(0.0);
+                binCount.add(0.0);
+            }
+            loop int s = 0; s < n; s++ {
+                int bIdx = LgbmBooster.findBin(xs.get(s).get(f), lo, hi, bins);
+                binGrad.set(bIdx, binGrad.get(bIdx) + residuals.get(s));
+                binCount.set(bIdx, binCount.get(bIdx) + 1.0);
+            }
+            double width = (hi - lo) / bins.toDouble();
+            double prefixG = 0.0;
+            double prefixH = 0.0;
+            loop int splitBin = 0; splitBin < bins - 1; splitBin++ {
+                prefixG = prefixG + binGrad.get(splitBin);
+                prefixH = prefixH + binCount.get(splitBin);
+                double rightG = totalG - prefixG;
+                double rightH = totalH - prefixH;
+                if prefixH > 0.0 && rightH > 0.0 {
+                    double leftScore = (prefixG * prefixG) / prefixH;
+                    double rightScore = (rightG * rightG) / rightH;
+                    double gain = leftScore + rightScore - rootScore;
+                    if gain > bestGain {
+                        bestGain = gain;
+                        bestF = f;
+                        bestThresh = lo + width * (splitBin + 1).toDouble();
+                        bestLeft = prefixG / prefixH;
+                        bestRight = rightG / rightH;
+                    }
+                }
+            }
+        }
+        return new LgbmStump(bestF, bestThresh, bestLeft, bestRight, bestGain);
+    }
+
+    function fit using List of List of double xs and List of double ys returns LgbmBooster throws InvalidArgumentError {
+        if xs == null || ys == null || xs.length == 0 || xs.length != ys.length {
+            throw new InvalidArgumentError("LgbmBooster.fit requires non-empty equal-length inputs.");
+        }
+        int n = xs.length;
+        int nFeat = xs.get(0).length;
+        if nFeat == 0 {
+            throw new InvalidArgumentError("LgbmBooster.fit requires at least one feature.");
+        }
+        double sumY = 0.0;
+        loop int i = 0; i < n; i++ {
+            sumY = sumY + ys.get(i);
+        }
+        double initScore = sumY / n.toDouble();
+        List of double preds = new List of double();
+        loop int p = 0; p < n; p++ {
+            preds.add(initScore);
+        }
+        List of LgbmStump built = new List of LgbmStump();
+        loop int t = 0; t < nEstimators; t++ {
+            List of double residuals = new List of double();
+            loop int r = 0; r < n; r++ {
+                residuals.add(ys.get(r) - preds.get(r));
+            }
+            LgbmStump stump = LgbmBooster.fitHistogramStump(xs, residuals, nFeat, maxBins);
+            if stump.gain <= 1e-12 {
+                break;
+            }
+            built.add(stump);
+            loop int u = 0; u < n; u++ {
+                preds.set(u, preds.get(u) + learningRate * stump.predictRow(xs.get(u)));
+            }
+        }
+        set baseScore = initScore;
+        set trees = built;
+        set fitted = true;
+        return this;
+    }
+
+    function predict using List of double row returns double throws InvalidArgumentError {
+        if !fitted {
+            throw new InvalidArgumentError("LgbmBooster must be fitted before predict.");
+        }
+        double score = baseScore;
+        loop int i = 0; i < trees.length; i++ {
+            score = score + learningRate * trees.get(i).predictRow(row);
+        }
+        return score;
+    }
+
+    function predictAll using List of List of double xs returns List of double throws InvalidArgumentError {
+        if xs == null {
+            throw new InvalidArgumentError("LgbmBooster.predictAll requires a non-null list.");
+        }
+        List of double out = new List of double();
+        loop int i = 0; i < xs.length; i++ {
+            out.add(predict(xs.get(i)));
+        }
+        return out;
+    }
+
+    function getBaseScore returns double {
+        return baseScore;
+    }
+
+    function treeCount returns int {
+        return trees.length;
+    }
+
+    function getMaxBins returns int {
+        return maxBins;
+    }
+}
+
+type LightGBM {
+    static function regressor using int maxBins, double learningRate and int nEstimators returns LgbmBooster throws InvalidArgumentError {
+        return new LgbmBooster(maxBins, learningRate, nEstimators);
+    }
+}
+
+type Lgbm {
+    static function regressor using int maxBins, double learningRate and int nEstimators returns LgbmBooster throws InvalidArgumentError {
+        return new LgbmBooster(maxBins, learningRate, nEstimators);
+    }
+}

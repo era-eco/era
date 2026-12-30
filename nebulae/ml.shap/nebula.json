@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "ml.shap",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "SHAP Explainability Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Linear SHAP attributions, baseline deltas, and mean absolute feature importance.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "shap"
+  ],
+  "tags": [
+    "ml",
+    "shap",
+    "explainability",
+    "xai",
+    "attribution",
+    "feature-importance"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "Shap": "facades/shap.era",
+    "era.nebula.ml.shap": "facades/shap.era"
+  }
+}

@@ -1,0 +1,299 @@
+use Errors
+use Collections
+use Io
+
+type FieldRule {
+    String fieldName;
+    String ruleKind;
+    int minLen;
+    int minVal;
+    int maxVal;
+
+    FieldRule using String name, String kind, int minimumLen, int minimumVal and int maximumVal throws InvalidArgumentError {
+        if name == null || name.trim() == "" {
+            throw new InvalidArgumentError("FieldRule field name must not be empty.");
+        }
+        if kind == null || kind.trim() == "" {
+            throw new InvalidArgumentError("FieldRule kind must not be empty.");
+        }
+        set fieldName = name.trim();
+        set ruleKind = kind.trim();
+        set minLen = minimumLen;
+        set minVal = minimumVal;
+        set maxVal = maximumVal;
+    }
+
+    static function isSpaceByte using int code returns bool {
+        return code == 32 || code == 9 || code == 10 || code == 13 || code == 11 || code == 12;
+    }
+
+    static function checkEmailFormat using String raw returns bool {
+        if raw == null {
+            return false;
+        }
+        String trimmed = raw.trim();
+        int len = trimmed.length;
+        if len < 5 {
+            return false;
+        }
+        int atIdx = -1;
+        loop int i = 0; i < len; i++ {
+            int code = trimmed.byteAt(i);
+            if FieldRule.isSpaceByte(code) {
+                return false;
+            }
+            if code == 64 {
+                if atIdx >= 0 {
+                    return false;
+                }
+                atIdx = i;
+            }
+        }
+        if atIdx <= 0 || atIdx >= len - 3 {
+            return false;
+        }
+        String domain = trimmed.substring(atIdx + 1);
+        int dotIdx = domain.lastIndexOf(".");
+        if dotIdx <= 0 || dotIdx >= domain.length - 1 {
+            return false;
+        }
+        return true;
+    }
+
+    function validateValue using String raw returns String {
+        bool isMissing = raw == null;
+        if ruleKind == "nonEmpty" {
+            if isMissing || raw.trim() == "" {
+                return "field '" + fieldName + "' must not be empty";
+            }
+            return "";
+        }
+        if ruleKind == "string" {
+            if isMissing {
+                return "field '" + fieldName + "' is missing (expected string length >= " + _str_from_int(minLen) + ")";
+            }
+            if raw.length < minLen {
+                return "field '" + fieldName + "' length " + _str_from_int(raw.length) + " is less than minimum " + _str_from_int(minLen);
+            }
+            return "";
+        }
+        if ruleKind == "intRange" {
+            if isMissing || raw.trim() == "" {
+                return "field '" + fieldName + "' must be an integer in [" + _str_from_int(minVal) + ", " + _str_from_int(maxVal) + "]";
+            }
+            String trimmed = raw.trim();
+            if !_str_is_i64(trimmed) {
+                return "field '" + fieldName + "' value '" + trimmed + "' is not a valid integer";
+            }
+            long parsed = _str_to_i64(trimmed);
+            if parsed < minVal.toLong() || parsed > maxVal.toLong() {
+                return "field '" + fieldName + "' value " + trimmed + " is out of range [" + _str_from_int(minVal) + ", " + _str_from_int(maxVal) + "]";
+            }
+            return "";
+        }
+        if ruleKind == "email" {
+            if isMissing || !FieldRule.checkEmailFormat(raw) {
+                return "field '" + fieldName + "' must be a valid email address";
+            }
+            return "";
+        }
+        return "unknown validation rule '" + ruleKind + "' for field '" + fieldName + "'";
+    }
+}
+
+type ValidationResult {
+    bool valid;
+    List of String errorList;
+
+    ValidationResult using List of String messages {
+        List of String copied = new List of String();
+        if messages != null {
+            loop int i = 0; i < messages.length; i++ {
+                String msg = messages.get(i);
+                if msg != null && msg != "" {
+                    copied.add(msg);
+                }
+            }
+        }
+        set errorList = copied;
+        set valid = copied.length == 0;
+    }
+
+    function isValid returns bool {
+        return valid;
+    }
+
+    function errorCount returns int {
+        return errorList.length;
+    }
+
+    function errors returns List of String {
+        return Collections.copy(errorList);
+    }
+
+    function summary returns String {
+        if valid {
+            return "VALID (0 errors)";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("INVALID (");
+        sb.appendInt(errorList.length);
+        sb.append(" error(s)): ");
+        loop int i = 0; i < errorList.length; i++ {
+            if i > 0 {
+                sb.append("; ");
+            }
+            sb.append(errorList.get(i));
+        }
+        return sb.toString();
+    }
+}
+
+type Schema {
+    String schemaName;
+    List of FieldRule rules;
+
+    Schema using String name {
+        String resolved = name;
+        if resolved == null || resolved.trim() == "" {
+            resolved = "unnamed";
+        } else {
+            resolved = resolved.trim();
+        }
+        set schemaName = resolved;
+        set rules = new List of FieldRule();
+    }
+
+    function name returns String {
+        return schemaName;
+    }
+
+    function ruleCount returns int {
+        return rules.length;
+    }
+
+    function requireString using String fieldName and int minLen returns Schema throws InvalidArgumentError {
+        if minLen < 0 {
+            throw new InvalidArgumentError("Schema.requireString minLen must be non-negative.");
+        }
+        rules.add(new FieldRule(fieldName, "string", minLen, 0, 0));
+        return this;
+    }
+
+    function requireIntRange using String fieldName, int minVal and int maxVal returns Schema throws InvalidArgumentError {
+        if minVal > maxVal {
+            throw new InvalidArgumentError("Schema.requireIntRange minVal must be <= maxVal.");
+        }
+        rules.add(new FieldRule(fieldName, "intRange", 0, minVal, maxVal));
+        return this;
+    }
+
+    function requireNonEmpty using String fieldName returns Schema throws InvalidArgumentError {
+        rules.add(new FieldRule(fieldName, "nonEmpty", 1, 0, 0));
+        return this;
+    }
+
+    function requireEmail using String fieldName returns Schema throws InvalidArgumentError {
+        rules.add(new FieldRule(fieldName, "email", 5, 0, 0));
+        return this;
+    }
+
+    function validateRecord using StringMap<String> record returns ValidationResult {
+        List of String errs = new List of String();
+        if record == null {
+            errs.add("schema '" + schemaName + "': record must not be null");
+            return new ValidationResult(errs);
+        }
+        loop int i = 0; i < rules.length; i++ {
+            FieldRule rule = rules.get(i);
+            if !record.containsKey(rule.fieldName) {
+                errs.add("field '" + rule.fieldName + "' is missing");
+            } else {
+                String value = record.get(rule.fieldName);
+                String issue = rule.validateValue(value);
+                if issue != "" {
+                    errs.add(issue);
+                }
+            }
+        }
+        return new ValidationResult(errs);
+    }
+
+    function validateCsvRows using List of String headers and List of List of String rows returns ValidationResult {
+        List of String errs = new List of String();
+        if headers == null {
+            errs.add("schema '" + schemaName + "': headers must not be null");
+            return new ValidationResult(errs);
+        }
+        if rows == null {
+            errs.add("schema '" + schemaName + "': rows must not be null");
+            return new ValidationResult(errs);
+        }
+
+        StringMap<int> colIndex = new StringMap<int>();
+        loop int c = 0; c < headers.length; c++ {
+            String h = headers.get(c);
+            if h != null {
+                colIndex.put(h.trim(), c);
+            }
+        }
+
+        loop int r = 0; r < rows.length; r++ {
+            List of String row = rows.get(r);
+            if row == null {
+                errs.add("row " + _str_from_int(r) + ": row must not be null");
+                continue;
+            }
+            if row.length != headers.length {
+                errs.add("row " + _str_from_int(r) + ": expected " + _str_from_int(headers.length) + " columns but got " + _str_from_int(row.length));
+                continue;
+            }
+            loop int i = 0; i < rules.length; i++ {
+                FieldRule rule = rules.get(i);
+                if !colIndex.containsKey(rule.fieldName) {
+                    if r == 0 {
+                        errs.add("column '" + rule.fieldName + "' is missing from headers");
+                    }
+                } else {
+                    int idx = colIndex.get(rule.fieldName);
+                    if idx >= 0 && idx < row.length {
+                        String cell = row.get(idx);
+                        String issue = rule.validateValue(cell);
+                        if issue != "" {
+                            errs.add("row " + _str_from_int(r) + ": " + issue);
+                        }
+                    }
+                }
+            }
+        }
+
+        if rows.length == 0 {
+            loop int i = 0; i < rules.length; i++ {
+                FieldRule rule = rules.get(i);
+                if !colIndex.containsKey(rule.fieldName) {
+                    errs.add("column '" + rule.fieldName + "' is missing from headers");
+                }
+            }
+        }
+
+        return new ValidationResult(errs);
+    }
+}
+
+type DataValidate {
+    static function isAvailable returns bool {
+        return _nebula_available("data.validate");
+    }
+
+    static function info returns String {
+        return _nebula_info("data.validate");
+    }
+
+    static function schema using String name returns Schema {
+        return new Schema(name);
+    }
+
+    static function isEmail using String raw returns bool {
+        return FieldRule.checkEmailFormat(raw);
+    }
+}

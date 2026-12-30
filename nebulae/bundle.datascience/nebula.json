@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "bundle.datascience",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "DataScience Starter Bundle",
+  "description": "Curated beginner DataScience bundle loading num.numpy, data.pandas, and viz.matplotlib in one command.",
+  "license": "MIT",
+  "experimental": false,
+  "aliases": [
+    "datascience",
+    "DataScience",
+    "ds"
+  ],
+  "tags": [
+    "bundle",
+    "datascience",
+    "numpy",
+    "pandas",
+    "matplotlib"
+  ],
+  "dependencies": {
+    "num.numpy": ">=1.0.0 <2.0.0",
+    "data.pandas": ">=1.0.0 <2.0.0",
+    "viz.matplotlib": ">=1.0.0 <2.0.0"
+  },
+  "capabilities": [
+    "cpu",
+    "fs:read",
+    "fs:write"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": false
+  },
+  "stars": {
+    "DataScience": "facades/datascience.era",
+    "era.nebula.bundle.datascience": "facades/datascience.era"
+  }
+}

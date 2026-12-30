@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "num.scipy",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "SciPy Scientific Computing Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): numerical integration, differentiation, root-finding, interpolation, descriptive stats, correlation, and normal distributions.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "scipy",
+    "sci"
+  ],
+  "tags": [
+    "numeric",
+    "scientific",
+    "integration",
+    "statistics",
+    "scipy"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "SciPy": "facades/scipy.era",
+    "Sci": "facades/scipy.era",
+    "era.nebula.num.scipy": "facades/scipy.era"
+  }
+}

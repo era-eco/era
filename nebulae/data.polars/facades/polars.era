@@ -1,0 +1,256 @@
+use Errors
+use Collections
+
+type PlSeries {
+    String name;
+    List of double values;
+
+    PlSeries using String seriesName and List of double items throws InvalidArgumentError {
+        if items == null {
+            throw new InvalidArgumentError("PlSeries values must not be null.");
+        }
+        String resolved = seriesName;
+        if resolved == null {
+            resolved = "";
+        }
+        List of double copied = new List of double();
+        loop int i = 0; i < items.length; i++ {
+            copied.add(items.get(i));
+        }
+        set name = resolved;
+        set values = copied;
+    }
+
+    function size returns int {
+        return values.length;
+    }
+
+    function get using int idx returns double throws InvalidArgumentError {
+        if idx < 0 || idx >= values.length {
+            throw new InvalidArgumentError("PlSeries.get index out of bounds: " + _str_from_int(idx));
+        }
+        return values.get(idx);
+    }
+
+    function toList returns List of double {
+        List of double out = new List of double();
+        loop int i = 0; i < values.length; i++ {
+            out.add(values.get(i));
+        }
+        return out;
+    }
+
+    function sum returns double {
+        double acc = 0.0;
+        loop int i = 0; i < values.length; i++ {
+            acc = acc + values.get(i);
+        }
+        return acc;
+    }
+
+    function mean returns double throws InvalidArgumentError {
+        if values.length == 0 {
+            throw new InvalidArgumentError("PlSeries.mean cannot be computed on an empty series.");
+        }
+        return sum() / values.length;
+    }
+
+    function min returns double throws InvalidArgumentError {
+        int n = values.length;
+        if n == 0 {
+            throw new InvalidArgumentError("PlSeries.min cannot be computed on an empty series.");
+        }
+        double best = values.get(0);
+        loop int i = 1; i < n; i++ {
+            double v = values.get(i);
+            if v < best {
+                best = v;
+            }
+        }
+        return best;
+    }
+
+    function max returns double throws InvalidArgumentError {
+        int n = values.length;
+        if n == 0 {
+            throw new InvalidArgumentError("PlSeries.max cannot be computed on an empty series.");
+        }
+        double best = values.get(0);
+        loop int i = 1; i < n; i++ {
+            double v = values.get(i);
+            if v > best {
+                best = v;
+            }
+        }
+        return best;
+    }
+}
+
+type PlFrame {
+    List of String colNames;
+    List of PlSeries cols;
+    StringMap<int> colIndex;
+    int rows;
+
+    PlFrame {
+        set colNames = new List of String();
+        set cols = new List of PlSeries();
+        set colIndex = new StringMap<int>();
+        set rows = 0;
+    }
+
+    function rowCount returns int {
+        return rows;
+    }
+
+    function colCount returns int {
+        return cols.length;
+    }
+
+    function hasColumn using String name returns bool {
+        if name == null {
+            return false;
+        }
+        return colIndex.containsKey(name);
+    }
+
+    function columnNames returns List of String {
+        List of String out = new List of String();
+        loop int i = 0; i < colNames.length; i++ {
+            out.add(colNames.get(i));
+        }
+        return out;
+    }
+
+    function addColumn using String name and List of double values returns PlFrame throws InvalidArgumentError {
+        if name == null || name.trim() == "" {
+            throw new InvalidArgumentError("PlFrame.addColumn requires a non-empty column name.");
+        }
+        if values == null {
+            throw new InvalidArgumentError("PlFrame.addColumn requires a non-null values list.");
+        }
+        if cols.length == 0 {
+            set rows = values.length;
+        } else {
+            if values.length != rows {
+                throw new InvalidArgumentError("PlFrame.addColumn length mismatch: expected " + _str_from_int(rows) + " got " + _str_from_int(values.length));
+            }
+        }
+        PlSeries series = new PlSeries(name, values);
+        if colIndex.containsKey(name) {
+            int existing = colIndex.get(name);
+            if existing >= 0 && existing < cols.length {
+                cols.set(existing, series);
+            }
+        } else {
+            colIndex.put(name, cols.length);
+            colNames.add(name);
+            cols.add(series);
+        }
+        return this;
+    }
+
+    function column using String name returns PlSeries throws InvalidArgumentError {
+        if name == null || !colIndex.containsKey(name) {
+            throw new InvalidArgumentError("PlFrame column not found: " + name);
+        }
+        int idx = colIndex.get(name);
+        if idx < 0 || idx >= cols.length {
+            throw new InvalidArgumentError("PlFrame column index corrupted for: " + name);
+        }
+        return cols.get(idx);
+    }
+
+    function sumColumn using String name returns double throws InvalidArgumentError {
+        PlSeries s = column(name);
+        return s.sum();
+    }
+
+    function meanColumn using String name returns double throws InvalidArgumentError {
+        PlSeries s = column(name);
+        return s.mean();
+    }
+
+    function filterGreaterThan using String colName and double threshold returns PlFrame throws InvalidArgumentError {
+        PlSeries target = column(colName);
+        List of int keep = new List of int();
+        loop int r = 0; r < rows; r++ {
+            if r < target.size() && target.get(r) > threshold {
+                keep.add(r);
+            }
+        }
+        PlFrame out = new PlFrame();
+        loop int c = 0; c < cols.length; c++ {
+            String cname = colNames.get(c);
+            PlSeries src = cols.get(c);
+            List of double nextVals = new List of double();
+            loop int k = 0; k < keep.length; k++ {
+                int rIdx = keep.get(k);
+                if rIdx >= 0 && rIdx < src.size() {
+                    nextVals.add(src.get(rIdx));
+                }
+            }
+            out.addColumn(cname, nextVals);
+        }
+        return out;
+    }
+
+    function head using int n returns PlFrame throws InvalidArgumentError {
+        if n < 0 {
+            throw new InvalidArgumentError("PlFrame.head requires n >= 0.");
+        }
+        int limit = n;
+        if limit > rows {
+            limit = rows;
+        }
+        PlFrame out = new PlFrame();
+        loop int c = 0; c < cols.length; c++ {
+            String cname = colNames.get(c);
+            PlSeries src = cols.get(c);
+            List of double nextVals = new List of double();
+            loop int r = 0; r < limit; r++ {
+                if r < src.size() {
+                    nextVals.add(src.get(r));
+                }
+            }
+            out.addColumn(cname, nextVals);
+        }
+        return out;
+    }
+}
+
+type Polars {
+    static function isAvailable returns bool {
+        return _nebula_available("data.polars");
+    }
+
+    static function info returns String {
+        return _nebula_info("data.polars");
+    }
+
+    static function series using String name and List of double values returns PlSeries throws InvalidArgumentError {
+        return new PlSeries(name, values);
+    }
+
+    static function frame returns PlFrame {
+        return new PlFrame();
+    }
+}
+
+type Pl {
+    static function isAvailable returns bool {
+        return Polars.isAvailable();
+    }
+
+    static function info returns String {
+        return Polars.info();
+    }
+
+    static function series using String name and List of double values returns PlSeries throws InvalidArgumentError {
+        return Polars.series(name, values);
+    }
+
+    static function frame returns PlFrame {
+        return Polars.frame();
+    }
+}

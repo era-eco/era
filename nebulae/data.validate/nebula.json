@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "data.validate",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "Data Validation & Schema Nebula",
+  "description": "Declarative field, record, and table schema validation for ERA.",
+  "license": "MIT",
+  "experimental": false,
+  "aliases": [
+    "validate",
+    "pydantic",
+    "pandera"
+  ],
+  "tags": [
+    "data",
+    "validation",
+    "schema",
+    "pydantic",
+    "pandera"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": false
+  },
+  "stars": {
+    "DataValidate": "facades/validate_schema.era",
+    "Schema": "facades/validate_schema.era",
+    "era.nebula.data.validate": "facades/validate_schema.era"
+  }
+}

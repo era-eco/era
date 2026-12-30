@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "ml.sklearn",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "Scikit-Learn Classical ML Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Classical ML scalers, 1D linear regression, k-NN classifier, random forest regressor, and evaluation metrics.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "sklearn",
+    "scikit",
+    "scikit-learn",
+    "forest",
+    "randomforest"
+  ],
+  "tags": [
+    "ml",
+    "sklearn",
+    "classical-ml",
+    "regression",
+    "classification",
+    "metrics"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "SkLearn": "facades/sklearn.era",
+    "ScikitLearn": "facades/sklearn.era",
+    "RandomForest": "facades/sklearn.era",
+    "era.nebula.ml.sklearn": "facades/sklearn.era"
+  }
+}

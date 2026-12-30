@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "data.polars",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "Polars Columnar DataFrame Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): columnar PlSeries and PlFrame operations with aggregation, filtering, and slicing.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "polars",
+    "pl"
+  ],
+  "tags": [
+    "data",
+    "columnar",
+    "dataframe",
+    "series",
+    "polars"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "Polars": "facades/polars.era",
+    "Pl": "facades/polars.era",
+    "era.nebula.data.polars": "facades/polars.era"
+  }
+}

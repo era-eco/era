@@ -1,0 +1,211 @@
+use Errors
+
+type XgbStump {
+    int featureIdx;
+    double threshold;
+    double leftLeaf;
+    double rightLeaf;
+    double gain;
+
+    XgbStump using int fIdx, double thresh, double lLeaf, double rLeaf and double splitGain {
+        set featureIdx = fIdx;
+        set threshold = thresh;
+        set leftLeaf = lLeaf;
+        set rightLeaf = rLeaf;
+        set gain = splitGain;
+    }
+
+    function predictRow using List of double row returns double throws InvalidArgumentError {
+        if row == null || featureIdx < 0 || featureIdx >= row.length {
+            throw new InvalidArgumentError("XgbStump feature index out of bounds.");
+        }
+        if row.get(featureIdx) <= threshold {
+            return leftLeaf;
+        }
+        return rightLeaf;
+    }
+}
+
+type XgbBooster {
+    int nEstimators;
+    double learningRate;
+    double l2Reg;
+    double baseScore;
+    List of XgbStump stumps;
+    List of double importances;
+    bool fitted;
+
+    XgbBooster using int estimators, double lr and double regLambda throws InvalidArgumentError {
+        if estimators <= 0 {
+            throw new InvalidArgumentError("XgbBooster nEstimators must be positive.");
+        }
+        if lr <= 0.0 {
+            throw new InvalidArgumentError("XgbBooster learningRate must be positive.");
+        }
+        if regLambda < 0.0 {
+            throw new InvalidArgumentError("XgbBooster l2Reg must be non-negative.");
+        }
+        set nEstimators = estimators;
+        set learningRate = lr;
+        set l2Reg = regLambda;
+        set baseScore = 0.0;
+        set stumps = new List of XgbStump();
+        set importances = new List of double();
+        set fitted = false;
+    }
+
+    static function findBestStump using List of List of double xs, List of double residuals, int nFeat and double regLambda returns XgbStump {
+        int n = xs.length;
+        double totalG = 0.0;
+        loop int i = 0; i < n; i++ {
+            totalG = totalG + residuals.get(i);
+        }
+        double totalH = n.toDouble();
+        double rootScore = (totalG * totalG) / (totalH + regLambda);
+        int bestF = 0;
+        double bestThresh = 0.0;
+        double bestLeft = 0.0;
+        double bestRight = 0.0;
+        double bestGain = 0.0;
+
+        loop int f = 0; f < nFeat; f++ {
+            loop int s = 0; s < n; s++ {
+                double thresh = xs.get(s).get(f);
+                double gL = 0.0;
+                double hL = 0.0;
+                double gR = 0.0;
+                double hR = 0.0;
+                loop int r = 0; r < n; r++ {
+                    double res = residuals.get(r);
+                    if xs.get(r).get(f) <= thresh {
+                        gL = gL + res;
+                        hL = hL + 1.0;
+                    } else {
+                        gR = gR + res;
+                        hR = hR + 1.0;
+                    }
+                }
+                if hL > 0.0 && hR > 0.0 {
+                    double leftScore = (gL * gL) / (hL + regLambda);
+                    double rightScore = (gR * gR) / (hR + regLambda);
+                    double gain = 0.5 * (leftScore + rightScore - rootScore);
+                    if gain > bestGain {
+                        bestGain = gain;
+                        bestF = f;
+                        bestThresh = thresh;
+                        bestLeft = gL / (hL + regLambda);
+                        bestRight = gR / (hR + regLambda);
+                    }
+                }
+            }
+        }
+        return new XgbStump(bestF, bestThresh, bestLeft, bestRight, bestGain);
+    }
+
+    function fit using List of List of double xs and List of double ys returns XgbBooster throws InvalidArgumentError {
+        if xs == null || ys == null || xs.length == 0 || xs.length != ys.length {
+            throw new InvalidArgumentError("XgbBooster.fit requires non-empty equal-length inputs.");
+        }
+        int n = xs.length;
+        int nFeat = xs.get(0).length;
+        if nFeat == 0 {
+            throw new InvalidArgumentError("XgbBooster.fit requires at least one feature.");
+        }
+        double sumY = 0.0;
+        loop int i = 0; i < n; i++ {
+            sumY = sumY + ys.get(i);
+        }
+        double initScore = sumY / n.toDouble();
+        List of double preds = new List of double();
+        loop int p = 0; p < n; p++ {
+            preds.add(initScore);
+        }
+        List of double gainTotals = new List of double();
+        loop int fInit = 0; fInit < nFeat; fInit++ {
+            gainTotals.add(0.0);
+        }
+        List of XgbStump built = new List of XgbStump();
+        loop int t = 0; t < nEstimators; t++ {
+            List of double residuals = new List of double();
+            loop int r = 0; r < n; r++ {
+                residuals.add(ys.get(r) - preds.get(r));
+            }
+            XgbStump stump = XgbBooster.findBestStump(xs, residuals, nFeat, l2Reg);
+            if stump.gain <= 1e-12 {
+                break;
+            }
+            built.add(stump);
+            int chosenF = stump.featureIdx;
+            gainTotals.set(chosenF, gainTotals.get(chosenF) + stump.gain);
+            loop int u = 0; u < n; u++ {
+                preds.set(u, preds.get(u) + learningRate * stump.predictRow(xs.get(u)));
+            }
+        }
+        double totalGain = 0.0;
+        loop int gIdx = 0; gIdx < nFeat; gIdx++ {
+            totalGain = totalGain + gainTotals.get(gIdx);
+        }
+        if totalGain != 0.0 {
+            if totalGain > 1e-12 {
+                loop int nIdx = 0; nIdx < nFeat; nIdx++ {
+                    gainTotals.set(nIdx, gainTotals.get(nIdx) / totalGain);
+                }
+            }
+        }
+        set baseScore = initScore;
+        set stumps = built;
+        set importances = gainTotals;
+        set fitted = true;
+        return this;
+    }
+
+    function predict using List of double row returns double throws InvalidArgumentError {
+        if !fitted {
+            throw new InvalidArgumentError("XgbBooster must be fitted before predict.");
+        }
+        double score = baseScore;
+        loop int i = 0; i < stumps.length; i++ {
+            score = score + learningRate * stumps.get(i).predictRow(row);
+        }
+        return score;
+    }
+
+    function predictAll using List of List of double xs returns List of double throws InvalidArgumentError {
+        if xs == null {
+            throw new InvalidArgumentError("XgbBooster.predictAll requires a non-null list.");
+        }
+        List of double out = new List of double();
+        loop int i = 0; i < xs.length; i++ {
+            out.add(predict(xs.get(i)));
+        }
+        return out;
+    }
+
+    function featureImportance returns List of double {
+        List of double copy = new List of double();
+        loop int i = 0; i < importances.length; i++ {
+            copy.add(importances.get(i));
+        }
+        return copy;
+    }
+
+    function getBaseScore returns double {
+        return baseScore;
+    }
+
+    function treeCount returns int {
+        return stumps.length;
+    }
+}
+
+type XGBoost {
+    static function regressor using int nEstimators, double learningRate and double l2Reg returns XgbBooster throws InvalidArgumentError {
+        return new XgbBooster(nEstimators, learningRate, l2Reg);
+    }
+}
+
+type Xgb {
+    static function regressor using int nEstimators, double learningRate and double l2Reg returns XgbBooster throws InvalidArgumentError {
+        return new XgbBooster(nEstimators, learningRate, l2Reg);
+    }
+}

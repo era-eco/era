@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "ml.catboost",
+  "version": "1.0.0",
+  "abiVersion": "nebula-abi-1",
+  "name": "CatBoost Oblivious Trees Nebula",
+  "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Symmetric oblivious threshold-pair gradient boosting regressor over pure ERA.",
+  "license": "MIT",
+  "experimental": true,
+  "aliases": [
+    "catboost",
+    "cb"
+  ],
+  "tags": [
+    "ml",
+    "catboost",
+    "oblivious-trees",
+    "gradient-boosting",
+    "regression"
+  ],
+  "dependencies": {},
+  "capabilities": [
+    "cpu"
+  ],
+  "adapter": {
+    "kind": "inproc_reference",
+    "protocol": "nebula-abi-1",
+    "timeoutMs": 30000,
+    "experimental": true
+  },
+  "stars": {
+    "CatBoost": "facades/catboost.era",
+    "era.nebula.ml.catboost": "facades/catboost.era"
+  }
+}

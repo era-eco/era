@@ -724,8 +724,9 @@ namespace Era.M1.Compiler.Sema
                 bool isMainEntryCandidate = string.Equals(method.Name, "main", StringComparison.Ordinal)
                     && method.Params.Count == 0
                     && td.TypeParams.Count == 0;
+                bool implementsInterface = td.ImplementedInterfaces != null && td.ImplementedInterfaces.Count > 0;
                 bool effectiveStatic = method.IsStatic ||
-                    (!ts.HasInstanceState && td.TypeParams.Count == 0 && !ts.IsAbstract && !_extendedTypeNames.Contains(ts.Name) && ts.BaseType == null && !method.IsAbstract && !method.IsOverride) ||
+                    (!ts.HasInstanceState && td.TypeParams.Count == 0 && !ts.IsAbstract && !implementsInterface && !_extendedTypeNames.Contains(ts.Name) && ts.BaseType == null && !method.IsAbstract && !method.IsOverride) ||
                     isMainEntryCandidate;
                 if (ts.Methods.ContainsKey(method.Name) || ts.StaticMethods.ContainsKey(method.Name) ||
                     ts.GenericMethods.ContainsKey(method.Name) || ts.GenericStaticMethods.ContainsKey(method.Name))
