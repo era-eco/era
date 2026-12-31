@@ -65,6 +65,7 @@ jobs:
           /usr/bin/era run /opt/era/examples/hello_era.era >/dev/null
           sudo dpkg -r era-edk
           test ! -e /usr/bin/era
+          sha256sum dist/*.deb dist/*.tar.gz
 
       - name: Upload Linux release archive
         uses: actions/upload-artifact@v4
@@ -124,6 +125,9 @@ jobs:
           bash scripts/verify-package.sh "$STAGE_DIR.tar.gz"
           bash scripts/build-macos-pkg.sh "$STAGE_DIR" "${{ env.VERSION }}" "dist/era-${{ env.VERSION }}-macos-arm64.pkg"
           pkgutil --payload-files "dist/era-${{ env.VERSION }}-macos-arm64.pkg" | grep -Fq './usr/local/era/bin/era'
+
+      - name: Record macOS package digests
+        run: shasum -a 256 dist/*.pkg dist/*.tar.gz
 
       - name: Upload macOS release archive
         uses: actions/upload-artifact@v4
@@ -225,6 +229,13 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $output -ne 'Gokulprasath 10') { throw "Standalone bytecode failed" }
           & $era run "$bundle\examples\hello_era.era"
           if ($LASTEXITCODE -ne 0) { throw "Standalone source run failed" }
+          Copy-Item "$env:GITHUB_WORKSPACE/scripts/verify-beta.era" "$testRoot/verify-beta.era"
+          $sdk = (& $era sdk | Out-String)
+          if ($LASTEXITCODE -ne 0 -or !$sdk.Contains('Bytecode ABI: .erab v1.7') -or !$sdk.Contains('  - graph')) {
+            throw "Missing SDK inventory: $sdk"
+          }
+          $beta = (& $era run "$testRoot/verify-beta.era" | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $beta -ne '3 2 0 src/main.era') { throw "Beta library smoke failed: $beta" }
 
           $projDir = Join-Path $testRoot 'proj'
           New-Item -ItemType Directory -Path $projDir -Force | Out-Null
@@ -284,6 +295,12 @@ jobs:
           if (-not (Test-Path $uninsExe)) { throw "Inno Setup unins000.exe missing" }
           $pUnins = Start-Process -FilePath $uninsExe -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
           if ($pUnins.ExitCode -ne 0) { throw "Inno Setup silent uninstall failed ($($pUnins.ExitCode))" }
+
+      - name: Record Windows package digests
+        shell: pwsh
+        run: |
+          Get-FileHash -Algorithm SHA256 dist/*.zip, dist/*.exe, dist/*.vsix |
+            ForEach-Object { Write-Host "$($_.Hash)  $(Split-Path $_.Path -Leaf)" }
 
       - name: Upload Windows release archive
         uses: actions/upload-artifact@v4

@@ -38,7 +38,7 @@
         <div class="reveal">
           <h1>Download ERA for Desktops<span class="dot">.</span></h1>
           <p class="lead">One single-file setup installer with the compiler (<code>erac</code>), virtual machine (<code>era</code>), Guardian static analyzer, 5 Core EDK modules, and editor tools. Configures <code>PATH</code> automatically and cleans up completely on uninstall.</p>
-          <p class="hero-meta">Release date: December 28, 2026 &middot; Version 0.3.0 &middot; Publisher: <strong>AISDOP</strong> &middot; License: Apache 2.0</p>
+          <p class="hero-meta">Developer beta candidate &middot; Version 0.3.0 &middot; Publisher: <strong>AISDOP</strong> &middot; License: Apache 2.0</p>
         </div>
 
         <div class="hero-visual reveal" aria-hidden="true">
@@ -108,15 +108,11 @@
             </div>
 
             <div class="dl-cta-box">
-              <a class="btn btn-primary" id="dl-primary-btn" data-dl-trigger href="#private-trial-access">Download ERA Setup for Windows (.exe)</a>
-              <a class="dl-alt-link" id="dl-portable-link" data-dl-trigger href="#all-platforms">Portable archive: era-0.3.0-win-x64.zip</a>
+              <a class="btn btn-primary" id="dl-primary-btn" data-dl-trigger href="https://github.com/era-eco/era/releases">Check GitHub Releases</a>
+              <a class="dl-alt-link" id="dl-portable-link" data-dl-trigger href="https://github.com/era-eco/era/releases">Portable archive: era-0.3.0-win-x64.zip</a>
               <p class="dl-legal">By downloading ERA Development Kit (EDK), you receive software distributed by <strong>AISDOP</strong> under the <a href="docs.html#license">Apache License 2.0</a>.</p>
 
-              <div class="dl-notice" id="dl-trial-notice">
-                <h4>Private Beta Distribution (<code id="dl-requested-file">era-0.3.0-windows-x64-setup.exe</code>)</h4>
-                <p>ERA 0.3.0 is currently in its Stage A/B private trial ahead of public repository opening. Request your direct OS installer link below or follow the <a href="https://github.com/era-eco">era-eco organization on GitHub</a>.</p>
-                <a class="btn btn-primary" id="dl-request-mailto" style="padding:11px 18px; font-size:15px" href="mailto:aimat.aisdop@gmail.com?subject=ERA%200.3.0%20Installer%20Request">Request Direct Installer</a>
-              </div>
+              <div class="dl-notice open"><h4>ERA 0.3.0 developer beta</h4><p>Check <a href="https://github.com/era-eco/era/releases">GitHub Releases</a> for published installers and SHA-256 checksums. If the file is missing, use the <a href="https://github.com/era-eco/era">public source repository</a> while packaging is in progress.</p></div>
             </div>
           </div>
         </div>
@@ -140,37 +136,37 @@
               <tr>
                 <td><strong>Windows x64</strong> (10 / 11)</td>
                 <td>Desktop Setup Wizard (Recommended)</td>
-                <td><a href="#era-download-center" data-dl-trigger data-dl-file="era-0.3.0-windows-x64-setup.exe"><code>era-0.3.0-windows-x64-setup.exe</code></a></td>
+                <td><a href="https://github.com/era-eco/era/releases" data-dl-trigger data-dl-file="era-0.3.0-windows-x64-setup.exe"><code>era-0.3.0-windows-x64-setup.exe</code></a></td>
                 <td>Adds <code>bin</code> to User <code>PATH</code>, sets <code>ERA_EDK_DIR</code>, associates <code>.era</code> icon, installs VS Code extension, and removes <code>PATH</code> automatically via <strong>Settings &rarr; Installed Apps &rarr; Uninstall</strong>.</td>
               </tr>
               <tr>
                 <td><strong>Windows x64</strong> (Portable / Smart App Control)</td>
                 <td>Self-Contained ZIP + <code>setup.cmd</code></td>
-                <td><a href="#era-download-center" data-dl-trigger data-dl-file="era-0.3.0-win-x64.zip"><code>era-0.3.0-win-x64.zip</code></a></td>
+                <td><a href="https://github.com/era-eco/era/releases" data-dl-trigger data-dl-file="era-0.3.0-win-x64.zip"><code>era-0.3.0-win-x64.zip</code></a></td>
                 <td>Extract and double-click <code>setup.cmd</code>. Includes automatic Smart App Control fallback and <code>uninstall.cmd</code>.</td>
               </tr>
               <tr>
                 <td><strong>macOS</strong> (Apple Silicon M1–M4)</td>
                 <td>macOS Installer Package (Recommended)</td>
-                <td><a href="#era-download-center" data-dl-trigger data-dl-file="era-0.3.0-macos-arm64.pkg"><code>era-0.3.0-macos-arm64.pkg</code></a></td>
+                <td><a href="https://github.com/era-eco/era/releases" data-dl-trigger data-dl-file="era-0.3.0-macos-arm64.pkg"><code>era-0.3.0-macos-arm64.pkg</code></a></td>
                 <td>Installs to <code>/usr/local/era</code> with native C11 <code>era-c</code> + offline OpenBLAS and registers <code>/etc/paths.d/era</code> globally. Clean removal via <code>/usr/local/era/uninstall-pkg.sh</code>.</td>
               </tr>
               <tr>
                 <td><strong>macOS</strong> (Apple Silicon Portable)</td>
                 <td>Tarball + <code>./setup.sh</code></td>
-                <td><a href="#era-download-center" data-dl-trigger data-dl-file="era-0.3.0-osx-arm64.tar.gz"><code>era-0.3.0-osx-arm64.tar.gz</code></a></td>
+                <td><a href="https://github.com/era-eco/era/releases" data-dl-trigger data-dl-file="era-0.3.0-osx-arm64.tar.gz"><code>era-0.3.0-osx-arm64.tar.gz</code></a></td>
                 <td>Zero-<code>sudo</code> per-user install to <code>~/.era</code>; clears quarantine and updates <code>~/.zshrc</code>. Clean removal via <code>~/.era/uninstall.sh</code>.</td>
               </tr>
               <tr>
                 <td><strong>Linux x64</strong> (Debian / Ubuntu)</td>
                 <td>Debian Package (Recommended)</td>
-                <td><a href="#era-download-center" data-dl-trigger data-dl-file="era-0.3.0-linux-amd64.deb"><code>era-0.3.0-linux-amd64.deb</code></a></td>
+                <td><a href="https://github.com/era-eco/era/releases" data-dl-trigger data-dl-file="era-0.3.0-linux-amd64.deb"><code>era-0.3.0-linux-amd64.deb</code></a></td>
                 <td><code>sudo apt install ./era-0.3.0-linux-amd64.deb</code> symlinks <code>/usr/bin/era</code> &amp; <code>/usr/bin/erac</code> with offline OpenBLAS. Clean removal via <code>sudo apt remove era-edk</code>.</td>
               </tr>
               <tr>
                 <td><strong>Linux x64</strong> (Any Distro Portable)</td>
                 <td>Tarball + <code>./setup.sh</code></td>
-                <td><a href="#era-download-center" data-dl-trigger data-dl-file="era-0.3.0-linux-x64.tar.gz"><code>era-0.3.0-linux-x64.tar.gz</code></a></td>
+                <td><a href="https://github.com/era-eco/era/releases" data-dl-trigger data-dl-file="era-0.3.0-linux-x64.tar.gz"><code>era-0.3.0-linux-x64.tar.gz</code></a></td>
                 <td>Zero-<code>sudo</code> per-user install to <code>~/.era</code> with offline OpenBLAS. Clean removal via <code>~/.era/uninstall.sh</code>.</td>
               </tr>
             </tbody>

@@ -3,6 +3,10 @@
 // "https://github.com/era-eco/era/releases/download/v1.0.0") once public binaries go live.
 (function () {
   var ERA_RELEASE_BASE_URL = "";
+  var releaseIndex = "https://github.com/era-eco/era/releases";
+  function downloadUrl(name) {
+    return ERA_RELEASE_BASE_URL ? ERA_RELEASE_BASE_URL + "/" + name : releaseIndex;
+  }
 
   var items = document.querySelectorAll('.reveal, .reveal-group');
   if (!('IntersectionObserver' in window)) {
@@ -65,13 +69,8 @@
   var elUninstall = document.getElementById('dl-os-uninstall');
   var elBtn = document.getElementById('dl-primary-btn');
   var elPortable = document.getElementById('dl-portable-link');
-  var elNotice = document.getElementById('dl-trial-notice');
-  var elReqLink = document.getElementById('dl-request-mailto');
-  var currentOs = 'windows';
-
   function selectOs(osKey) {
     if (!platforms[osKey]) { osKey = 'windows'; }
-    currentOs = osKey;
     var p = platforms[osKey];
     for (var k = 0; k < tabs.length; k++) {
       var active = tabs[k].getAttribute('data-os-tab') === osKey;
@@ -85,45 +84,21 @@
     if (elRuntime) { elRuntime.textContent = p.runtime; }
     if (elUninstall) { elUninstall.textContent = p.uninstall; }
     if (elBtn) {
-      elBtn.textContent = p.btnLabel;
-      elBtn.setAttribute('href', ERA_RELEASE_BASE_URL ? (ERA_RELEASE_BASE_URL + '/' + p.file) : '#private-trial-access');
+      elBtn.textContent = ERA_RELEASE_BASE_URL ? p.btnLabel : "Check GitHub Releases";
+      elBtn.href = downloadUrl(p.file);
     }
     if (elPortable) {
-      elPortable.textContent = 'Portable archive: ' + p.portable;
-      elPortable.setAttribute('href', ERA_RELEASE_BASE_URL ? (ERA_RELEASE_BASE_URL + '/' + p.portable) : '#all-platforms');
-    }
-    if (elReqLink) {
-      var subj = encodeURIComponent('ERA 0.3.0 Installer Request (' + p.file + ')');
-      var body = encodeURIComponent('Hello AISDOP team,\n\nPlease share the ERA 0.3.0 installer (' + p.file + ') for private beta testing.\n');
-      elReqLink.setAttribute('href', 'mailto:aimat.aisdop@gmail.com?subject=' + subj + '&body=' + body);
+      elPortable.textContent = "Portable archive: " + p.portable;
+      elPortable.href = downloadUrl(p.portable);
     }
   }
 
   for (var t = 0; t < tabs.length; t++) {
-    tabs[t].addEventListener('click', function () {
-      if (elNotice) { elNotice.classList.remove('open'); }
-      selectOs(this.getAttribute('data-os-tab'));
-    });
+    tabs[t].addEventListener("click", function () { selectOs(this.getAttribute("data-os-tab")); });
   }
-
-  var triggerLinks = document.querySelectorAll('[data-dl-trigger]');
-  for (var m = 0; m < triggerLinks.length; m++) {
-    triggerLinks[m].addEventListener('click', function (ev) {
-      if (!ERA_RELEASE_BASE_URL) {
-        ev.preventDefault();
-        var targetFile = this.getAttribute('data-dl-file') || platforms[currentOs].file;
-        if (elNotice) {
-          elNotice.classList.add('open');
-          var fileSpan = document.getElementById('dl-requested-file');
-          if (fileSpan) { fileSpan.textContent = targetFile; }
-          if (elReqLink) {
-            var s = encodeURIComponent('ERA 0.3.0 Installer Request (' + targetFile + ')');
-            elReqLink.setAttribute('href', 'mailto:aimat.aisdop@gmail.com?subject=' + s);
-          }
-          elNotice.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-      }
-    });
+  var files = panel.ownerDocument.querySelectorAll("[data-dl-file]");
+  for (var m = 0; m < files.length; m++) {
+    files[m].href = downloadUrl(files[m].getAttribute("data-dl-file"));
   }
 
   var ua = (navigator.userAgent || navigator.platform || '').toLowerCase();

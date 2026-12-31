@@ -23,6 +23,13 @@ test "$expected" = "Gokulprasath 10"
 test "$("$era" "$module")" = "$expected"
 test "$("$era" run "$source_file")" = "$expected"
 
+# Run outside the checkout using only the extracted library and EDK.
+cp "$script_dir/verify-beta.era" "$work/verify-beta.era"
+"$era" sdk > sdk.txt
+grep -Fq 'Bytecode ABI: .erab v1.7' sdk.txt
+grep -Fq '  - graph' sdk.txt
+test "$("$era" run "$work/verify-beta.era")" = "3 2 0 src/main.era"
+
 # Disable execute permission only in this disposable extraction. Both kinds
 # of input must reach the native binary and fail once, without a managed retry.
 chmod a-x "$runtime"

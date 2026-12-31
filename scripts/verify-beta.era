@@ -1,0 +1,12 @@
+use Graph
+use Path
+use era.data.csv
+
+Graph graph = new Graph(3);
+graph.addEdge(0, 1);
+graph.addEdge(1, 2);
+GraphView view = graph;
+List of int order = GraphAlgorithms.bfs(view, 0);
+List of List of String rows = Csv.parse "value\r\n\"\"";
+List of List of String again = Csv.parse(Csv.stringify(rows));
+print order.length, again.length, again.get(1).get(0).length, Paths.joinWithin(".", "src/main.era");

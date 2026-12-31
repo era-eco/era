@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Developer beta candidate
+
+- Corrected empty CSV records, range endpoints and checked-cast diagnostics. Added shared graph traversal, path helpers, explicit statistics functions and standalone library discovery in `era sdk`.
+- Empty collections and missing keys now throw typed errors. See the [compatibility notes](docs/BETA_0_3_0.md) before upgrading.
+
 Work committed on `preview-0.2` after `v0.3.0` (commits `0639ef6` and `af1a5cc`, 2026-12-15). The commit messages call this `v0.4`, but no release has been cut: `erac --version`, `era --version`, and `edk/edk-release.json` still report `0.3.0`. The release version number is a pending product-owner decision.
 
 ### Added

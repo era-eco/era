@@ -6,7 +6,7 @@
 
 - **Website:** [era.aisdop.tech](https://era.aisdop.tech) · **Organization:** [aisdop.tech](https://aisdop.tech)
 - **Repository:** [github.com/era-eco/era](https://github.com/era-eco/era)
-- **Releases:** [github.com/era-eco/era/releases/latest](https://github.com/era-eco/era/releases/latest)
+- **Releases:** [github.com/era-eco/era/releases](https://github.com/era-eco/era/releases)
 
 ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.erab` bytecode compiler (`erac`) and ERA Virtual Machine (`era` / EVM)** runtime (`.erab v1.0–v1.3`), 5 Core EDK modules (`edk/`), a pure-ERA standard library (`stdlib/`), local IDE/editor tooling (`ude/` + `tools/jetbrains-era-bundle/`), portable packaging scripts, and Docker support.
 
@@ -16,7 +16,7 @@ ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.e
 > - **[Standard Library & Built-In Reference (`docs/STDLIB_REFERENCE.md`)](docs/STDLIB_REFERENCE.md)** — Complete built-in `.era` standard library API reference + data/AI roadmap
 > - **[Architecture Inch-by-Inch (`docs/ARCHITECTURE_INCH_BY_INCH.md`)](docs/ARCHITECTURE_INCH_BY_INCH.md)** — Deep trace from `.era` source text through `.erab v1.3` to `stdout`
 
-> **Unreleased work on this branch:** `preview-0.2` also contains changes committed after `v0.3.0` that are not in any release. These are structured error handling (`try`/`catch`/`finally`/`throw`/`throws`), `byte`/`short`/`char` primitives, `BigInt`/`BigDecimal`, `.erab v1.4`/`v1.5`/`v1.6` (v1.6 adds readable runtime errors with source lines), Guardian compile-time checks (`erac --check`, `erac --strict`), and the Cosmos / Nebula / Star package subsystem (`era load <name>`, `era cosmos ...`; the earlier Space commands and file names still work for one release, with a note). The CLIs still report `0.3.0`. See [CHANGELOG.md](CHANGELOG.md#unreleased) for details and verification status.
+> **Developer beta candidate.** The 0.3.0 CLI supports bytecode through v1.7. Use the bundled packages offline. The [Cosmos Central repository](https://github.com/era-eco/cosmos-central) has no published registry yet. See the [beta notes](docs/BETA_0_3_0.md) for supported platforms, checks and limitations.
 
 ---
 
@@ -49,9 +49,9 @@ ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.e
 
 ## 30-Second Quickstart
 
-### From an Official `v0.3.0` Release Archive (Recommended)
+### From a published 0.3.0 archive
 
-Download `era-0.3.0-win-x64.zip`, `era-0.3.0-linux-x64.tar.gz`, or `era-0.3.0-osx-arm64.tar.gz` from [github.com/era-eco/era/releases/latest](https://github.com/era-eco/era/releases/latest) and follow [docs/INSTALL_EDK.md](docs/INSTALL_EDK.md) to extract to `C:\Era\edk` (Windows) or `/opt/era` (Linux/macOS), set `ERA_EDK_DIR`, and add `bin` to `PATH`.
+When available, download `era-0.3.0-win-x64.zip`, `era-0.3.0-linux-x64.tar.gz`, or `era-0.3.0-osx-arm64.tar.gz` from [github.com/era-eco/era/releases](https://github.com/era-eco/era/releases) and follow [docs/INSTALL_EDK.md](docs/INSTALL_EDK.md) to extract to `C:\Era\edk` (Windows) or `/opt/era` (Linux/macOS), set `ERA_EDK_DIR`, and add `bin` to `PATH`.
 
 ```bash
 # Check CLI versions, usage, and installed EDK modules
