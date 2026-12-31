@@ -612,7 +612,7 @@ for top_doc in README.md LICENSE CHANGELOG.md; do
     fi
 done
 
-for doc_name in INSTALL_EDK.md BEGINNERS_GUIDE.md LANGUAGE_REFERENCE.md STDLIB_REFERENCE.md ARCHITECTURE_INCH_BY_INCH.md; do
+for doc_name in INSTALL_EDK.md BETA_0_3_0.md BEGINNERS_GUIDE.md LANGUAGE_REFERENCE.md STDLIB_REFERENCE.md ARCHITECTURE_INCH_BY_INCH.md; do
     if [ -f "$PKG_REPO_ROOT/docs/$doc_name" ]; then
         cp "$PKG_REPO_ROOT/docs/$doc_name" "$DOCS_OUT/$doc_name"
     fi

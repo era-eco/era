@@ -16,6 +16,7 @@ runtime="$bundle/bin/era-c"
 source_file="$bundle/examples/program.era"
 module="$work/sample program.erab"
 
+test -s "$bundle/docs/BETA_0_3_0.md"
 test -x "$runtime"
 "$era" build "$source_file" -o "$module"
 expected="$("$runtime" run "$module")"

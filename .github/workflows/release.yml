@@ -190,6 +190,7 @@ jobs:
           & (Join-Path $stageDir 'era.cmd') run (Join-Path $stageDir 'examples\stdlib_showcase.era')
           if ($LASTEXITCODE -ne 0) { throw "stdlib_showcase.era failed" }
           if (-not (Test-Path (Join-Path $stageDir 'docs\BEGINNERS_GUIDE.md'))) { throw "Missing bundled docs" }
+          if (-not (Test-Path (Join-Path $stageDir 'docs\BETA_0_3_0.md'))) { throw "Missing beta notes" }
           if (-not (Test-Path (Join-Path $stageDir 'ude.cmd'))) { throw "Missing bundled ude.cmd" }
           Push-Location ude\vscode
           try {
