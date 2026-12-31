@@ -584,12 +584,134 @@ namespace Era.M1.Loader
         public const string LegacyExtraSourcesEnvVar = "ERA_SPACE_SOURCES";
         private const string DefaultGitHubReleaseBase = "https://github.com/aisdop/era-nebulae/releases/download";
 
+        private sealed class RemoteCatalogArtifact
+        {
+            public string Platform;
+            public string Url;
+            public string Sha256;
+        }
+
+        private sealed class RemoteCatalogPackage
+        {
+            public string Id;
+            public string Version;
+            public List<string> Aliases = new List<string>();
+            public List<RemoteCatalogArtifact> Artifacts = new List<RemoteCatalogArtifact>();
+        }
+
+        private sealed class RemoteCatalogContext
+        {
+            public List<RemoteCatalogPackage> Packages = new List<RemoteCatalogPackage>();
+
+            public bool TryResolveId(string name, out string id)
+            {
+                id = null;
+                if (string.IsNullOrEmpty(name))
+                {
+                    return false;
+                }
+                for (int i = 0; i < Packages.Count; i++)
+                {
+                    RemoteCatalogPackage p = Packages[i];
+                    if (string.Equals(p.Id, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        id = p.Id;
+                        return true;
+                    }
+                    for (int j = 0; j < p.Aliases.Count; j++)
+                    {
+                        if (string.Equals(p.Aliases[j], name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            id = p.Id;
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            public ResolvedSource Resolve(string canonicalId, string constraint)
+            {
+                string platform = DetectCurrentPlatform();
+                bool listed = false;
+                ResolvedSource best = null;
+                for (int i = 0; i < Packages.Count; i++)
+                {
+                    RemoteCatalogPackage p = Packages[i];
+                    if (!string.Equals(p.Id, canonicalId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    listed = true;
+                    if (!NebulaVersionConstraint.Satisfies(p.Version, constraint))
+                    {
+                        continue;
+                    }
+                    // A newer release for another platform must not hide a usable one.
+                    RemoteCatalogArtifact artifact = SelectArtifact(p, platform);
+                    if (artifact != null && (best == null || NebulaVersion.Compare(p.Version, best.CatalogVersion) > 0))
+                    {
+                        best = new ResolvedSource {
+                            SourceDisplay = artifact.Url,
+                            RemoteUrl = artifact.Url,
+                            ExpectedArchiveSha256 = artifact.Sha256,
+                            CatalogVersion = p.Version
+                        };
+                    }
+                }
+                // An explicit catalog listing is authoritative, even for an exact pin.
+                if (listed && best == null)
+                {
+                    throw new CosmosManagerException("No compatible catalog artifact for Nebula '" + canonicalId +
+                        "' (version '" + constraint + "', platform '" + platform + "').");
+                }
+                return best;
+            }
+
+            private static RemoteCatalogArtifact SelectArtifact(RemoteCatalogPackage pkg, string currentPlatform)
+            {
+                RemoteCatalogArtifact anyMatch = null;
+                for (int i = 0; i < pkg.Artifacts.Count; i++)
+                {
+                    RemoteCatalogArtifact art = pkg.Artifacts[i];
+                    if (art == null || string.IsNullOrEmpty(art.Url))
+                    {
+                        continue;
+                    }
+                    if (string.IsNullOrEmpty(art.Platform) ||
+                        string.Equals(art.Platform, "any", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (anyMatch == null)
+                        {
+                            anyMatch = art;
+                        }
+                    }
+                    else if (string.Equals(art.Platform, currentPlatform, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return art;
+                    }
+                }
+                return anyMatch;
+            }
+        }
+
+        private sealed class PendingPromotion
+        {
+            public string StagingDir;
+            public string StagedSpaceRoot;
+            public string TargetDir;
+            public string TreeSha256;
+            public CosmosInstallResult Result;
+        }
+
         private sealed class ResolvedSource
         {
             public string SourceDisplay;
             public string LocalDirectory;
             public string LocalZipPath;
             public string RemoteUrl;
+            public string ExpectedArchiveSha256;
+            public string CatalogVersion;
         }
 
         public static string ResolveCosmosHome(string cosmosHomeOverride)
@@ -786,7 +908,8 @@ namespace Era.M1.Loader
                 index = LoadGlobalActiveIndex(spaceHome);
             }
 
-            string canonicalId = ResolveCanonicalOrCustomId(requestedName, sourceOverride, projectRoot, spaceHome, opts.ExtraSourceDirs);
+            RemoteCatalogContext remoteCatalog = opts.Offline ? new RemoteCatalogContext() : LoadRemoteCatalogContext();
+            string canonicalId = ResolveCanonicalOrCustomId(requestedName, sourceOverride, projectRoot, spaceHome, opts.ExtraSourceDirs, remoteCatalog);
             if (opts.ProjectAlias != null)
             {
                 if (opts.Global) throw new CosmosUsageException("'as' is project-local and cannot be combined with --global.");
@@ -820,8 +943,9 @@ namespace Era.M1.Loader
                 }
             }
 
-            var visiting = new HashSet<string>(StringComparer.Ordinal);
+            var visiting = new List<string>();
             var installedMap = new Dictionary<string, CosmosInstallResult>(StringComparer.Ordinal);
+            var pendingPromotions = new List<PendingPromotion>();
             var extraDirs = new List<string>(opts.ExtraSourceDirs ?? new List<string>());
             if (!string.IsNullOrEmpty(sourceOverride))
             {
@@ -832,23 +956,38 @@ namespace Era.M1.Loader
                 }
             }
 
-            CosmosInstallResult rootResult = InstallRecursive(
-                canonicalId,
-                requestedName,
-                constraint,
-                sourceOverride,
-                true,
-                projectRoot,
-                projectDir,
-                spaceHome,
-                opts,
-                effectiveNoExperimental,
-                projectManifest,
-                lockfile,
-                index,
-                extraDirs,
-                visiting,
-                installedMap);
+            CosmosInstallResult rootResult;
+            try
+            {
+                rootResult = InstallRecursive(
+                    canonicalId,
+                    requestedName,
+                    constraint,
+                    sourceOverride,
+                    true,
+                    projectRoot,
+                    projectDir,
+                    spaceHome,
+                    opts,
+                    effectiveNoExperimental,
+                    projectManifest,
+                    lockfile,
+                    index,
+                    extraDirs,
+                    visiting,
+                    installedMap,
+                    pendingPromotions,
+                    remoteCatalog);
+
+                if (!opts.DryRun)
+                {
+                    CommitPendingPromotions(pendingPromotions);
+                }
+            }
+            finally
+            {
+                CleanupPendingStaging(pendingPromotions);
+            }
 
             if (!opts.DryRun)
             {
@@ -912,9 +1051,24 @@ namespace Era.M1.Loader
             CosmosLockfile lockfile,
             CosmosProjectIndex index,
             List<string> extraSourceDirs,
-            HashSet<string> visiting,
-            Dictionary<string, CosmosInstallResult> installedMap)
+            List<string> visiting,
+            Dictionary<string, CosmosInstallResult> installedMap,
+            List<PendingPromotion> pendingPromotions,
+            RemoteCatalogContext remoteCatalog)
         {
+            // Check active call stack BEFORE installedMap so cycles like A -> B -> A are always rejected.
+            int cycleStart = visiting.IndexOf(canonicalId);
+            if (cycleStart >= 0)
+            {
+                var chain = new StringBuilder();
+                for (int i = cycleStart; i < visiting.Count; i++)
+                {
+                    chain.Append(visiting[i]).Append(" -> ");
+                }
+                chain.Append(canonicalId);
+                throw new CosmosManagerException("Circular Nebula dependency detected: " + chain.ToString() + ".");
+            }
+
             CosmosInstallResult existing;
             if (installedMap.TryGetValue(canonicalId, out existing))
             {
@@ -924,12 +1078,10 @@ namespace Era.M1.Loader
                 }
                 return existing;
             }
-            if (!visiting.Add(canonicalId))
-            {
-                throw new CosmosManagerException("Circular Nebula dependency detected involving '" + canonicalId + "'.");
-            }
+            visiting.Add(canonicalId);
 
             string stagingDir = null;
+            bool stagedForPromotion = false;
             try
             {
                 string effectiveSource = sourceOverride;
@@ -981,7 +1133,7 @@ namespace Era.M1.Loader
                             CosmosInstallResult depRes = InstallRecursive(
                                 dep.Key, dep.Key, dep.Value, null, false,
                                 projectRoot, workingDir, spaceHome, opts, effectiveNoExperimental,
-                                projectManifest, lockfile, index, extraSourceDirs, visiting, installedMap);
+                                projectManifest, lockfile, index, extraSourceDirs, visiting, installedMap, pendingPromotions, remoteCatalog);
                             frozenResult.Dependencies.Add(depRes);
                         }
                         return frozenResult;
@@ -993,7 +1145,7 @@ namespace Era.M1.Loader
                     }
                 }
 
-                ResolvedSource resolved = ResolveSource(canonicalId, requestedName, constraint, effectiveSource, projectRoot, workingDir, spaceHome, extraSourceDirs, opts.Offline);
+                ResolvedSource resolved = ResolveSource(canonicalId, requestedName, constraint, effectiveSource, projectRoot, workingDir, spaceHome, extraSourceDirs, opts.Offline, remoteCatalog);
 
                 string stagingRoot = CosmosPathResolver.GetStagingDirectory(spaceHome);
                 if (!Directory.Exists(stagingRoot))
@@ -1039,6 +1191,12 @@ namespace Era.M1.Loader
                     {
                         DownloadFile(resolved.RemoteUrl, cacheFile);
                         archiveSha256 = NebulaJson.Sha256HexOfFile(cacheFile);
+                        if (!string.IsNullOrEmpty(resolved.ExpectedArchiveSha256) &&
+                            !string.Equals(archiveSha256, resolved.ExpectedArchiveSha256, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new CosmosManagerException(
+                                "SHA-256 checksum mismatch for catalog archive '" + resolved.RemoteUrl + "': expected " + resolved.ExpectedArchiveSha256 + ", got " + archiveSha256 + ".");
+                        }
                         if (isDirect && !string.IsNullOrEmpty(opts.ExpectedSha256) &&
                             !string.Equals(archiveSha256, opts.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
                         {
@@ -1059,6 +1217,14 @@ namespace Era.M1.Loader
                 }
 
                 NebulaManifest manifest = NebulaManifest.LoadFromDirectory(stagedSpaceRoot);
+                // A matching ZIP digest and a satisfied range do not establish release identity.
+                if (resolved.CatalogVersion != null &&
+                    (!string.Equals(manifest.Id, canonicalId, StringComparison.OrdinalIgnoreCase) ||
+                     !string.Equals(manifest.Version, resolved.CatalogVersion, StringComparison.Ordinal)))
+                {
+                    throw new CosmosManagerException("Catalog archive mismatch: expected '" + canonicalId + "@" +
+                        resolved.CatalogVersion + "', got '" + manifest.Id + "@" + manifest.Version + "'.");
+                }
                 string preferredAdapter = opts.Adapter;
                 if (string.IsNullOrEmpty(preferredAdapter) && projectManifest != null && projectManifest.Adapters != null)
                 {
@@ -1093,13 +1259,6 @@ namespace Era.M1.Loader
                 }
 
                 string targetDir = CosmosPathResolver.GetInstallDirectory(spaceHome, manifest.Id, manifest.Version);
-                bool alreadyInstalled = false;
-
-                if (!opts.DryRun)
-                {
-                    alreadyInstalled = PromoteStagedDirectory(stagedSpaceRoot, targetDir, treeSha256);
-                    manifest.RootDirectory = targetDir;
-                }
 
                 var depIds = new List<string>();
                 foreach (KeyValuePair<string, string> dep in manifest.Dependencies)
@@ -1137,16 +1296,29 @@ namespace Era.M1.Loader
                 result.LockEntry = lockEntry;
                 result.IndexEntry = indexEntry;
                 result.InstalledPath = targetDir;
-                result.WasAlreadyInstalled = alreadyInstalled;
+                result.WasAlreadyInstalled = false;
                 result.DryRun = opts.DryRun;
                 installedMap[manifest.Id] = result;
+
+                if (!opts.DryRun)
+                {
+                    // Defer promotion until the entire transitive dependency graph succeeds.
+                    var promo = new PendingPromotion();
+                    promo.StagingDir = stagingDir;
+                    promo.StagedSpaceRoot = stagedSpaceRoot;
+                    promo.TargetDir = targetDir;
+                    promo.TreeSha256 = treeSha256;
+                    promo.Result = result;
+                    pendingPromotions.Add(promo);
+                    stagedForPromotion = true;
+                }
 
                 foreach (KeyValuePair<string, string> dep in manifest.Dependencies)
                 {
                     CosmosInstallResult depRes = InstallRecursive(
                         dep.Key, dep.Key, dep.Value, null, false,
                         projectRoot, workingDir, spaceHome, opts, effectiveNoExperimental,
-                        projectManifest, lockfile, index, extraSourceDirs, visiting, installedMap);
+                        projectManifest, lockfile, index, extraSourceDirs, visiting, installedMap, pendingPromotions, remoteCatalog);
                     result.Dependencies.Add(depRes);
                 }
 
@@ -1154,12 +1326,36 @@ namespace Era.M1.Loader
             }
             finally
             {
-                visiting.Remove(canonicalId);
-                if (!string.IsNullOrEmpty(stagingDir))
+                visiting.RemoveAt(visiting.Count - 1);
+                if (!stagedForPromotion && !string.IsNullOrEmpty(stagingDir))
                 {
                     TryDeleteDirectory(stagingDir);
                 }
             }
+        }
+
+        private static void CommitPendingPromotions(List<PendingPromotion> pendingPromotions)
+        {
+            for (int i = 0; i < pendingPromotions.Count; i++)
+            {
+                PendingPromotion promo = pendingPromotions[i];
+                bool alreadyInstalled = PromoteStagedDirectory(promo.StagedSpaceRoot, promo.TargetDir, promo.TreeSha256);
+                promo.Result.WasAlreadyInstalled = alreadyInstalled;
+                promo.Result.Manifest.RootDirectory = promo.TargetDir;
+            }
+        }
+
+        private static void CleanupPendingStaging(List<PendingPromotion> pendingPromotions)
+        {
+            for (int i = 0; i < pendingPromotions.Count; i++)
+            {
+                string dir = pendingPromotions[i].StagingDir;
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    TryDeleteDirectory(dir);
+                }
+            }
+            pendingPromotions.Clear();
         }
 
         private static NebulaAdapterSpec ValidateManifestForInstall(
@@ -1335,7 +1531,8 @@ namespace Era.M1.Loader
             string sourceOverride,
             string projectRoot,
             string spaceHome,
-            List<string> extraSourceDirs)
+            List<string> extraSourceDirs,
+            RemoteCatalogContext remoteCatalog)
         {
             NebulaCatalogEntry cat;
             if (NebulaCatalog.TryResolve(requestedName, out cat))
@@ -1356,6 +1553,14 @@ namespace Era.M1.Loader
             {
                 return requestedName;
             }
+            if (remoteCatalog != null)
+            {
+                string remoteId;
+                if (remoteCatalog.TryResolveId(requestedName, out remoteId))
+                {
+                    return remoteId;
+                }
+            }
             throw new CosmosUsageException(NebulaCatalog.FormatUnknownNebulaMessage(requestedName));
         }
 
@@ -1368,7 +1573,8 @@ namespace Era.M1.Loader
             string workingDir,
             string spaceHome,
             List<string> extraSourceDirs,
-            bool offline)
+            bool offline,
+            RemoteCatalogContext remoteCatalog)
         {
             if (!string.IsNullOrEmpty(sourceOverride))
             {
@@ -1389,7 +1595,7 @@ namespace Era.M1.Loader
                         dirRes.LocalDirectory = fullSource;
                         return dirRes;
                     }
-                    // Also allow --from <nebulae-parent-dir> containing <id>/ or <id>.zip
+                    // Also allow --from <nebulae-parent-dir> containing <id>/, <id>.zip, or packed releases/<id>-v<ver>/<id>-<ver>.zip
                     string nested = ProbeDirectoryForNebula(fullSource, canonicalId, requestedName, constraint);
                     if (nested != null)
                     {
@@ -1422,10 +1628,25 @@ namespace Era.M1.Loader
                 return storeRes;
             }
 
+            NebulaCatalogEntry catalogEntry;
+            bool isPlanned = NebulaCatalog.TryResolve(canonicalId, out catalogEntry) && catalogEntry.Planned;
+
             if (offline)
             {
+                if (isPlanned)
+                {
+                    throw new CosmosManagerException("Nebula '" + canonicalId + "' is planned and not yet released (no downloadable artifact is available).");
+                }
                 throw new CosmosManagerException(
                     "Nebula '" + canonicalId + "' (package) was not found in local sources or store while --offline is active. Provide --from <dir|zip> or load it first.");
+            }
+
+            ResolvedSource catalogSource = remoteCatalog.Resolve(canonicalId, constraint);
+            if (catalogSource != null) return catalogSource;
+
+            if (isPlanned)
+            {
+                throw new CosmosManagerException("Nebula '" + canonicalId + "' is planned and not yet released (no downloadable artifact is available).");
             }
 
             string remoteUrl = BuildRemoteReleaseUrl(canonicalId, constraint);
@@ -1438,7 +1659,7 @@ namespace Era.M1.Loader
             }
 
             throw new CosmosManagerException(
-                "No local source found for Nebula '" + canonicalId + "' (version '" + constraint + "'). Provide --from <dir|zip|url> or pin an exact version for GitHub Releases.");
+                "No local or catalog source found for Nebula '" + canonicalId + "' (version '" + constraint + "'). Provide --from <dir|zip|url> or pin an exact version for GitHub Releases.");
         }
 
         private static ResolvedSource BuildLocalResolvedSource(string path)
@@ -1456,13 +1677,8 @@ namespace Era.M1.Loader
             return r;
         }
 
-        private static string BuildRemoteReleaseUrl(string canonicalId, string constraint)
+        private static string GetConfiguredRegistryBase()
         {
-            NebulaVersion pinned;
-            if (!NebulaVersion.TryParse(constraint, out pinned))
-            {
-                return null;
-            }
             string registryBase = Environment.GetEnvironmentVariable(RegistryUrlEnvVar);
             if (string.IsNullOrEmpty(registryBase) || registryBase.Trim().Length == 0)
             {
@@ -1473,10 +1689,156 @@ namespace Era.M1.Loader
                     registryBase = legacyBase;
                 }
             }
-            string baseUrl = (!string.IsNullOrEmpty(registryBase) && registryBase.Trim().Length > 0)
+            return (!string.IsNullOrEmpty(registryBase) && registryBase.Trim().Length > 0)
                 ? registryBase.Trim().TrimEnd('/')
+                : null;
+        }
+
+        private static string BuildRemoteReleaseUrl(string canonicalId, string constraint)
+        {
+            NebulaVersion pinned;
+            if (!NebulaVersion.TryParse(constraint, out pinned))
+            {
+                return null;
+            }
+            string registryBase = GetConfiguredRegistryBase();
+            string baseUrl = !string.IsNullOrEmpty(registryBase)
+                ? (registryBase.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                    ? GetUrlParent(registryBase)
+                    : registryBase)
                 : DefaultGitHubReleaseBase;
             return baseUrl + "/" + canonicalId + "-v" + pinned.Original + "/" + canonicalId + "-" + pinned.Original + ".zip";
+        }
+
+        private static string GetUrlParent(string url)
+        {
+            int slash = url.LastIndexOf('/');
+            return (slash > 8) ? url.Substring(0, slash) : url;
+        }
+
+        private static string DetectCurrentPlatform()
+        {
+#if NET5_0_OR_GREATER
+            string arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+            if (OperatingSystem.IsWindows()) return "win-" + arch;
+            if (OperatingSystem.IsMacOS()) return "osx-" + arch;
+            if (OperatingSystem.IsLinux()) return "linux-" + arch;
+            return "unknown-" + arch;
+#else
+            return Environment.Is64BitProcess ? "win-x64" : "win-x86";
+#endif
+        }
+
+        private static RemoteCatalogContext LoadRemoteCatalogContext()
+        {
+            var ctx = new RemoteCatalogContext();
+            string registryBase = GetConfiguredRegistryBase();
+            if (string.IsNullOrEmpty(registryBase) || !IsHttpUrl(registryBase))
+            {
+                return ctx;
+            }
+
+            string[] candidates;
+            if (registryBase.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                candidates = new string[] { registryBase };
+            }
+            else
+            {
+                candidates = new string[]
+                {
+                    registryBase + "/catalog.v2.json",
+                    registryBase + "/catalog.json"
+                };
+            }
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string jsonText;
+                if (!TryDownloadString(candidates[i], out jsonText) || string.IsNullOrEmpty(jsonText))
+                {
+                    continue;
+                }
+                if (TryParseRemoteCatalogJson(jsonText, ctx))
+                {
+                    break;
+                }
+            }
+            return ctx;
+        }
+
+        private static bool TryParseRemoteCatalogJson(string jsonText, RemoteCatalogContext ctx)
+        {
+            try
+            {
+                NebulaJsonObject root = NebulaJson.ParseObject(jsonText);
+                List<object> list = root.GetArray("nebulae");
+                if (list == null)
+                {
+                    return false;
+                }
+                for (int i = 0; i < list.Count; i++)
+                {
+                    NebulaJsonObject item = list[i] as NebulaJsonObject;
+                    if (item == null)
+                    {
+                        continue;
+                    }
+                    string id = item.GetString("id");
+                    string version = item.GetString("version");
+                    if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(version))
+                    {
+                        continue;
+                    }
+                    var pkg = new RemoteCatalogPackage();
+                    pkg.Id = id;
+                    pkg.Version = version;
+                    List<object> aliases = item.GetArray("aliases");
+                    if (aliases != null)
+                    {
+                        for (int a = 0; a < aliases.Count; a++)
+                        {
+                            string aliasStr = aliases[a] as string;
+                            if (!string.IsNullOrEmpty(aliasStr))
+                            {
+                                pkg.Aliases.Add(aliasStr);
+                            }
+                        }
+                    }
+                    List<object> artifacts = item.GetArray("artifacts");
+                    if (artifacts != null)
+                    {
+                        for (int k = 0; k < artifacts.Count; k++)
+                        {
+                            NebulaJsonObject artObj = artifacts[k] as NebulaJsonObject;
+                            if (artObj == null)
+                            {
+                                continue;
+                            }
+                            string artUrl = artObj.GetString("url");
+                            if (string.IsNullOrEmpty(artUrl))
+                            {
+                                continue;
+                            }
+                            var art = new RemoteCatalogArtifact();
+                            art.Platform = artObj.GetString("platform");
+                            art.Url = artUrl;
+                            art.Sha256 = artObj.GetString("sha256");
+                            pkg.Artifacts.Add(art);
+                        }
+                    }
+                    ctx.Packages.Add(pkg);
+                }
+                return true;
+            }
+            catch (NebulaJsonException)
+            {
+                return false;
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
         }
 
         private static string FindLocalNebulaPath(
@@ -1627,8 +1989,76 @@ namespace Era.M1.Loader
                 {
                     return zip;
                 }
+                string packedZip = FindBestPackedZip(dir, names[i], constraint);
+                if (packedZip != null)
+                {
+                    return packedZip;
+                }
+                string releasesSub = Path.Combine(dir, "releases");
+                if (Directory.Exists(releasesSub))
+                {
+                    string nestedPacked = FindBestPackedZip(releasesSub, names[i], constraint);
+                    if (nestedPacked != null)
+                    {
+                        return nestedPacked;
+                    }
+                }
             }
             return null;
+        }
+
+        private static string FindBestPackedZip(string dir, string name, string constraint)
+        {
+            string bestZip = null;
+            string bestVersion = null;
+            string prefix = name + "-v";
+            try
+            {
+                // Match pack-nebula.ps1 layout: <dir>/<id>-v<version>/<id>-<version>.zip
+                string[] subdirs = Directory.GetDirectories(dir);
+                for (int i = 0; i < subdirs.Length; i++)
+                {
+                    string folder = Path.GetFileName(subdirs[i]);
+                    if (!folder.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    string ver = folder.Substring(prefix.Length);
+                    if (!NebulaVersionConstraint.Satisfies(ver, constraint))
+                    {
+                        continue;
+                    }
+                    string candidate = Path.Combine(subdirs[i], name + "-" + ver + ".zip");
+                    if (File.Exists(candidate) && (bestVersion == null || NebulaVersion.Compare(ver, bestVersion) > 0))
+                    {
+                        bestVersion = ver;
+                        bestZip = candidate;
+                    }
+                }
+                // Also match flat <dir>/<id>-<version>.zip
+                string flatPrefix = name + "-";
+                string[] files = Directory.GetFiles(dir, "*.zip");
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string file = Path.GetFileNameWithoutExtension(files[i]);
+                    if (!file.StartsWith(flatPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    string ver = file.Substring(flatPrefix.Length);
+                    if (ver.Length > 0 && NebulaVersionConstraint.Satisfies(ver, constraint) &&
+                        (bestVersion == null || NebulaVersion.Compare(ver, bestVersion) > 0))
+                    {
+                        bestVersion = ver;
+                        bestZip = files[i];
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            return bestZip;
         }
 
         private static bool DirectoryMatchesConstraint(string spaceDir, string canonicalId, string constraint)
@@ -2019,42 +2449,56 @@ namespace Era.M1.Loader
             // Non-frozen sync: install/verify all Nebulae declared in era.cosmos.json.
             var newLockfile = new CosmosLockfile();
             var newIndex = new CosmosProjectIndex();
-            var visiting = new HashSet<string>(StringComparer.Ordinal);
+            var visiting = new List<string>();
             var installedMap = new Dictionary<string, CosmosInstallResult>(StringComparer.Ordinal);
+            var pendingPromotions = new List<PendingPromotion>();
+            RemoteCatalogContext remoteCatalog = opts.Offline ? new RemoteCatalogContext() : LoadRemoteCatalogContext();
             var extraDirs = new List<string>();
             if (!string.IsNullOrEmpty(opts.SourceDirectory))
             {
                 extraDirs.Add(opts.SourceDirectory);
             }
 
-            foreach (KeyValuePair<string, string> kv in projectManifest.Nebulae)
+            try
             {
-                var installOpts = new CosmosInstallOptions();
-                installOpts.Frozen = false;
-                installOpts.Offline = opts.Offline;
-                installOpts.NoExperimental = effectiveNoExperimental;
-                installOpts.DryRun = opts.DryRun;
-                installOpts.CosmosHomeOverride = spaceHome;
-                string preferredAdapter;
-                if (projectManifest.Adapters.TryGetValue(kv.Key, out preferredAdapter))
+                foreach (KeyValuePair<string, string> kv in projectManifest.Nebulae)
                 {
-                    installOpts.Adapter = preferredAdapter;
-                }
-                string sourceOverride;
-                projectManifest.Sources.TryGetValue(kv.Key, out sourceOverride);
+                    var installOpts = new CosmosInstallOptions();
+                    installOpts.Frozen = false;
+                    installOpts.Offline = opts.Offline;
+                    installOpts.NoExperimental = effectiveNoExperimental;
+                    installOpts.DryRun = opts.DryRun;
+                    installOpts.CosmosHomeOverride = spaceHome;
+                    string preferredAdapter;
+                    if (projectManifest.Adapters.TryGetValue(kv.Key, out preferredAdapter))
+                    {
+                        installOpts.Adapter = preferredAdapter;
+                    }
+                    string sourceOverride;
+                    projectManifest.Sources.TryGetValue(kv.Key, out sourceOverride);
 
-                CosmosInstallResult res = InstallRecursive(
-                    kv.Key, kv.Key, kv.Value, sourceOverride, true,
-                    projectRoot, projectRoot, spaceHome, installOpts, effectiveNoExperimental,
-                    projectManifest, newLockfile, newIndex, extraDirs, visiting, installedMap);
-                if (res.WasAlreadyInstalled)
-                {
-                    syncResult.VerifiedCount++;
+                    CosmosInstallResult res = InstallRecursive(
+                        kv.Key, kv.Key, kv.Value, sourceOverride, true,
+                        projectRoot, projectRoot, spaceHome, installOpts, effectiveNoExperimental,
+                        projectManifest, newLockfile, newIndex, extraDirs, visiting, installedMap, pendingPromotions, remoteCatalog);
+                    if (res.WasAlreadyInstalled)
+                    {
+                        syncResult.VerifiedCount++;
+                    }
+                    else
+                    {
+                        syncResult.InstalledCount++;
+                    }
                 }
-                else
+
+                if (!opts.DryRun)
                 {
-                    syncResult.InstalledCount++;
+                    CommitPendingPromotions(pendingPromotions);
                 }
+            }
+            finally
+            {
+                CleanupPendingStaging(pendingPromotions);
             }
 
             foreach (string id in installedMap.Keys)
@@ -3174,6 +3618,40 @@ namespace Era.M1.Loader
             catch (ArgumentException)
             {
                 return null;
+            }
+        }
+
+        private static bool TryDownloadString(string url, out string content)
+        {
+            content = null;
+            if (string.IsNullOrEmpty(url))
+            {
+                return false;
+            }
+            if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                !url.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase) &&
+                !url.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            string tempFile = Path.Combine(Path.GetTempPath(), "era-cat-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                DownloadFile(url, tempFile);
+                content = File.ReadAllText(tempFile, Encoding.UTF8);
+                return true;
+            }
+            catch (CosmosManagerException)
+            {
+                return false;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            finally
+            {
+                TryDeleteFile(tempFile);
             }
         }
 

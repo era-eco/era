@@ -1624,5 +1624,388 @@ namespace Era.M1.Tests
             Assert.True(NebulaCatalog.TryGetBundle("DataScience", out dsBundle), "DataScience bundle preserved");
             Assert.True(dsBundle.NebulaIds.Length >= 4, "DataScience bundle still lists >= 4 nebulae");
         }
+
+        private static string WriteMinimalNebulaDir(string parentDir, string id, string version, string starName, string depJson)
+        {
+            string dir = Path.Combine(parentDir, id);
+            string facades = Path.Combine(dir, "facades");
+            Directory.CreateDirectory(facades);
+            string eraFile = "facades/" + starName.ToLowerInvariant() + ".era";
+            File.WriteAllText(Path.Combine(dir, eraFile),
+                "type " + starName + " { static function ok returns int { return 1; } }\n", Utf8NoBom);
+            string manifest = "{\n" +
+                "  \"id\": \"" + id + "\",\n" +
+                "  \"version\": \"" + version + "\",\n" +
+                "  \"abiVersion\": \"nebula-abi-1\",\n" +
+                "  \"name\": \"" + id + "\",\n" +
+                "  \"aliases\": [\"" + starName.ToLowerInvariant() + "\"],\n" +
+                "  \"description\": \"Test fixture\",\n" +
+                "  \"license\": \"MIT\",\n" +
+                "  \"stars\": { \"" + starName + "\": \"" + eraFile + "\" },\n" +
+                "  \"adapter\": { \"kind\": \"inproc_reference\", \"experimental\": false },\n" +
+                "  \"dependencies\": " + depJson + "\n" +
+                "}\n";
+            File.WriteAllText(Path.Combine(dir, "nebula.json"), manifest, Utf8NoBom);
+            return dir;
+        }
+
+        private static void WriteStoredZip(string sourceDir, string zipPath)
+        {
+            string parent = Path.GetDirectoryName(zipPath);
+            if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+            var entries = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            string rootFull = Path.GetFullPath(sourceDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string[] files = Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string full = Path.GetFullPath(files[i]);
+                string rel = full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)
+                    ? full.Substring(rootFull.Length)
+                    : Path.GetFileName(full);
+                entries[rel.Replace('\\', '/')] = File.ReadAllBytes(full);
+            }
+            CreateZipFromFiles(zipPath, entries, false);
+        }
+
+        private sealed class LoopbackHttpServer : IDisposable
+        {
+            private readonly System.Net.Sockets.TcpListener _listener;
+            private readonly System.Threading.Thread _thread;
+            private readonly Dictionary<string, byte[]> _routes;
+            private volatile bool _stopped;
+            public readonly string BaseUrl;
+            private int _zipRequests;
+            public int ZipRequests { get { return _zipRequests; } }
+
+            public LoopbackHttpServer(Dictionary<string, byte[]> routes)
+            {
+                _routes = routes;
+                _listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                _listener.Start();
+                int port = ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port;
+                BaseUrl = "http://127.0.0.1:" + port;
+                _thread = new System.Threading.Thread(ServeLoop);
+                _thread.IsBackground = true;
+                _thread.Start();
+            }
+
+            private void ServeLoop()
+            {
+                while (!_stopped)
+                {
+                    System.Net.Sockets.TcpClient client = null;
+                    try
+                    {
+                        client = _listener.AcceptTcpClient();
+                        using (client)
+                        using (System.Net.Sockets.NetworkStream stream = client.GetStream())
+                        {
+                            stream.ReadTimeout = 5000;
+                            byte[] reqBuf = new byte[4096];
+                            int n = stream.Read(reqBuf, 0, reqBuf.Length);
+                            if (n <= 0) continue;
+                            string reqText = Encoding.ASCII.GetString(reqBuf, 0, n);
+                            int lineEnd = reqText.IndexOf('\n');
+                            string firstLine = lineEnd > 0 ? reqText.Substring(0, lineEnd).Trim() : reqText.Trim();
+                            string[] parts = firstLine.Split(' ');
+                            string path = parts.Length >= 2 ? parts[1] : "/";
+                            if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                                System.Threading.Interlocked.Increment(ref _zipRequests);
+                            byte[] body;
+                            if (_routes.TryGetValue(path, out body))
+                            {
+                                string ctype = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                                    ? "application/json" : "application/zip";
+                                string hdr = "HTTP/1.1 200 OK\r\nContent-Type: " + ctype +
+                                    "\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n";
+                                byte[] hdrBytes = Encoding.ASCII.GetBytes(hdr);
+                                stream.Write(hdrBytes, 0, hdrBytes.Length);
+                                stream.Write(body, 0, body.Length);
+                            }
+                            else
+                            {
+                                byte[] notFound = Encoding.ASCII.GetBytes("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                stream.Write(notFound, 0, notFound.Length);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        if (_stopped) break;
+                    }
+                }
+            }
+
+            public void Dispose()
+            {
+                _stopped = true;
+                try { _listener.Stop(); } catch { }
+            }
+        }
+
+        [Test]
+        public void Cosmos_RemoteCatalog_SkipsNewerIncompatibleVersion()
+        {
+            CheckCatalogSelection("test.sample", ">=1.0.0 <2.0.0", null, 1,
+                CatalogRelease("1.0.0", "any"), CatalogRelease("1.1.0", "other-os"));
+        }
+
+        [Test]
+        public void Cosmos_RemoteCatalog_RejectsIncompatiblePinWithoutGuessingZipUrl()
+        {
+            CheckCatalogSelection("test.sample", "1.0.0", "No compatible catalog artifact", 0,
+                CatalogRelease("1.0.0", "other-os"));
+        }
+
+        [Test]
+        public void Cosmos_RemoteCatalog_RejectsUnpublishedArtifact()
+        {
+            CheckCatalogSelection("test.sample", "*", "No compatible catalog artifact", 0,
+                CatalogRelease("1.0.0", null));
+        }
+
+        [Test]
+        public void Cosmos_RemoteCatalog_RejectsWrongVersionEvenWhenRangeAndDigestMatch()
+        {
+            CheckCatalogSelection("test.sample", "*", "expected 'test.sample@1.1.0', got 'test.sample@1.0.0'", 1,
+                CatalogRelease("1.1.0", "any"));
+        }
+
+        [Test]
+        public void Cosmos_RemoteCatalog_RejectsWrongIdEvenWhenAliasMatches()
+        {
+            CheckCatalogSelection("test.different", "*", "expected 'test.sample@1.0.0', got 'test.different@1.0.0'", 1,
+                CatalogRelease("1.0.0", "any"));
+        }
+
+        private static NebulaJsonObject CatalogRelease(string version, string platform)
+        {
+            var release = new NebulaJsonObject();
+            release.Set("id", "test.sample");
+            release.Set("version", version);
+            release.Set("aliases", new List<string> { "sample" });
+            var artifacts = new List<object>();
+            if (platform != null)
+            {
+                var artifact = new NebulaJsonObject();
+                artifact.Set("platform", platform);
+                artifacts.Add(artifact);
+            }
+            release.Set("artifacts", artifacts);
+            return release;
+        }
+
+        private static void CheckCatalogSelection(string archiveId, string constraint,
+            string expectedError, int zipRequests, params NebulaJsonObject[] releases)
+        {
+            using (var scope = new TempScope("catalog_selection"))
+            {
+                string src = WriteMinimalNebulaDir(Path.Combine(scope.Root, "src"), archiveId, "1.0.0", "Sample", "{}");
+                string zip = Path.Combine(scope.Root, "sample.zip");
+                WriteStoredZip(src, zip);
+                byte[] bytes = File.ReadAllBytes(zip);
+                var routes = new Dictionary<string, byte[]>();
+                routes["/sample.zip"] = bytes;
+                // A guessed release URL would work, but must never override the listing.
+                routes["/test.sample-v1.0.0/test.sample-1.0.0.zip"] = bytes;
+                using (var server = new LoopbackHttpServer(routes))
+                {
+                    foreach (var release in releases)
+                    {
+                        foreach (NebulaJsonObject artifact in release.GetArray("artifacts"))
+                        {
+                            artifact.Set("url", server.BaseUrl + "/sample.zip");
+                            artifact.Set("sha256", NebulaJson.Sha256Hex(bytes));
+                        }
+                    }
+                    var catalog = new NebulaJsonObject();
+                    catalog.Set("schemaVersion", 2);
+                    catalog.Set("nebulae", new List<object>(releases));
+                    routes["/catalog.v2.json"] = Utf8NoBom.GetBytes(NebulaJson.Serialize(catalog));
+                    string previous = Environment.GetEnvironmentVariable(CosmosManager.RegistryUrlEnvVar);
+                    try
+                    {
+                        Environment.SetEnvironmentVariable(CosmosManager.RegistryUrlEnvVar, server.BaseUrl);
+                        var result = CosmosManager.InstallFromSource("sample", constraint, null, scope.ProjectDir,
+                            new CosmosInstallOptions { CosmosHomeOverride = scope.CosmosHome });
+                        Assert.True(expectedError == null, "Unexpected success, expected " + expectedError);
+                        Assert.Equal("1.0.0", result.Manifest.Version, "Highest compatible release");
+                    }
+                    catch (CosmosManagerException ex)
+                    {
+                        if (expectedError == null) throw;
+                        Assert.Contains(expectedError, ex.Message, ex.Message);
+                        Assert.False(File.Exists(CosmosPathResolver.GetProjectManifestPath(scope.ProjectDir)), "No manifest");
+                        Assert.False(File.Exists(CosmosPathResolver.GetLockfilePath(scope.ProjectDir)), "No lockfile");
+                        Assert.False(File.Exists(CosmosPathResolver.GetProjectIndexPath(scope.ProjectDir)), "No index");
+                        string store = CosmosPathResolver.GetStoreDirectory(scope.CosmosHome);
+                        Assert.True(!Directory.Exists(store) || Directory.GetFileSystemEntries(store).Length == 0, "Store stays empty");
+                    }
+                    finally
+                    {
+                        Environment.SetEnvironmentVariable(CosmosManager.RegistryUrlEnvVar, previous);
+                    }
+                    Assert.Equal(zipRequests, server.ZipRequests, "Unexpected artifact download");
+                }
+            }
+        }
+
+        [Test]
+        public void Cosmos_CircularDependency_IsRejected_AndLeavesStoreClean()
+        {
+            using (var scope = new TempScope("cycle"))
+            {
+                string srcDir = Path.Combine(scope.Root, "src");
+                WriteMinimalNebulaDir(srcDir, "test.cyca", "1.0.0", "CycA", "{\"test.cycb\": \"1.0.0\"}");
+                WriteMinimalNebulaDir(srcDir, "test.cycb", "1.0.0", "CycB", "{\"test.cyca\": \"1.0.0\"}");
+
+                var opts = new CosmosInstallOptions();
+                opts.CosmosHomeOverride = scope.CosmosHome;
+                opts.ExtraSourceDirs.Add(srcDir);
+
+                bool threw = false;
+                try
+                {
+                    CosmosManager.InstallFromSource("test.cyca", "1.0.0", null, scope.ProjectDir, opts);
+                }
+                catch (CosmosManagerException ex)
+                {
+                    threw = ex.Message.Contains("Circular Nebula dependency") && ex.Message.Contains("test.cyca -> test.cycb -> test.cyca");
+                }
+                Assert.True(threw, "Expected circular dependency error with full cycle chain");
+                Assert.False(Directory.Exists(Path.Combine(scope.CosmosHome, "store", "test.cyca", "1.0.0")),
+                    "Failed cyclic root must not be promoted to store");
+                Assert.False(Directory.Exists(Path.Combine(scope.CosmosHome, "store", "test.cycb", "1.0.0")),
+                    "Failed cyclic dep must not be promoted to store");
+            }
+        }
+
+        [Test]
+        public void Cosmos_MissingDependency_DoesNotPromoteParentToStore()
+        {
+            using (var scope = new TempScope("atomic"))
+            {
+                string srcDir = Path.Combine(scope.Root, "src");
+                WriteMinimalNebulaDir(srcDir, "test.parent", "1.0.0", "ParentStar", "{\"test.absent\": \"1.0.0\"}");
+
+                var opts = new CosmosInstallOptions();
+                opts.CosmosHomeOverride = scope.CosmosHome;
+                opts.Offline = true;
+                opts.ExtraSourceDirs.Add(srcDir);
+
+                bool threw = false;
+                try
+                {
+                    CosmosManager.InstallFromSource("test.parent", "1.0.0", null, scope.ProjectDir, opts);
+                }
+                catch (CosmosManagerException)
+                {
+                    threw = true;
+                }
+                Assert.True(threw, "Expected missing dependency failure");
+                Assert.False(Directory.Exists(Path.Combine(scope.CosmosHome, "store", "test.parent", "1.0.0")),
+                    "Parent must not be left in global store when dependency fails");
+                Assert.False(File.Exists(CosmosPathResolver.ResolveProjectManifestPath(scope.ProjectDir)),
+                    "Project manifest must not be created on failed install");
+            }
+        }
+
+        [Test]
+        public void Cosmos_PlannedPackage_ReportsPlannedError()
+        {
+            using (var scope = new TempScope("planned"))
+            {
+                var opts = new CosmosInstallOptions();
+                opts.CosmosHomeOverride = scope.CosmosHome;
+                opts.Offline = true;
+
+                string msg = string.Empty;
+                try
+                {
+                    CosmosManager.InstallFromSource("torch", "*", null, scope.ProjectDir, opts);
+                }
+                catch (CosmosManagerException ex)
+                {
+                    msg = ex.Message;
+                }
+                Assert.Contains("planned", msg, "Planned package error should clearly state it is planned");
+            }
+        }
+
+        [Test]
+        public void Cosmos_ProbePackedReleasesLayout_InstallsFromZip()
+        {
+            using (var scope = new TempScope("packlayout"))
+            {
+                string srcDir = Path.Combine(scope.Root, "src");
+                string pkgDir = WriteMinimalNebulaDir(srcDir, "test.packed", "1.2.0", "PackedStar", "{}");
+                string packRoot = Path.Combine(scope.Root, "pack");
+                string zipPath = Path.Combine(packRoot, "releases", "test.packed-v1.2.0", "test.packed-1.2.0.zip");
+                WriteStoredZip(pkgDir, zipPath);
+
+                var opts = new CosmosInstallOptions();
+                opts.CosmosHomeOverride = scope.CosmosHome;
+                opts.Offline = true;
+
+                CosmosInstallResult res = CosmosManager.InstallFromSource("test.packed", ">=1.0.0 <2.0.0", packRoot, scope.ProjectDir, opts);
+                Assert.Equal("test.packed", res.Manifest.Id, "Installed id from packed layout");
+                Assert.Equal("1.2.0", res.Manifest.Version, "Installed version from packed layout");
+            }
+        }
+
+        [Test]
+        public void Cosmos_RemoteCatalogV2_ResolvesRangeTransitiveDep_AndCustomId()
+        {
+            using (var scope = new TempScope("catv2"))
+            {
+                string srcDir = Path.Combine(scope.Root, "src");
+                string leafDir = WriteMinimalNebulaDir(srcDir, "test.regleaf", "1.4.0", "RegLeaf", "{}");
+                string appDir = WriteMinimalNebulaDir(srcDir, "test.regapp", "1.0.0", "RegApp", "{\"test.regleaf\": \">=1.0.0 <2.0.0\"}");
+
+                string leafZip = Path.Combine(scope.Root, "leaf.zip");
+                string appZip = Path.Combine(scope.Root, "app.zip");
+                WriteStoredZip(leafDir, leafZip);
+                WriteStoredZip(appDir, appZip);
+
+                byte[] leafBytes = File.ReadAllBytes(leafZip);
+                byte[] appBytes = File.ReadAllBytes(appZip);
+                string leafSha = NebulaJson.Sha256HexOfFile(leafZip);
+                string appSha = NebulaJson.Sha256HexOfFile(appZip);
+
+                var routes = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+                routes["/releases/test.regleaf-v1.4.0/test.regleaf-1.4.0.zip"] = leafBytes;
+                routes["/releases/test.regapp-v1.0.0/test.regapp-1.0.0.zip"] = appBytes;
+
+                string prevReg = Environment.GetEnvironmentVariable(CosmosManager.RegistryUrlEnvVar);
+                using (var srv = new LoopbackHttpServer(routes))
+                {
+                    string catJson = "{\n" +
+                        "  \"schemaVersion\": 2,\n" +
+                        "  \"nebulae\": [\n" +
+                        "    {\"id\":\"test.regleaf\",\"version\":\"1.4.0\",\"aliases\":[\"regleaf\"],\"artifacts\":[{\"platform\":\"any\",\"url\":\"" + srv.BaseUrl + "/releases/test.regleaf-v1.4.0/test.regleaf-1.4.0.zip\",\"sha256\":\"" + leafSha + "\"}]},\n" +
+                        "    {\"id\":\"test.regapp\",\"version\":\"1.0.0\",\"aliases\":[\"regapp\"],\"artifacts\":[{\"platform\":\"any\",\"url\":\"" + srv.BaseUrl + "/releases/test.regapp-v1.0.0/test.regapp-1.0.0.zip\",\"sha256\":\"" + appSha + "\"}]}\n" +
+                        "  ]\n" +
+                        "}\n";
+                    routes["/catalog.v2.json"] = Utf8NoBom.GetBytes(catJson);
+                    Environment.SetEnvironmentVariable(CosmosManager.RegistryUrlEnvVar, srv.BaseUrl);
+                    try
+                    {
+                        var opts = new CosmosInstallOptions();
+                        opts.CosmosHomeOverride = scope.CosmosHome;
+                        CosmosInstallResult res = CosmosManager.InstallFromSource("regapp", "*", null, scope.ProjectDir, opts);
+                        Assert.Equal("test.regapp", res.Manifest.Id, "Resolved custom id via catalog alias");
+                        Assert.Equal(1, res.Dependencies.Count, "Resolved range transitive dependency over HTTP");
+                        Assert.Equal("1.4.0", res.Dependencies[0].Manifest.Version, "Picked matching dependency version from catalog.v2.json");
+                    }
+                    finally
+                    {
+                        Environment.SetEnvironmentVariable(CosmosManager.RegistryUrlEnvVar, prevReg);
+                    }
+                }
+            }
+        }
     }
 }
