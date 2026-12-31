@@ -1,0 +1,15 @@
+interface Shape {
+    function kind returns String;
+}
+
+type Circle implements Shape {
+    function kind returns String { return "circle"; }
+}
+
+type Box implements Shape {
+    function kind returns String { return "box"; }
+}
+
+Shape shape = new Box;
+Circle circle = shape as Circle;
+print circle.kind();

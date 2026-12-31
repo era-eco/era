@@ -1,6 +1,6 @@
 # `.erab` Canonical Text Dump Format
 
-This document defines the exact plain-text dump format printed by `era-c dump <file.erab>` (C) and `runtime/c/tools/dump_cs.ps1` (C#). Both tools MUST produce byte-for-byte identical output for every valid `.erab` file (versions 1.0 through 1.6), and MUST reject every invalid `.erab` file with exit code `1`.
+This document defines the exact plain-text dump format printed by `era-c dump <file.erab>` (C) and `runtime/c/tools/dump_cs.ps1` (C#). Both tools MUST produce byte-for-byte identical output for every valid `.erab` file (versions 1.0 through 1.7), and MUST reject every invalid `.erab` file with exit code `1`.
 
 ## 1. General Rules
 
@@ -40,7 +40,7 @@ This document defines the exact plain-text dump format printed by `era-c dump <f
 
 All indices (`i`, `p`, `t`, `k`, `s`, `h`, `e`) are `0`-based unsigned decimals.
 
-### 2.1 Header (all versions v1.0–v1.6)
+### 2.1 Header (all versions v1.0–v1.7)
 
 ```text
 header.magic="ERAB"
@@ -110,6 +110,51 @@ instruction.<i>.aux=<uint8>
 instruction.<i>.a=<uint16>
 instruction.<i>.b=<uint16>
 instruction.<i>.c=<uint16>
+```
+
+#### v1.7 type instructions
+
+Version 1.7 retains the v1.6 sections, source files and line tables. Both new
+instructions use the existing eight-byte layout. The dump prints decimal
+operands in the order above. Neither instruction adds a dump field.
+
+| `op` | Instruction | Result in register A |
+| ---: | --- | --- |
+| 89 (0x59) | `ISTYPE` | Boolean. True only for an instance whose concrete type ID equals C. Null and non-instance objects give false. |
+| 90 (0x5A) | `CASTTYPE` | Object reference. Copy a matching instance, preserve null or raise a runtime error on any other value. |
+
+Both require zero Aux, an in-range destination A, an initialized ObjectRef
+register B and a valid type-table index C. The compiler can combine concrete
+checks for an interface. A valid checked cast can still fail at execution.
+The reader and dumper must accept that module.
+
+The [source fixtures](fixtures/v17/) cover matching and mismatching types,
+interface dispatch, field reads, null and a failed cast with a source line
+and call stack. The negative corpus checks each opcode against these rules.
+
+| Mutation | First diagnostic at function 0, instruction 1 |
+| --- | --- |
+| v1.6 header | `ERAB_UNKNOWN_OPCODE` |
+| Nonzero Aux | `ERAB_NONZERO_UNUSED_OPERAND` |
+| Missing type index | `ERAB_BAD_TYPE` |
+| Invalid A or B | `ERAB_REG_OUT_OF_BOUNDS` |
+| Uninitialized B or Boolean B | `ERAB_UNINITIALIZED_REG` |
+
+The historical `bad_005` is a truncated v1.7 file. `bad_119` changes only the
+minor version of a complete module to 1.8 and must fail at the version check.
+
+From the repository root, build the Release compiler and the native C CLI.
+Use `-CheckV17` for a read-only comparison and `-V17Only` to regenerate just
+these fixtures. Run the VM comparison from the root so both VMs can open
+the repository-relative source paths.
+
+```powershell
+dotnet build Era.sln -c Release
+cmake -S runtime/c -B build/c-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build/c-release
+pwsh -NoProfile -File runtime/c/tools/build_corpus.ps1 -CheckV17
+pwsh -NoProfile -File runtime/c/tools/differential.ps1 -EraC ./build/c-release/era-c
+pwsh -NoProfile -File runtime/c/tools/differential_vm.ps1 -EraCPath ./build/c-release/era-c
 ```
 
 ### 2.6 v1.1+ Parameter Kinds and Type Descriptors (ONLY when `minor_version >= 1`)

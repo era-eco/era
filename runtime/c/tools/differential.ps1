@@ -223,6 +223,28 @@ try {
             $badFail++
             continue
         }
+        if ($file.Name -eq 'bad_119_version_minor_1_8.erab' -and
+            (-not $cDump.StdErrText.Contains('Unsupported .erab version 1.8.') -or
+             -not $cVal.StdErrText.Contains('Unsupported .erab version 1.8.'))) {
+            Write-Host "FAIL [bad] $($file.Name) expected an unsupported version diagnostic"
+            $badFail++
+            continue
+        }
+        if ($file.Name -like 'v17_*.erab') {
+            # A failure at the wrong instruction can mask a validator regression.
+            $module = [Era.M1.Loader.ErabReader]::Read($file.FullName)
+            $diag = $null
+            if ([Era.M1.Loader.ErabValidator]::TryValidate($module, [ref]$diag)) {
+                throw "Expected an invalid v1.7 instruction in $($file.Name)"
+            }
+            $first = $diag[0]
+            $location = "[$($first.Code)] Invalid instruction in function $($first.FunctionIndex) at ip $($first.InstructionIp):"
+            if (-not $cDump.StdErrText.Contains($location) -or -not $cVal.StdErrText.Contains($location)) {
+                Write-Host "FAIL [bad] $($file.Name) expected $location dump=$($cDump.StdErrText) validate=$($cVal.StdErrText)"
+                $badFail++
+                continue
+            }
+        }
         if ($cDump.ExitCode -ne 1) {
             Write-Host "FAIL [bad]  $($file.Name): era-c dump exited with $($cDump.ExitCode) (expected 1); stderr=$($cDump.StdErrText.Trim())"
             $badFail++

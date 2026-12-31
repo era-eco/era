@@ -1,0 +1,12 @@
+interface Item {
+    function name returns String;
+}
+
+type Book implements Item {
+    function name returns String { return "book"; }
+}
+
+Item missing = null;
+print missing is Book;
+Book book = missing as Book;
+print book == null;

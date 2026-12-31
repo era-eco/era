@@ -1450,6 +1450,19 @@ static bool has_matching_handler(const VmState *vm, int32_t type_id) {
     return false;
 }
 
+/* Match VirtualMachine.GetTypeNameForDiagnostic, including unnamed types. */
+static const char *vm_diagnostic_type_name(const EraErabModule *mod, uint32_t id,
+                                           char *fallback, size_t cap) {
+    if (id < mod->type_count) {
+        uint32_t sym = mod->types[id].name_sym_idx;
+        if (sym < mod->symbol_count && mod->symbols[sym].data != NULL && mod->symbols[sym].byte_len != 0u) {
+            return mod->symbols[sym].data;
+        }
+    }
+    snprintf(fallback, cap, "type#%" PRIu32, id);
+    return fallback;
+}
+
 static int32_t find_type_id_by_name(const EraErabModule *mod, const char *name) {
     size_t name_len = strlen(name);
     for (uint32_t i = 0u; i < mod->type_count; i++) {
@@ -5144,10 +5157,16 @@ bool era_vm_execute(const EraErabModule *module, const EraVmOptions *options, Er
                     vm_set_null(&regs[ins.a]);
                     VM_DISPATCH();
                 }
-                if (regs[ins.b].as.obj->kind != (uint8_t)VM_OBJ_INSTANCE ||
-                    vm_inst_meta_const(regs[ins.b].as.obj)->type_id != (uint32_t)ins.c) {
+                const VmInstanceMeta *inst = regs[ins.b].as.obj->kind == (uint8_t)VM_OBJ_INSTANCE
+                    ? vm_inst_meta_const(regs[ins.b].as.obj) : NULL;
+                if (inst == NULL || inst->type_id != (uint32_t)ins.c) {
+                    char actual_buf[32], target_buf[32], message[sizeof(vm.error_msg)];
+                    const char *actual = inst == NULL ? "value" :
+                        vm_diagnostic_type_name(vm.module, inst->type_id, actual_buf, sizeof(actual_buf));
+                    const char *target = vm_diagnostic_type_name(vm.module, ins.c, target_buf, sizeof(target_buf));
+                    snprintf(message, sizeof(message), "Cannot cast instance of '%s' to '%s'.", actual, target);
                     VM_SYNC_FRAME();
-                    vm_set_error(&vm, "Invalid type cast.");
+                    vm_set_error(&vm, message);
                     goto vm_exit;
                 }
                 regs[ins.a] = regs[ins.b];

@@ -2,7 +2,9 @@ param(
     [string]$OutDir = '',
     [int]$MaxJobs = 4,
     [switch]$SkipTestExtraction,
-    [switch]$SynthAndBadOnly
+    [switch]$SynthAndBadOnly,
+    [switch]$V17Only,
+    [switch]$CheckV17
 )
 
 $ErrorActionPreference = 'Stop'
@@ -699,6 +701,7 @@ function Build-BadCorpus {
     & $add 'bad_002_truncated_header.erab' (New-Object byte[] 31)
     & $add 'bad_003_magic.erab' (Make-RawHeader -Magic ([byte[]]@(0x45, 0x52, 0x41, 0x58)))
     & $add 'bad_004_version_major.erab' (Make-RawHeader -Major 2 -Minor 0)
+    # Preserve the historical file. Its v1.7 header is now supported but its body is truncated.
     & $add 'bad_005_version_minor.erab' (Make-RawHeader -Major 1 -Minor 7)
     & $add 'bad_006_flags_nonzero.erab' (Make-RawHeader -Flags 1)
     & $add 'bad_007_sym_count_limit.erab' (Make-RawHeader -SymCount 65537)
@@ -1265,6 +1268,107 @@ function Build-BadCorpus {
 # ===========================================================================
 # Main
 # ===========================================================================
+# Check mode regenerates in memory and never cleans or writes the corpus.
+function Write-V17Fixture {
+    param([string]$Path, [byte[]]$Bytes)
+    if ($CheckV17) {
+        if (-not (Test-Path -LiteralPath $Path) -or
+            (Get-BytesSha256Hex $Bytes) -ne (Get-BytesSha256Hex ([IO.File]::ReadAllBytes($Path)))) {
+            throw "Missing or stale fixture $Path. Run build_corpus.ps1 -V17Only."
+        }
+    } else {
+        [IO.File]::WriteAllBytes($Path, $Bytes)
+    }
+}
+
+function Build-V17Corpus {
+    # Change only the minor version of a complete module so truncation cannot mask acceptance.
+    $future = [Era.M1.Bytecode.ErabWriter]::Serialize((New-ValidBaseModule 7))
+    if (-not (Test-CsAccepts $future)) { throw 'Invalid v1.7 version-control module' }
+    Set-U16LE -Buf $future -Offset 6 -Val 8
+    try {
+        [void][Era.M1.Loader.ErabReader]::Deserialize($future)
+        throw 'Unexpected acceptance of v1.8'
+    } catch {
+        if (-not $_.Exception.GetBaseException().Message.Contains('Unsupported .erab version 1.8.')) { throw }
+    }
+    Write-V17Fixture (Join-Path $BadDir 'bad_119_version_minor_1_8.erab') $future
+
+    if (-not $SynthAndBadOnly) {
+        $compiler = Join-Path $RepoRoot 'compiler/m1/bin/Release/net10.0/Era.Compiler.dll'
+        if (-not (Test-Path -LiteralPath $compiler)) { throw 'Build Era.sln in Release first.' }
+        foreach ($name in 'types', 'dispatch', 'null', 'cast_error') {
+            $source = Join-Path $RepoRoot "runtime/c/fixtures/v17/$name.era"
+            $output = Join-Path $tempRoot "$name.erab"
+            & dotnet $compiler $source -o $output
+            if ($LASTEXITCODE -ne 0) { throw "Compilation failed for $source" }
+            $bytes = ConvertTo-NeutralPaths -Bytes ([IO.File]::ReadAllBytes($output)) -TempRoot $tempRoot
+            $module = [Era.M1.Loader.ErabReader]::Deserialize($bytes)
+            [Era.M1.Loader.ErabValidator]::Validate($module)
+            if ($module.MinorVersion -ne 7 -or $module.SourceFiles.Count -eq 0 -or
+                $module.LineTables.Count -eq 0 -or $module.Instructions.Op -notcontains 'CASTTYPE' -or
+                ($name -ne 'cast_error' -and $module.Instructions.Op -notcontains 'ISTYPE')) {
+                throw "Missing v1.7 opcode or debug coverage in $source"
+            }
+            Write-V17Fixture (Join-Path $GoodDir "v17_$name.erab") $bytes
+        }
+    }
+
+    $cases = [ordered]@{
+        v16 = 'ERAB_UNKNOWN_OPCODE'
+        aux = 'ERAB_NONZERO_UNUSED_OPERAND'
+        type = 'ERAB_BAD_TYPE'
+        dest = 'ERAB_REG_OUT_OF_BOUNDS'
+        source = 'ERAB_REG_OUT_OF_BOUNDS'
+        uninitialized = 'ERAB_UNINITIALIZED_REG'
+        wrong_kind = 'ERAB_UNINITIALIZED_REG'
+    }
+    foreach ($op in 'ISTYPE', 'CASTTYPE') {
+        foreach ($case in $cases.Keys) {
+            $m = New-ValidBaseModule 7
+            $m.Types.Add([Era.M1.Bytecode.ErabTypeDesc]::new($m.InternSymbol('Item')))
+            $init = New-Ins -Op NEWOBJ
+            $argsForOp = @{ Op = $op; A = 1; B = 0; C = 0; Aux = 0 }
+            switch ($case) {
+                v16           { $m.MinorVersion = 6 }
+                aux           { $argsForOp.Aux = 1 }
+                type          { $argsForOp.C = 1 }
+                dest          { $argsForOp.A = 2 }
+                source        { $argsForOp.B = 2 }
+                uninitialized { $argsForOp.B = 1 }
+                wrong_kind    { $init = New-Ins -Op LOADB -B 1 }
+            }
+            $m.Instructions.Insert(0, $init)
+            $m.Instructions.Insert(1, (New-Ins @argsForOp))
+            $m.Functions[0].CodeLength = 3
+            $bytes = [Era.M1.Bytecode.ErabWriter]::Serialize($m)
+            $decoded = [Era.M1.Loader.ErabReader]::Deserialize($bytes)
+            $diag = $null
+            if ([Era.M1.Loader.ErabValidator]::TryValidate($decoded, [ref]$diag) -or
+                $diag[0].Code -ne $cases[$case] -or $diag[0].InstructionIp -ne 1) {
+                throw "Unexpected validation result for $op $case, expected $($cases[$case]) at IP 1, got $diag"
+            }
+            Write-V17Fixture (Join-Path $BadDir "v17_$($op.ToLowerInvariant())_$case.erab") $bytes
+        }
+    }
+}
+
+if ($V17Only -or $CheckV17) {
+    if ($SynthAndBadOnly -or ($V17Only -and $CheckV17)) { throw 'Select a single corpus mode.' }
+    if (-not $CheckV17) {
+        New-Item -ItemType Directory -Path $GoodDir, $BadDir -Force | Out-Null
+    }
+    $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('era_v17_' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tempRoot | Out-Null
+    try {
+        Build-V17Corpus
+        Write-Host 'Verified 4 compiled programs, 14 opcode rejections and the unsupported minor version.'
+    } finally {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force
+    }
+    return
+}
+
 Write-Host "Building .erab corpus into: $OutDir"
 if ($SynthAndBadOnly) {
     if (-not (Test-Path -LiteralPath $GoodDir)) {
@@ -1386,7 +1490,8 @@ try {
 
     # 4. Hand-made bad .erab files for every C# reader & validator rule
     $badCount = Build-BadCorpus
-    Write-Host "Bad .erab files generated and verified rejected by C#: $badCount"
+    Build-V17Corpus
+    Write-Host "Bad .erab files generated and verified rejected by C#: $($badCount + 15)"
 } finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

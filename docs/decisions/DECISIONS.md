@@ -2,6 +2,12 @@
 
 Record decisions here with date, status, context, options, consequences, and approver. A proposal is not an accepted decision.
 
+## Hybrid runtime reference behavior (2026-12-31)
+
+**Accepted by the AISDOP product owner for R0 only.** Both readers support bytecode v1.7 but the shared positive corpus stopped at v1.6. Establish agreement between the two existing implementations before considering a third. R0 covers the [format contract](../../runtime/c/DUMP_FORMAT.md), reproducible fixtures, validation and execution comparisons, and correcting the C cast diagnostic to match the managed VM.
+
+**R1–R6 remain proposals.** The [architecture proposal](ERA_HYBRID_RUNTIME_PROPOSAL_2026-12-31.md) grants no authority to add Rust, change the compiler or native ABI, switch defaults or ship a release. [D7](C_RUNTIME_PROPOSAL_2026-12-20.md) keeps `erac` in C#. See the [verification record](../../Next_Plan.md#r0-verification) for remaining native checks.
+
 ## ERA Router and project imports (2026-12-30)
 
 **Accepted by the product owner in chat.** Use ERA's own name for the routing Nebula. `web.router` (`era load router`, `use Router`) supersedes the unpublished `web.fastapi` name in the [December 29 inventory](SPACE_COSMOS_DIRECTORY_LAYOUT_DECISION_2026-12-29.md). The ERA implementation dispatches requests in process. It has no Python dependency or network listener. Existing local experiments should reload the new package and replace `FastAPI` and `FastAPIApp` with `Router` and `RouterApp`.

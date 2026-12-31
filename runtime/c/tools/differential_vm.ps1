@@ -158,10 +158,25 @@ $errMatched = 0
 $failed = 0
 $skipped = 0
 
+# Pin the expected behavior independently of either VM. A trap is a valid
+# execution result only when the diagnostic and exit code match exactly.
+$v17Expected = @{
+    'v17_types.erab' = "true false true`n4`ncircle"
+    'v17_dispatch.erab' = "12`n12`n7"
+    'v17_null.erab' = "false`ntrue"
+    'v17_cast_error.erab' = @(
+        'era: runtime error in runtime/c/fixtures/v17/cast_error.era:14'
+        '    14 | Circle circle = shape as Circle;'
+        "Cannot cast instance of 'Box' to 'Circle'."
+        'Call stack:'
+        '  at <entry> (runtime/c/fixtures/v17/cast_error.era:14)'
+    ) -join "`n"
+}
+
 foreach ($file in $Files) {
     $cOut = & $EraCPath run --verify-heap $file.FullName 2>&1
     $cExit = $LASTEXITCODE
-    if ($cExit -ne 0 -and ($cOut -join ' ') -match 'not yet implemented in the C runtime|intentionally unimplemented in the C runtime') {
+    if ($file.Name -notlike 'v17_*' -and $cExit -ne 0 -and ($cOut -join ' ') -match 'not yet implemented in the C runtime|intentionally unimplemented in the C runtime') {
         $skipped++
         continue
     }
@@ -175,6 +190,20 @@ foreach ($file in $Files) {
 
     $cText = (($cOut -join "`n") -replace "`r`n", "`n").TrimEnd()
     $csText = (($csOut -join "`n") -replace "`r`n", "`n").TrimEnd()
+    if ($file.Name -like 'v17_*') {
+        $expectedExit = if ($file.Name -eq 'v17_cast_error.erab') { 1 } else { 0 }
+        $expected = $v17Expected[$file.Name]
+        if ($null -ne $expected -and $cExit -eq $expectedExit -and $csExit -eq $expectedExit -and
+            $cText -ceq $expected -and $csText -ceq $expected) {
+            $passed++
+        } else {
+            $failed++
+            Write-Host "DIFF: $($file.Name) expected exit $expectedExit and output $expected"
+            Write-Host "  C ($cExit): $cText"
+            Write-Host "  C# ($csExit): $csText"
+        }
+        continue
+    }
     $cText = $cText -replace '\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\]', '[TIMESTAMP]'
     $csText = $csText -replace '\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\]', '[TIMESTAMP]'
     if ($file.Name -eq 'benchmarks__gc_stress.erab' -or $file.Name -eq 'benchmarks__string_ops.erab') {

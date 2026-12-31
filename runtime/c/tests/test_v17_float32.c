@@ -272,8 +272,8 @@ static void test_v17_istype_and_casttype(void) {
             EraVmResult res;
             bool ok = era_vm_execute(&mb.mod, &opts, &res);
             check(!ok && !res.ok, "v1.7 invalid casttype (Dog->Cat) fails");
-            check(strstr(res.error_message, "Invalid type cast") != NULL,
-                  "v1.7 invalid casttype (Dog->Cat) error mentions Invalid type cast");
+            check(strstr(res.error_message, "Cannot cast instance of 'Dog' to 'Cat'.") != NULL,
+                  "v1.7 failed cast identifies both types");
         }
         mb_free(&mb);
     }
@@ -295,8 +295,8 @@ static void test_v17_istype_and_casttype(void) {
             EraVmResult res;
             bool ok = era_vm_execute(&mb.mod, &opts, &res);
             check(!ok && !res.ok, "v1.7 invalid casttype (string->Dog) fails");
-            check(strstr(res.error_message, "Invalid type cast") != NULL,
-                  "v1.7 invalid casttype (string->Dog) error mentions Invalid type cast");
+            check(strstr(res.error_message, "Cannot cast instance of 'value' to 'Dog'.") != NULL,
+                  "v1.7 failed cast identifies a non-instance value");
         }
         mb_free(&mb);
     }

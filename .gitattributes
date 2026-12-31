@@ -1,1 +1,2 @@
 *.sh text eol=lf
+runtime/c/fixtures/v17/*.era text eol=lf

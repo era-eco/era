@@ -5,7 +5,7 @@ Fuzzes the C11 `.erab` reader and validator (`era_erab_deserialize` / `era_erab_
 ## Files
 
 - `fuzz_validate.c`: C11 AFL++ target (uses AFL++ persistent shared-memory mode when supported by the AFL++ compiler wrapper, with a standard file-argument fallback).
-- `erab.dict`: AFL++ token dictionary for `.erab` headers, versions (v1.0–v1.6), limits, and opcodes.
+- `erab.dict`: AFL++ token dictionary for `.erab` headers, versions (v1.0–v1.7), limits, and opcodes.
 - `run_fuzz.sh`: builds the instrumented harness, seeds AFL++ from `runtime/c/corpus/good/`, runs for `--minutes N`, saves any crash inputs (plus symbolized ASan/UBSan repro logs) under `--out DIR/crashes/`, and exits non-zero if any crash is found.
 
 ## Usage (Linux)

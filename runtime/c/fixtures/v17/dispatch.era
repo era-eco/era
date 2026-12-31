@@ -1,0 +1,24 @@
+interface Scorable {
+    function score returns int;
+}
+
+type Quiz implements Scorable {
+    int points;
+    Quiz using int points { set points = points; }
+    function score returns int { return points; }
+}
+
+type Bonus implements Scorable {
+    function score returns int { return 7; }
+}
+
+function report using Scorable item {
+    if item is Quiz {
+        Quiz quiz = item as Quiz;
+        print quiz.points;
+    }
+    print item.score();
+}
+
+report(new Quiz using 12);
+report(new Bonus);

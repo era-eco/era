@@ -86,6 +86,7 @@ jobs:
         id: build_step
         run: |
           dotnet build Era.sln --configuration Release --nologo
+          pwsh -NoProfile -File runtime/c/tools/build_corpus.ps1 -CheckV17
           cmake -S runtime/c -B build/c-release -G Ninja \
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_BUILD_TYPE=Release \

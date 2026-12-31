@@ -213,6 +213,25 @@ static void build_valid_v16(ByteBuf *b) {
     bbuf_u32(b, 1u); bbuf_u32(b, 0u); bbuf_u32(b, 3u);
 }
 
+static void build_valid_v17(ByteBuf *b) {
+    bbuf_init(b);
+    bbuf_header(b, 1u, 7u, 0u, 0, 2u, 0u, 1u, 4u);
+    bbuf_sym(b, "main");
+    bbuf_sym(b, "Item");
+    bbuf_func(b, 0u, 0u, ERA_RET_VOID, 3u, 0u, 4u);
+    bbuf_instr(b, ERA_OP_NEWOBJ,   0u, 0u, 0u, 0u);
+    bbuf_instr(b, ERA_OP_ISTYPE,   0u, 1u, 0u, 0u);
+    bbuf_instr(b, ERA_OP_CASTTYPE, 0u, 2u, 0u, 0u);
+    bbuf_instr(b, ERA_OP_RET,      0u, 0u, 0u, 0u);
+    bbuf_u32(b, 1u); /* one type */
+    bbuf_u32(b, 1u); /* Item */
+    bbuf_u16(b, 0u); /* no fields */
+    bbuf_u32(b, 0u); /* signatures */
+    bbuf_u32(b, 0u); /* handlers */
+    bbuf_u32(b, 0u); /* source files */
+    bbuf_u32(b, 0u); /* line tables */
+}
+
 static void test_all_valid_versions(void) {
     ByteBuf b;
     EraErabModule mod;
@@ -265,6 +284,14 @@ static void test_all_valid_versions(void) {
     TEST_CHECK(mod.minor_version == 6u && mod.source_file_count == 1u && mod.line_table_count == 1u, "v1.6 fields");
     era_erab_module_free(&mod);
     bbuf_free(&b);
+
+    build_valid_v17(&b);
+    TEST_CHECK(parse_and_validate(&b, NULL, &mod), "v1.7 program valid");
+    TEST_CHECK(mod.minor_version == 7u && mod.instruction_count == 4u &&
+               mod.instructions[1].op == 0x59u && mod.instructions[2].op == 0x5Au,
+               "v1.7 ISTYPE and CASTTYPE wire values");
+    era_erab_module_free(&mod);
+    bbuf_free(&b);
 }
 
 static void test_reader_rejections(void) {
@@ -286,11 +313,12 @@ static void test_reader_rejections(void) {
     TEST_CHECK(!era_erab_deserialize(b.data, b.len, NULL, &mod, err, sizeof(err)), "bad magic ERAC rejected");
     bbuf_free(&b);
 
-    const uint16_t bad_vers[][2] = { {0u, 0u}, {2u, 0u}, {1u, 7u}, {1u, 99u} };
+    const uint16_t bad_vers[][2] = { {0u, 0u}, {2u, 0u}, {1u, 8u}, {1u, 99u} };
     for (size_t i = 0u; i < sizeof(bad_vers) / sizeof(bad_vers[0]); i++) {
         bbuf_init(&b);
         bbuf_header(&b, bad_vers[i][0], bad_vers[i][1], 0u, -1, 0u, 0u, 0u, 0u);
         TEST_CHECK(!era_erab_deserialize(b.data, b.len, NULL, &mod, err, sizeof(err)), "unsupported version rejected");
+        TEST_CHECK(strstr(err, "Unsupported .erab version") != NULL, "version rejected before body parsing");
         bbuf_free(&b);
     }
 
@@ -383,9 +411,10 @@ static void test_reader_rejections(void) {
     TEST_CHECK(!era_erab_deserialize(b.data, b.len, NULL, &mod, err, sizeof(err)), "Int64 const in v1.2 rejected");
     bbuf_free(&b);
 
-    /* Truncation at every byte offset AND trailing byte for v1.0, v1.1, v1.2, v1.4, v1.6 */
+    /* Truncation at every byte offset and trailing bytes for every supported version. */
     void (*builders[])(ByteBuf *) = {
-        build_valid_v10, build_valid_v11, build_valid_v12, build_valid_v14, build_valid_v16
+        build_valid_v10, build_valid_v11, build_valid_v12, build_valid_v13,
+        build_valid_v14, build_valid_v15, build_valid_v16, build_valid_v17
     };
     for (size_t k = 0u; k < sizeof(builders) / sizeof(builders[0]); k++) {
         builders[k](&b);
