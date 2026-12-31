@@ -112,6 +112,74 @@
     return s || fallback;
   }
 
+  var ERA_RESERVED_KEYWORDS = new Set([
+    'function', 'using', 'and', 'returns', 'return', 'print', 'int', 'long', 'float', 'double',
+    'bool', 'byte', 'short', 'char', 'void', 'end', 'true', 'false', 'if', 'else', 'loop',
+    'for', 'while', 'break', 'continue', 'list', 'type', 'set', 'new', 'null', 'use',
+    'static', 'const', 'try', 'catch', 'finally', 'throw', 'throws', 'fail', 'public',
+    'private', 'protected', 'interface', 'implements', 'enum', 'extends', 'abstract',
+    'override', 'super', 'final', 'match', 'class', 'async', 'await', 'package', 'import',
+    'own', 'move', 'borrow', 'with', 'this', 'is', 'as', 'in', 'from', 'to', 'until', 'step'
+  ]);
+
+  function validateState(state) {
+    var issues = [];
+    var seenEntities = Object.create(null);
+    var seenHooks = Object.create(null);
+    for (var i = 0; i < state.entities.length; i++) {
+      var ent = state.entities[i];
+      var entName = sanitizeIdent(ent.name, '');
+      if (!entName) {
+        issues.push('Entity #' + (i + 1) + ' must have a valid identifier name.');
+        continue;
+      }
+      var entKey = entName.toLowerCase();
+      if (ERA_RESERVED_KEYWORDS.has(entKey)) {
+        issues.push('Entity name "' + entName + '" is a reserved ERA keyword.');
+      }
+      if (seenEntities[entKey]) {
+        issues.push('Duplicate entity name "' + entName + '".');
+      }
+      seenEntities[entKey] = true;
+
+      var seenFields = Object.create(null);
+      for (var f = 0; f < ent.fields.length; f++) {
+        var rawField = String(ent.fields[f].name || '').trim();
+        var fieldName = toSnake(rawField);
+        if (!rawField) {
+          issues.push(entName + ': field #' + (f + 1) + ' must have a name.');
+          continue;
+        }
+        // Validate the emitted spelling. For example, "_123abc" becomes "123abc".
+        if (!/^[a-z_][a-z0-9_]*$/.test(fieldName) || !/[a-zA-Z0-9]/.test(rawField)) {
+          issues.push(entName + ': field "' + rawField + '" must produce an identifier starting with a letter.');
+          continue;
+        }
+        if (ERA_RESERVED_KEYWORDS.has(fieldName.toLowerCase())) {
+          issues.push(entName + ': field "' + fieldName + '" is a reserved ERA keyword.');
+        }
+        if (seenFields[fieldName.toLowerCase()]) {
+          issues.push(entName + ': duplicate field "' + fieldName + '".');
+        }
+        seenFields[fieldName.toLowerCase()] = true;
+      }
+
+      for (var a = 0; a < ent.actions.length; a++) {
+        var act = ent.actions[a];
+        var hookName = sanitizeIdent(act.hook, 'can' + capitalize(toSnake(act.name)));
+        var hookKey = hookName.toLowerCase();
+        if (ERA_RESERVED_KEYWORDS.has(hookKey)) {
+          issues.push(entName + ': hook "' + hookName + '" is a reserved ERA keyword.');
+        }
+        if (seenHooks[hookKey]) {
+          issues.push('Duplicate hook "' + hookName + '" (would overwrite src/hooks/' + hookName + '.era).');
+        }
+        seenHooks[hookKey] = true;
+      }
+    }
+    return issues;
+  }
+
   function sanitizeIdent(raw, fallback) {
     var s = String(raw || '').replace(/[^a-zA-Z0-9_]/g, '');
     if (!s) { return fallback; }
@@ -214,7 +282,7 @@
   };
 
   // ---- Project file generator ----
-  function generateFiles() {
+  function generateFiles(state) {
     var slug = sanitizeSlug(state.serviceName, 'orders');
     var target = state.target;
     var root = slug + '/';
@@ -281,7 +349,7 @@
             '// Note: This starter skeleton illustrates the proposed ERA Forge hook contract.',
             '',
             'type ' + hookName + 'Hook {',
-            '    function check(String entityId, String actorId, int revision) -> bool {',
+            '    function check using String entityId and String actorId and int revision returns bool {',
             '        // Replace with your domain rule (for example, reject shipped orders).',
             '        if entityId.length == 0 {',
             '            return false;',
@@ -813,7 +881,7 @@
   }
 
   function updatePreview() {
-    currentFiles = generateFiles();
+    currentFiles = generateFiles(state);
     var slug = sanitizeSlug(state.serviceName, 'orders');
 
     var zipLabel = document.getElementById('forge-download-btn');
@@ -936,7 +1004,14 @@
     }
     if (downloadBtn) {
       downloadBtn.addEventListener('click', function () {
-        var files = generateFiles();
+        var issues = validateState(state);
+        if (issues.length > 0) {
+          if (statusEl) {
+            statusEl.textContent = 'Fix validation errors before downloading: ' + issues.join(' ');
+          }
+          return;
+        }
+        var files = generateFiles(state);
         var blob = buildZip(files);
         var slug = sanitizeSlug(state.serviceName, 'orders');
         var url = URL.createObjectURL(blob);
@@ -956,9 +1031,15 @@
     renderModules();
     renderEntities();
     updatePreview();
+    var initialIssues = validateState(state);
+    if (statusEl && initialIssues.length > 0) {
+      statusEl.textContent = 'Validation warning: ' + initialIssues.join(' ');
+    }
   }
 
-  if (document.readyState === 'loading') {
+  if (typeof module !== 'undefined' && module.exports && typeof document === 'undefined') {
+    module.exports = { defaultState: state, validateState: validateState, generateFiles: generateFiles, buildZip: buildZip };
+  } else if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {
     init();
