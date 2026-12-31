@@ -2,7 +2,7 @@
 
 **Updated 31 December 2026**
 
-**Source preview** `preview-0.2` includes the local changes reviewed against `2e5199e`. CLI and EDK remain at `0.3.0` for the private preview.
+**Source preview** `preview-0.2` includes the registry and Forge corrections reviewed against `bb7514a`. CLI and EDK remain at `0.3.0` for the private preview.
 
 **Website recorded on 29 December** `https://era.aimat-aisdop.workers.dev/`. Local site edits have not been deployed as part of this review.
 
@@ -27,16 +27,32 @@
 | [ERA Router](nebulae/web.router/nebula.json) | `era load router` and `use Router` expose route matching, path and query parameters, JSON responses and OpenAPI output in pure ERA. | The [name change](docs/decisions/DECISIONS.md#era-router-and-project-imports-2026-12-30) supersedes the unpublished name. Dispatch is in process. There is no Python dependency or HTTP listener. |
 | [ERA Forge](website/forge.html) | The browser starter includes an optional `GET /health` example and setup commands for selected packages. [ICA and Forge direction](docs/decisions/ICA_AND_FORGE_DIRECTION_2026-12-29.md) is accepted. The earlier backend is archived. | Generated ERA ZIPs with and without Router passed strict checking and ran. The default route returned `200`. The protocol, persistent service, regeneration and deployment designs remain proposals. |
 
+### Registry and Forge review on 31 December
+
+Antigravity's audit of `bb7514a` identified failures in registry-only dependency resolution, cycle detection, failed installs and Forge hook compilation. The fixes and the follow-up review are combined below. The earlier 243- and 248-test results cover intermediate revisions.
+
+- **Cosmos distribution.** [The loader](loader/CosmosManager.cs) reads a configured HTTP catalog, tries v2 before v1 and resolves custom IDs, aliases and ranges. It recognizes the packer's local `releases/<id>-v<version>/` layout. It reports planned packages, rejects cycles with the dependency chain and delays store promotion until dependency resolution succeeds. Interrupted writes during promotion still need separate testing.
+- **Artifact selection.** Choose the highest release that satisfies the version constraint and offers a compatible artifact. Prefer a matching platform over `any` within that release. When a catalog lists the package but offers no usable archive, fail without constructing an alternative URL. Check the supplied ZIP digest and require the manifest ID and exact version to match the selected release before installation.
+- **Publication remains pending.** Cosmos Central is opt-in through `ERA_COSMOS_REGISTRY_URL`. The review restored the prior default release base for exact pins. Tests verified URL construction with and without the override. They did not contact a public registry. The [publish guide](docs/COSMOS_CENTRAL_PUBLISH_GUIDE.md) describes the proposed destination.
+- **Forge.** [The generator](website/forge.js) emits valid hook syntax and checks normalized field names before download. It rejects names such as `123abc` and `_123abc`, reserved words and duplicates. [Starter tests](tests/forge/starter.test.js) extract both ZIP variants, load their dependencies offline, check hooks and entry points in strict mode, and run the projects. CI now includes these tests.
+- **EDK.** The two copies of `collections.era` match. The [EDK inventory](edk/edk-release.json) includes `http_codec.era`. All 18 listed files were present. The [standard library inventory](docs/plans/STDLIB_BLUEPRINT.md) records 17 standalone library files.
+- **Proposals awaiting review.** [Namespace aliases](docs/plans/NAMESPACE_ALIASES_PROPOSAL_2026-12-31.md) and [single-file application bundles](docs/plans/FORGE_BUNDLE_PROPOSAL_2026-12-31.md) remain proposals. No compiler grammar, bytecode, publishing or hosting change was approved here.
+
 ### Verification for this checkout
 
-- Windows .NET 10 Release builds completed with zero warnings and errors. M1 passed **243/243** in the working tree and again in an isolated copy of the staged files. Windows PowerShell passed **239/239**. These suites overlap. The PowerShell runner excludes four [native routing tests](tests/m1/NativeNebulaRoutingTests.cs) gated on .NET 5 or later.
-- The packaged CLI loaded `pandas as pd` and `router as api`. The [guide example](docs/BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project) passed strict checking and printed `2` then `200`. [Alias tests](tests/m1/CosmosTests.cs) cover nested files, frozen and normal sync, conflicts, project isolation and removal.
-- UDE and LSP passed **13/13** and VS Code discovery passed **4/4**. All six benchmark smoke workloads completed with one warm-up and one measured run. These timings are for regression checks only.
-- A fresh framework-dependent Windows ZIP passed **7/7** packaged CSV checks. Its CLI verified all **21/21** primary aliases with explicit local ZIPs and frozen offline sync in isolated stores. Local package sources were available for dependencies. This test archive is separate from the older self-contained trial installers.
-- All **44/44** declared alias spellings loaded offline in fresh projects. CLI search matched the hub metadata for all 30 entries. The generator freshness check and simulated hub checks passed for fetched and offline metadata. Load commands appeared for all 21 local entries and none of the nine planned entries.
-- The [managed regression suite](tests/m1/ReleaseCliTests.cs) covers 20 report inputs, including boundaries, malformed records, duplicate products and quoted fields. The [packaged checks](scripts/verify-trial.ps1) compare exact output and reject invalid input on the Windows test package. Release CI calls these fixtures on all three platforms.
-- Two independent local packs produced the same ZIP checksums for all 21 packages. The v2 preview inventory is local. For a reviewed remote target, the packer and CLI can share `ERA_COSMOS_REGISTRY_URL`. Without that setting or an explicit base, the packer leaves preview URLs empty. The loader still has its older pinned-version fallback.
-- **Pending** — rerun the clean three-platform release workflow on the reviewed candidate, including native VM parity, OpenBLAS, package integrity, installer and diagnostic checks. Native Linux and macOS checks were unavailable on the review machine. Earlier dry runs do not certify these changes.
+| Check | Windows result |
+| --- | --- |
+| Release build and M1 | .NET 10 Release built with zero warnings and errors. **253/253** passed in both the working tree and an isolated export of the staged code, including five additional [catalog selection and identity checks](tests/m1/CosmosTests.cs). |
+| PowerShell M1 | **249/249** passed using the Release CLI for subprocesses. Both alias tests passed separately using the original PowerShell CLI. The suites overlap. Four [native routing tests](tests/m1/NativeNebulaRoutingTests.cs) require modern .NET. |
+| Tooling and Forge | UDE/LSP **13/13**, VS Code discovery **4/4**, Forge **3/3**. JavaScript syntax and catalog freshness passed. The fetched and offline hub previews matched the CLI inventory of 21 local and nine planned entries. The Router starter returned `200` in process. |
+| Local HTTP registry | The packaged VM passed six cases covering a valid ZIP, incompatible platform, mismatched version, incorrect digest, empty artifact list and an older compatible release. The incompatible and empty listings triggered zero ZIP requests. |
+| Registry-only dependencies | In a clean directory without bundled Nebulae, `era load datascience as science` fetched the starter and its three dependencies over loopback HTTP. With the server stopped, frozen offline sync rebuilt the deleted index and restored the alias without changing any lockfile bytes. |
+| Packaged CLI | The [guide program](docs/BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project) passed strict checking and printed `2` and `200`. All **44/44** catalog aliases loaded in fresh projects. All **21/21** local ZIPs passed checksum verification, explicit installation and frozen offline sync. Two separate packs produced identical ZIP checksums. |
+| Trial and benchmarks | All **7/7** [packaged CSV checks](scripts/verify-trial.ps1) passed. The M1 suite includes [the 20 trial inputs](tests/m1/ReleaseCliTests.cs). Six benchmark workloads completed with one warm-up and one measured run. These timings are smoke checks. |
+
+The framework-dependent Windows test ZIP `edk-preview.zip` has SHA-256 `97A50179C99A154DC51C77BE90351A5DFCE650CCF20D2F9EF5CF5A4216B89AF1`. It is a local test artifact. Existing self-contained trial installers remain unchanged.
+
+**Pending** — run the Linux and macOS native VM checks, OpenBLAS, sanitizer and fuzz jobs, and the three-platform installer dry run on the reviewed candidate. This Windows environment lacks a Linux distribution and the required native build tools. No public release was made.
 
 ### Earlier evidence
 
@@ -93,7 +109,7 @@ flowchart TB
 
 - **Already local** — [hub](website/hub.html), generated v1 inventory, CLI search, offline snapshot and [deterministic ZIP packer](scripts/pack-nebula.ps1). Regenerate with `node scripts/sync-nebula-catalog.js` after manifest edits. The three-dependency starter is `era load datascience`. The legacy five-package group is `era load data-science`.
 - **Before publication** — review the package set and choose an artifact destination. [Cosmos Central](docs/COSMOS_CENTRAL_PUBLISH_GUIDE.md) proposes `era-eco/cosmos-central`. Confirm all published URLs, versions, ABI, platform, archive sizes and hashes. Approve the release destination and update defaults together. Do not publish previews automatically.
-- **Next proof** — load a registry-only package with a transitive dependency using a clean cache outside the checkout. Verify artifact selection, digest checks, interrupted installs and conflicts. Repeat offline with a frozen lockfile. Repeat on another OS. Keep v2 alongside v1 until compatibility is proven.
+- **Next proof** — repeat the successful Windows registry-only test on another OS. Exercise interrupted downloads and store promotion, verify cleanup and retry, then compare v1 and v2 compatibility before retiring either format.
 - **After that proof** — review remote catalog caching, publishing tools, immutable releases and the download links on the website. A local package alias is separate from a project-defined import name.
 
 ---
