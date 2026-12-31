@@ -2,7 +2,7 @@
 // Set ERA_RELEASE_BASE_URL to the public CDN / GitHub Releases base URL (for example
 // "https://github.com/era-eco/era/releases/download/v1.0.0") once public binaries go live.
 (function () {
-  var ERA_RELEASE_BASE_URL = "";
+  var ERA_RELEASE_BASE_URL = "https://github.com/era-eco/era/releases/download/beta-0.3.0";
   var releaseIndex = "https://github.com/era-eco/era/releases";
   function downloadUrl(name) {
     return ERA_RELEASE_BASE_URL ? ERA_RELEASE_BASE_URL + "/" + name : releaseIndex;
@@ -30,7 +30,7 @@
       desc: 'Single-file graphical setup wizard. Automatically configures User PATH and ERA_EDK_DIR, adds the ERA UDE desktop shortcut, optionally installs the VS Code extension, and registers clean one-click Uninstall in Windows Settings.',
       file: 'era-0.3.0-windows-x64-setup.exe',
       portable: 'era-0.3.0-win-x64.zip',
-      size: '~24 MB Setup (.exe) / 36.5 MB Portable (.zip)',
+      size: '28.1 MB Setup (.exe) / 38.4 MB Portable (.zip)',
       runtime: 'Managed EVM (.NET 10 self-contained) + Local UDE Desktop',
       btnLabel: 'Download ERA Setup for Windows (.exe)',
       uninstall: 'Windows Settings -> Apps -> Installed Apps -> ERA Development Kit (EDK) -> Uninstall'
@@ -41,7 +41,7 @@
       desc: 'Single-file macOS Installer Package (.pkg) for Apple Silicon (M1/M2/M3/M4). Installs to /usr/local/era, registers /etc/paths.d/era automatically for all terminals and VS Code, and bundles native C11 era-c + offline OpenBLAS num.numpy.',
       file: 'era-0.3.0-macos-arm64.pkg',
       portable: 'era-0.3.0-osx-arm64.tar.gz',
-      size: '~46.6 MB Installer (.pkg / .tar.gz)',
+      size: '49.0 MB Installer (.pkg) / 48.9 MB Portable (.tar.gz)',
       runtime: 'Native C11 VM (era-c) + Generational GC + Offline OpenBLAS',
       btnLabel: 'Download ERA Installer for macOS (.pkg)',
       uninstall: 'Run /usr/local/era/uninstall-pkg.sh (or ~/.era/uninstall.sh for portable)'
@@ -52,7 +52,7 @@
       desc: 'Single-file Debian/Ubuntu package (.deb) and universal portable bundle. Places era, erac, and era-lsp directly on /usr/bin, and includes the native C11 runtime + offline OpenBLAS/LAPACKE num.numpy.',
       file: 'era-0.3.0-linux-amd64.deb',
       portable: 'era-0.3.0-linux-x64.tar.gz',
-      size: '~51.3 MB Package (.deb / .tar.gz)',
+      size: '37.5 MB Package (.deb) / 53.9 MB Portable (.tar.gz)',
       runtime: 'Native C11 VM (era-c) + Generational GC + Offline OpenBLAS',
       btnLabel: 'Download ERA Package for Linux (.deb)',
       uninstall: 'sudo apt remove era-edk (or ~/.era/uninstall.sh for portable)'

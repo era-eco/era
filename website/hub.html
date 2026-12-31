@@ -264,7 +264,18 @@
             <p>Roadmap entry from the Nebula catalogue plan. Shown for discovery only — no downloadable archive is published yet.</p>
           </div>
         </div>
-        <p class="note"><strong>Project imports</strong> &middot; In the source preview, run <code>era load pandas as pd</code> once and write <code>use pd</code> in each file that needs it. Calls still use <code>Pandas</code>. For ERA Router, try <code>era load router as api</code> and <code>use api</code>. Each <code>as</code> command names one package in the current project.</p>
+        <h3>Install from Cosmos Central</h3>
+        <p>The 21 published beta packages provide portable ERA APIs. Nine roadmap entries remain planned. The registry ZIPs exclude native libraries. Use the Linux or macOS EDK for bundled OpenBLAS.</p>
+        <p>Configure the registry once per terminal session, then load packages from your project directory.</p>
+        <p>PowerShell</p>
+        <pre><code>$env:ERA_COSMOS_REGISTRY_URL = 'https://raw.githubusercontent.com/era-eco/cosmos-central/main/catalog.v2.json'
+era load pandas as pd</code></pre>
+        <p>Linux and macOS</p>
+        <pre><code>export ERA_COSMOS_REGISTRY_URL=https://raw.githubusercontent.com/era-eco/cosmos-central/main/catalog.v2.json
+era load pandas as pd</code></pre>
+        <p>Write <code>use pd</code> in your source and call <code>Pandas.parseCsvRows(...)</code>. Keep the generated project manifest and lockfile. Run <code>era cosmos sync --frozen</code> to restore locked dependencies.</p>
+        <p><a href="https://github.com/era-eco/cosmos-central/releases">Package releases</a> &middot; <a href="nebulae/catalog.v2.json">Download catalog</a> &middot; <a href="https://raw.githubusercontent.com/era-eco/cosmos-central/main/SHA256SUMS.txt">Package checksums</a></p>
+        <p class="note"><strong>Project imports</strong> &middot; In ERA 0.3.0 beta, run <code>era load pandas as pd</code> once and write <code>use pd</code> in each file that needs it. Calls still use <code>Pandas</code>. For ERA Router, try <code>era load router as api</code> and <code>use api</code>. Each <code>as</code> command names one package in the current project.</p>
       </div>
     </section>
   </main>
@@ -504,7 +515,7 @@
         var localCount = entries.filter(function (n) { return !n.planned; }).length;
         document.getElementById('hub-source-banner').textContent =
           (offline ? 'Offline snapshot' : 'Source catalog') + ' · ' + localCount +
-          ' local packages · ' + (entries.length - localCount) + ' planned. Commands require the matching EDK or local sources.';
+          ' published beta packages · ' + (entries.length - localCount) + ' planned. Install ERA 0.3.0 beta and configure the registry below.';
         renderCards();
       }
 

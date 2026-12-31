@@ -1,0 +1,1067 @@
+{
+  "schemaVersion": 2,
+  "registry": "cosmos-central",
+  "artifactBaseUrl": "https://github.com/era-eco/cosmos-central/releases/download",
+  "query": "",
+  "generatedAt": "2026-12-31T21:10:29Z",
+  "nebulae": [
+    {
+      "id": "bundle.datascience",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "DataScience Starter Bundle",
+      "alias": "datascience",
+      "aliases": [
+        "datascience",
+        "DataScience",
+        "ds"
+      ],
+      "stars": [
+        "DataScience",
+        "era.nebula.bundle.datascience"
+      ],
+      "category": "bundle",
+      "tags": [
+        "bundle",
+        "datascience",
+        "numpy",
+        "pandas",
+        "matplotlib"
+      ],
+      "description": "Curated beginner DataScience bundle loading num.numpy, data.pandas, and viz.matplotlib in one command.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu",
+        "fs:read",
+        "fs:write"
+      ],
+      "dependencies": {
+        "data.pandas": ">=1.0.0 <2.0.0",
+        "num.numpy": ">=1.0.0 <2.0.0",
+        "viz.matplotlib": ">=1.0.0 <2.0.0"
+      },
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "bundle.datascience-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "bundle.datascience-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/bundle.datascience-v1.0.0/bundle.datascience-1.0.0.zip",
+          "sizeBytes": 1100,
+          "sha256": "4c1e636d199997b2238f2c8cc61e86bb6e7bdd2892903d90873255e8850157b3",
+          "treeSha256": "f98b0d4653f18f420364ac74975c9423b6aaef9294de255a3d3abaf98085a524",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "data.pandas",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Pandas Tabular Nebula",
+      "alias": "pandas",
+      "aliases": [
+        "pandas",
+        "pd"
+      ],
+      "stars": [
+        "Pandas",
+        "DataFrame",
+        "era.nebula.data.pandas",
+        "era.space.data.pandas"
+      ],
+      "category": "data",
+      "tags": [
+        "data",
+        "tabular",
+        "dataframe",
+        "series",
+        "csv",
+        "analytics"
+      ],
+      "description": "Tabular Series and DataFrame analytics, CSV I/O, grouping, joins, and summary statistics for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu",
+        "fs:read",
+        "fs:write"
+      ],
+      "dependencies": {
+        "num.numpy": ">=1.0.0 <2.0.0"
+      },
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "data.pandas-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "data.pandas-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/data.pandas-v1.0.0/data.pandas-1.0.0.zip",
+          "sizeBytes": 6630,
+          "sha256": "8b7c07ba642573cf59fae86322ce2fcf3f3d14fd9f81b9b390c2cfd51aa36a51",
+          "treeSha256": "f3015de779d37f8bee8cdcd50a9557c6e149ba3ffd62ce14f022889eaf39459c",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "data.polars",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Polars Columnar DataFrame Nebula",
+      "alias": "polars",
+      "aliases": [
+        "polars",
+        "pl"
+      ],
+      "stars": [
+        "Polars",
+        "Pl",
+        "era.nebula.data.polars"
+      ],
+      "category": "data",
+      "tags": [
+        "data",
+        "columnar",
+        "dataframe",
+        "series",
+        "polars"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): columnar PlSeries and PlFrame operations with aggregation, filtering, and slicing.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "data.polars-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "data.polars-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/data.polars-v1.0.0/data.polars-1.0.0.zip",
+          "sizeBytes": 2162,
+          "sha256": "b4bb05eaca4aefe3f19b7e34fc418d93c0061a258fb84b226913b4f4744a941a",
+          "treeSha256": "5fc2ed766df3a603c27504afc9bcaa32e682f9d7f478b23c912d440f662572f9",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "data.statsmodels",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Statsmodels Statistical Modeling Nebula",
+      "alias": "statsmodels",
+      "aliases": [
+        "statsmodels",
+        "sm"
+      ],
+      "stars": [
+        "Statsmodels",
+        "StatsModel",
+        "era.nebula.data.statsmodels"
+      ],
+      "category": "data",
+      "tags": [
+        "data",
+        "statistics",
+        "regression",
+        "ols",
+        "statsmodels"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): ordinary least squares regression (OLS), predictions, residuals, R-squared, and moving averages.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "data.statsmodels-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "data.statsmodels-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/data.statsmodels-v1.0.0/data.statsmodels-1.0.0.zip",
+          "sizeBytes": 1850,
+          "sha256": "8cbbaa861d10042015715ee149ce039bab9c3c3c02f693236359b3444c994985",
+          "treeSha256": "d76278658716d199d4425b35fb28fa95c06a35a1df57f1358409aa598e5043e8",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "data.validate",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Data Validation & Schema Nebula",
+      "alias": "validate",
+      "aliases": [
+        "validate",
+        "pydantic",
+        "pandera"
+      ],
+      "stars": [
+        "DataValidate",
+        "Schema",
+        "era.nebula.data.validate"
+      ],
+      "category": "data",
+      "tags": [
+        "data",
+        "validation",
+        "schema",
+        "pydantic",
+        "pandera"
+      ],
+      "description": "Declarative field, record, and table schema validation for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "data.validate-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "data.validate-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/data.validate-v1.0.0/data.validate-1.0.0.zip",
+          "sizeBytes": 2707,
+          "sha256": "5dc0ea32f3c4f63953ff3c90800bcffc4176588ebba260e4197edf4ae6f1a25c",
+          "treeSha256": "3e6f372f2e6e5ddd6258bf86883e05f312e20b08fbe4c73b03db0e73af5d15ba",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "graph.networkx",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "NetworkX Graph Analytics Nebula",
+      "alias": "networkx",
+      "aliases": [
+        "networkx",
+        "nx"
+      ],
+      "stars": [
+        "NetworkX",
+        "NxGraph",
+        "era.nebula.graph.networkx"
+      ],
+      "category": "graph",
+      "tags": [
+        "graph",
+        "networkx",
+        "shortest-path",
+        "pagerank",
+        "analytics"
+      ],
+      "description": "Directed and undirected graph analytics, shortest paths, centrality, and PageRank for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "graph.networkx-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "graph.networkx-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/graph.networkx-v1.0.0/graph.networkx-1.0.0.zip",
+          "sizeBytes": 2736,
+          "sha256": "5e7e965307e67b1bd266e08df32821df440ed24f54273fc40b0f969bde8a5a17",
+          "treeSha256": "c0de394e41cc2efcac3e2431cce21e822b7367d603088724db162f1468c9a9ed",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "ml.catboost",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "CatBoost Oblivious Trees Nebula",
+      "alias": "catboost",
+      "aliases": [
+        "catboost",
+        "cb"
+      ],
+      "stars": [
+        "CatBoost",
+        "era.nebula.ml.catboost"
+      ],
+      "category": "ml",
+      "tags": [
+        "ml",
+        "catboost",
+        "oblivious-trees",
+        "gradient-boosting",
+        "regression"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Symmetric oblivious threshold-pair gradient boosting regressor over pure ERA.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "ml.catboost-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "ml.catboost-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/ml.catboost-v1.0.0/ml.catboost-1.0.0.zip",
+          "sizeBytes": 2510,
+          "sha256": "b36cfc000d503cbef026e57869378c1fcf649d1dfe2cb257c270ec67dfe58703",
+          "treeSha256": "f3704d71f3f45f161e59b66d2c1574aba3bfc318a87827ea6742f9bd70e94648",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "ml.lightgbm",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "LightGBM Histogram Boosting Nebula",
+      "alias": "lightgbm",
+      "aliases": [
+        "lightgbm",
+        "lgbm"
+      ],
+      "stars": [
+        "LightGBM",
+        "Lgbm",
+        "era.nebula.ml.lightgbm"
+      ],
+      "category": "ml",
+      "tags": [
+        "ml",
+        "lightgbm",
+        "histogram",
+        "gradient-boosting",
+        "regression"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Histogram-binned gradient boosting regressor over pure ERA.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "ml.lightgbm-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "ml.lightgbm-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/ml.lightgbm-v1.0.0/ml.lightgbm-1.0.0.zip",
+          "sizeBytes": 2404,
+          "sha256": "b99e5b8649f88c7c8f96ff3714ecd9e44d7f11698d23147d4cdce15a7debd984",
+          "treeSha256": "512b8b49a2d10b137ad509683233326a244ad77a7bce4dfecde6f38afc522fba",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "ml.optuna",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Optuna Hyperparameter Optimization Nebula",
+      "alias": "optuna",
+      "aliases": [
+        "optuna"
+      ],
+      "stars": [
+        "Optuna",
+        "era.nebula.ml.optuna"
+      ],
+      "category": "ml",
+      "tags": [
+        "ml",
+        "optuna",
+        "hyperparameter",
+        "optimization",
+        "tuning"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Trial tracking, best parameter selection, and 1D grid search optimization.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "ml.optuna-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "ml.optuna-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/ml.optuna-v1.0.0/ml.optuna-1.0.0.zip",
+          "sizeBytes": 1407,
+          "sha256": "7a7cd7dc8893a50b20ae24b40dfb248ecea2986dab744cc23604836ea6fb1162",
+          "treeSha256": "0a884eb2d31c3477115c273569d1a67892448397658e2f24fad0bd3ee80ace21",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "ml.shap",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "SHAP Explainability Nebula",
+      "alias": "shap",
+      "aliases": [
+        "shap"
+      ],
+      "stars": [
+        "Shap",
+        "era.nebula.ml.shap"
+      ],
+      "category": "ml",
+      "tags": [
+        "ml",
+        "shap",
+        "explainability",
+        "xai",
+        "attribution",
+        "feature-importance"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Linear SHAP attributions, baseline deltas, and mean absolute feature importance.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "ml.shap-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "ml.shap-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/ml.shap-v1.0.0/ml.shap-1.0.0.zip",
+          "sizeBytes": 1552,
+          "sha256": "39711f572a92ec519b050c183d60dd902fe3dd709c2f808ad70a850c7c040f88",
+          "treeSha256": "c7623c1c5edf812a7d3c8b24fd4c3ca64e7d0f6052389bdabe72343584bd6129",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "ml.sklearn",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Scikit-Learn Classical ML Nebula",
+      "alias": "sklearn",
+      "aliases": [
+        "sklearn",
+        "scikit",
+        "scikit-learn",
+        "forest",
+        "randomforest"
+      ],
+      "stars": [
+        "SkLearn",
+        "ScikitLearn",
+        "RandomForest",
+        "era.nebula.ml.sklearn"
+      ],
+      "category": "ml",
+      "tags": [
+        "ml",
+        "sklearn",
+        "classical-ml",
+        "regression",
+        "classification",
+        "metrics"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Classical ML scalers, 1D linear regression, k-NN classifier, random forest regressor, and evaluation metrics.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "ml.sklearn-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "ml.sklearn-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/ml.sklearn-v1.0.0/ml.sklearn-1.0.0.zip",
+          "sizeBytes": 4276,
+          "sha256": "3ee2e717058533b3cd7b4a7e9b84624930966bc38416bc87864633e0e37db55c",
+          "treeSha256": "a7f98861578b2c0285ce1aefbac530ce55c1dd81744acca7e1540d982ccef332",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "ml.xgboost",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "XGBoost Gradient Boosting Nebula",
+      "alias": "xgboost",
+      "aliases": [
+        "xgboost",
+        "xgb"
+      ],
+      "stars": [
+        "XGBoost",
+        "Xgb",
+        "era.nebula.ml.xgboost"
+      ],
+      "category": "ml",
+      "tags": [
+        "ml",
+        "xgboost",
+        "gradient-boosting",
+        "regression",
+        "trees"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned). Regularized gradient-boosted decision stumps with L2 leaf penalty and feature importance.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "ml.xgboost-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "ml.xgboost-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/ml.xgboost-v1.0.0/ml.xgboost-1.0.0.zip",
+          "sizeBytes": 2316,
+          "sha256": "f29314bf28f4db5973ed2853cba67682c58fc98dc3b174fb702e5f3eac227ff8",
+          "treeSha256": "3013409114e2eed15cbf37dbbcc54a8e43b9216b9644e85630b16d9c93ae8097",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "num.numpy",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "NumPy Numerical Nebula",
+      "alias": "numpy",
+      "aliases": [
+        "numpy",
+        "np"
+      ],
+      "stars": [
+        "NumPy",
+        "era.nebula.num.numpy",
+        "era.space.num.numpy"
+      ],
+      "category": "numeric",
+      "tags": [
+        "numeric",
+        "ndarray",
+        "linear-algebra",
+        "math",
+        "stats"
+      ],
+      "description": "N-dimensional numerical arrays, vectorized math, statistics, and linear algebra for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "num.numpy-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "num.numpy-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/num.numpy-v1.0.0/num.numpy-1.0.0.zip",
+          "sizeBytes": 5129,
+          "sha256": "a46177110c6155802103e93e87a3bc7ed2ccfc4c0c322ce1cb86ea6ecc1d5662",
+          "treeSha256": "f8a977fe42fffca0ba8326dbcc3668898f0dfd38652c08711dfc09df091d3ff6",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "num.scipy",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "SciPy Scientific Computing Nebula",
+      "alias": "scipy",
+      "aliases": [
+        "scipy",
+        "sci"
+      ],
+      "stars": [
+        "SciPy",
+        "Sci",
+        "era.nebula.num.scipy"
+      ],
+      "category": "numeric",
+      "tags": [
+        "numeric",
+        "scientific",
+        "integration",
+        "statistics",
+        "scipy"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): numerical integration, differentiation, root-finding, interpolation, descriptive stats, correlation, and normal distributions.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "num.scipy-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "num.scipy-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/num.scipy-v1.0.0/num.scipy-1.0.0.zip",
+          "sizeBytes": 2586,
+          "sha256": "1ceb8c1878882f46ee8f3d635eadc880f8eacc309055d2a2f079b5c8f953872b",
+          "treeSha256": "bd69fb60b9b3fec0a12a86c6e2c84c8e393a2650d2d314fe18f4e3818e8b9fce",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "num.sympy",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "SymPy Symbolic Polynomial Nebula",
+      "alias": "sympy",
+      "aliases": [
+        "sympy",
+        "sym"
+      ],
+      "stars": [
+        "SymPy",
+        "Sym",
+        "era.nebula.num.sympy"
+      ],
+      "category": "numeric",
+      "tags": [
+        "numeric",
+        "symbolic",
+        "polynomial",
+        "algebra",
+        "sympy"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): symbolic univariate polynomial algebra with evaluation, differentiation, addition, scaling, and formatting.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "num.sympy-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "num.sympy-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/num.sympy-v1.0.0/num.sympy-1.0.0.zip",
+          "sizeBytes": 1893,
+          "sha256": "a1a4228c4972902d24700876d6412318d45b856e2df01b719e55bc972cd76814",
+          "treeSha256": "ca7f0a77f0e7d543bde11b9b56543f3255e01bf92e3ee65559b6c028b95a4844",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "space.echo",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Echo Reference Nebula",
+      "alias": "echo",
+      "aliases": [
+        "echo",
+        "nebula.echo"
+      ],
+      "stars": [
+        "EchoSpace",
+        "era.nebula.echo",
+        "era.space.echo"
+      ],
+      "category": "reference",
+      "tags": [
+        "reference",
+        "echo",
+        "math",
+        "stats"
+      ],
+      "description": "Deterministic reference Nebula (echo, vector math, stats) used to verify the Nebula bridge.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": true,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "space.echo-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "space.echo-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/space.echo-v1.0.0/space.echo-1.0.0.zip",
+          "sizeBytes": 1462,
+          "sha256": "cc1207af4a080ab557eb190a446e77888019b2d20e9fbe0e0eb054a8fff43267",
+          "treeSha256": "22a785b35cdffb43de197ce3e0adf2583b539e76b78b4c3dfb2fb865f87f32de",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "test.pytest",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "PyTest Assertions & Runner Nebula",
+      "alias": "pytest",
+      "aliases": [
+        "pytest"
+      ],
+      "stars": [
+        "PyTest",
+        "era.nebula.test.pytest"
+      ],
+      "category": "testing",
+      "tags": [
+        "testing",
+        "pytest",
+        "assertions",
+        "suite"
+      ],
+      "description": "Expressive test runner, parameterized cases, approximate numeric assertions, and suite reports for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "test.pytest-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "test.pytest-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/test.pytest-v1.0.0/test.pytest-1.0.0.zip",
+          "sizeBytes": 1506,
+          "sha256": "d2c28058e7dc2a21b7edf3a5698256685821c1b7442cbf8fbf68c6e3a9d50b14",
+          "treeSha256": "f5184641d95fd7e1c5db4873e3ea93910e19025988d5de1215535d6b0d50218e",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "viz.matplotlib",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Matplotlib Visualization Nebula",
+      "alias": "matplotlib",
+      "aliases": [
+        "matplotlib",
+        "matplot",
+        "mpl",
+        "plt"
+      ],
+      "stars": [
+        "MatPlot",
+        "Matplotlib",
+        "era.nebula.viz.matplotlib",
+        "era.space.viz.matplotlib"
+      ],
+      "category": "visualization",
+      "tags": [
+        "visualization",
+        "charts",
+        "plotting",
+        "svg",
+        "html"
+      ],
+      "description": "SVG and interactive HTML chart rendering (line, scatter, bar, histogram) for ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu",
+        "fs:write"
+      ],
+      "dependencies": {
+        "num.numpy": ">=1.0.0 <2.0.0"
+      },
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "viz.matplotlib-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "viz.matplotlib-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/viz.matplotlib-v1.0.0/viz.matplotlib-1.0.0.zip",
+          "sizeBytes": 6332,
+          "sha256": "6031001c74991582e9e98f65a5ba61e802056b19800b1ed06bfd93e068c0a1b9",
+          "treeSha256": "d5deae11552892c9fc3526dc372127014be7d6c93405a536e72c7401c45ceb48",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "viz.plotly",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Plotly Interactive Visualization Nebula",
+      "alias": "plotly",
+      "aliases": [
+        "plotly"
+      ],
+      "stars": [
+        "Plotly",
+        "era.nebula.viz.plotly"
+      ],
+      "category": "visualization",
+      "tags": [
+        "visualization",
+        "interactive",
+        "html",
+        "svg",
+        "plotly"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): self-contained interactive HTML/SVG line, bar, and scatter charts with inline tooltips and titles.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "viz.plotly-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "viz.plotly-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/viz.plotly-v1.0.0/viz.plotly-1.0.0.zip",
+          "sizeBytes": 2764,
+          "sha256": "a1aaa2d7a31277f06c2787f9ef3055de89ff87fed91672a359e885fac7e98617",
+          "treeSha256": "04d3c344ca8d77df22ef8dce717a257d732da4eb2b6b43402c5e24143ecfa72f",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "viz.seaborn",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "Seaborn Statistical Visualization Nebula",
+      "alias": "seaborn",
+      "aliases": [
+        "seaborn",
+        "sns"
+      ],
+      "stars": [
+        "Seaborn",
+        "Sns",
+        "era.nebula.viz.seaborn"
+      ],
+      "category": "visualization",
+      "tags": [
+        "visualization",
+        "statistics",
+        "svg",
+        "charts",
+        "seaborn"
+      ],
+      "description": "Pure-ERA subset/prototype (no Python required; native C/C++ engine planned): statistical SVG charts including histograms, scatter plots with trendlines, bar mean charts, and heatmaps.",
+      "license": "MIT",
+      "experimental": true,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "viz.seaborn-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "viz.seaborn-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/viz.seaborn-v1.0.0/viz.seaborn-1.0.0.zip",
+          "sizeBytes": 3571,
+          "sha256": "d9d0b95c1e1cac3372678e2bd7e37ef3d2b97b04ea84f71005d260e0510d4218",
+          "treeSha256": "365218e7c410340219735e06e20774f20805b7ef3c88ffd4a64fa3dfc44d1ba9",
+          "includesNative": false
+        }
+      ]
+    },
+    {
+      "id": "web.router",
+      "version": "1.0.0",
+      "abiVersion": "nebula-abi-1",
+      "name": "ERA Router",
+      "alias": "router",
+      "aliases": [
+        "router"
+      ],
+      "stars": [
+        "Router",
+        "era.nebula.web.router"
+      ],
+      "category": "web",
+      "tags": [
+        "web",
+        "http",
+        "routing",
+        "api",
+        "router",
+        "json"
+      ],
+      "description": "Match HTTP routes, extract path and query parameters, and return JSON responses in process using pure ERA.",
+      "license": "MIT",
+      "experimental": false,
+      "builtin": false,
+      "defaultAdapter": "inproc_reference",
+      "capabilities": [
+        "cpu"
+      ],
+      "dependencies": {},
+      "publishedAt": "2026-12-31T21:10:29Z",
+      "releaseTag": "web.router-v1.0.0",
+      "artifacts": [
+        {
+          "platform": "any",
+          "adapter": "inproc_reference",
+          "format": "zip",
+          "filename": "web.router-1.0.0.zip",
+          "url": "https://github.com/era-eco/cosmos-central/releases/download/web.router-v1.0.0/web.router-1.0.0.zip",
+          "sizeBytes": 3338,
+          "sha256": "122f776337ab83204570728cacebaeda92d60d5747e978fa0f588549fc91be6b",
+          "treeSha256": "50bd8a9369acfbfbb6ac2c52f1246d26d6434bf47137862cbf3fb487c541d137",
+          "includesNative": false
+        }
+      ]
+    }
+  ],
+  "bundles": [
+    {
+      "name": "data-science",
+      "description": "Legacy five-package group including SciPy and scikit-learn.",
+      "nebulae": [
+        "num.numpy",
+        "num.scipy",
+        "data.pandas",
+        "viz.matplotlib",
+        "ml.sklearn"
+      ],
+      "planned": false
+    },
+    {
+      "name": "DeepLearning",
+      "description": "NumPy, PyTorch, TensorFlow and Matplotlib.",
+      "nebulae": [
+        "num.numpy",
+        "dl.torch",
+        "dl.tensorflow",
+        "viz.matplotlib"
+      ],
+      "planned": true
+    },
+    {
+      "name": "GenAI",
+      "description": "Transformers, tokenizers, LangChain, OpenAI client and PyTorch.",
+      "nebulae": [
+        "genai.transformers",
+        "genai.tokenizers",
+        "genai.langchain",
+        "genai.openai",
+        "dl.torch"
+      ],
+      "planned": true
+    }
+  ]
+}
