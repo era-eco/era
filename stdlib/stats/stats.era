@@ -62,11 +62,40 @@ type Stats {
         return sumSq / (n - 1);
     }
 
+    static function sampleVariance using List of double values returns double {
+        return Stats.variance(values);
+    }
+
+    static function populationVariance using List of double values returns double {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Stats.populationVariance requires at least one value");
+        }
+        double avg = Stats.mean(values);
+        double sumSq = 0.0;
+        int n = values.length;
+        loop int i = 0; i < n; i++ {
+            double diff = values.get(i) - avg;
+            sumSq = sumSq + diff * diff;
+        }
+        return sumSq / n;
+    }
+
     static function stdev using List of double values returns double {
         if values == null || values.length < 2 {
             throw new InvalidArgumentError("Stats.stdev requires at least two values");
         }
         return _math_sqrt(Stats.variance(values));
+    }
+
+    static function sampleStdev using List of double values returns double {
+        return Stats.stdev(values);
+    }
+
+    static function populationStdev using List of double values returns double {
+        if values == null || values.length == 0 {
+            throw new InvalidArgumentError("Stats.populationStdev requires at least one value");
+        }
+        return _math_sqrt(Stats.populationVariance(values));
     }
 
     static function minVal using List of double values returns double {

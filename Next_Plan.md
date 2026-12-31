@@ -6,7 +6,7 @@
 
 **Website recorded on 29 December** `https://era.aimat-aisdop.workers.dev/`. Local site edits have not been deployed as part of this review.
 
-**Public Organization:** `https://github.com/era-eco` (`era-eco/era` source repo currently **private** during trial)
+**Public organization** [era-eco](https://github.com/era-eco) hosts the public [ERA source](https://github.com/era-eco/era). No GitHub release was listed at candidate freeze.
 
 > **Governance note:** Plans marked **Proposed** below await explicit product-owner approval before code changes (per [AGENTS.md](AGENTS.md)). Accepted decisions live in [docs/decisions/](docs/decisions/).
 
@@ -14,13 +14,25 @@
 
 ## 1. Current state and release evidence
 
+### 0.3.0 beta candidate freeze
+
+The isolated `preview-beta-0.3.0-rc1` branch starts at `ee7eeb5` and includes the reviewed standard library work, fixes, SDK inventory and [beta notes](docs/BETA_0_3_0.md). No new compiler, Rust, native ABI or hosting work is included. The empty [Cosmos Central repository](https://github.com/era-eco/cosmos-central) is separate from the 21 bundled packages. Public registry publication is pending.
+
+Local Release verification passed 265 .NET tests, 261 Windows PowerShell tests, 13 UDE tests, four VS Code discovery checks, three Forge tests, six benchmark smoke programs, catalog verification and the v1.7 fixture check. The two M1 suites overlap.
+
+Keep the experimental listener, ICA Docker setup, Forge CLI and dependent site changes outside the freeze. They introduce additional VM entry points and network behavior. Review request limits, resource cleanup, generated project compatibility and container tests separately.
+
+The [first dry run](https://github.com/era-eco/era/actions/runs/52985396878) caught a missing EDK path in the Windows source launchers when compiling the CSV trial outside the checkout. Both launchers now default to the adjacent EDK and standard library while respecting overrides. The same strict check passed in an isolated temporary project. Repeat the three-platform dry run before owner review.
+
+The local packaged language server and seven CSV checks passed. Two local Cosmos packs produced identical catalogs and checksums. All 44 aliases, 21 archive installs and frozen offline syncs passed. No registry or runtime release was published.
+
 **First priority** — validate a recurring CSV report with new developers. The [engineering review](docs/decisions/ERA_ENGINEERING_REVIEW_2026-12-30.md) proposes measuring whether people can install ERA, produce a correct report, diagnose a bad row and independently adapt the program for a second week. January 1 is a public beta target. The [stable 1.0 release](docs/decisions/RELEASE_1_0_PLAN_2026-12-27.md) remains a separate owner decision. There is no completed participant scorecard in this checkout.
 
-### Separate standard library findings
+### Standard library review before the freeze
 
 The local Antigravity draft for batches 1–3 passed 262/262 .NET tests, including nine new tests. It was outside the R0 push. Additional checks found that `Paths.joinWithin` rejects valid children of `.` and `C:/`, `Paths.withExtension` turns a drive root into a filename, and `Csv.parse` drops a final quoted empty record without a newline.
 
-An isolated candidate corrected these cases and added two regression tests, including a CSV round trip. It passed 264/264 .NET and 260/260 Windows PowerShell tests. Review these changes with the library batch before integration. Batch 4 remains a proposal.
+The subsequent draft corrected parsing and drive roots. The frozen candidate also fixes single-cell CSV serialization and checks for parent traversal before joining even at filesystem roots. It lists installed standalone modules without duplicating EDK entries. Additional Batch 4 capabilities remain proposals.
 
 ### Hybrid runtime review
 

@@ -1,16 +1,16 @@
 # Cosmos Central Publish Guide
 
-This guide explains how the product owner creates the public **`era-eco/cosmos-central`** GitHub repository for **binary and Nebula `.zip` releases only** (keeping `era-eco/era` private) and publishes every packed Nebula release produced by `scripts/pack-nebula.ps1`.
+Use this guide to prepare versioned Nebula archives with `scripts/pack-nebula.ps1` and publish an approved set separately from the ERA runtime.
 
-> **Status:** Preparation only. Neither the repository nor any release has been created or published yet. Run these commands manually only after approving the package set and version tags.
+> **Status at beta freeze, 31 December 2026.** [Cosmos Central](https://github.com/era-eco/cosmos-central) exists and is empty. The bundled packages work offline. Publication of registry files and version tags needs separate owner approval.
 
 ---
 
 ## Why a separate repository?
 
-- **`era-eco/era`** stays **private** (compiler, runtime, internal planning, and source history).
-- **`era-eco/cosmos-central`** is **public** and hosts **only** versioned release artifacts (`.zip` archives, `SHA256SUMS.txt`, and `catalog.v2.json`) — never private compiler source code.
-- GitHub Releases on `era-eco/cosmos-central` serve immutable URLs matching:
+- **`era-eco/era`** contains the public language source and runtime.
+- **`era-eco/cosmos-central`** is reserved for package archives, checksums and the catalog.
+- The planned download path for each version is
   ```text
   https://github.com/era-eco/cosmos-central/releases/download/<id>-v<version>/<id>-<version>.zip
   ```
@@ -27,16 +27,14 @@ This guide explains how the product owner creates the public **`era-eco/cosmos-c
 
 ---
 
-## 1. Create the public `era-eco/cosmos-central` repository
+## 1. Verify the existing repository
 
-Run once when ready to go live:
+Check the destination and existing versions before publishing. The empty repository needs an initial reviewed commit before release tags can point to it.
 
 ```powershell
 $gh = "C:\Program Files\GitHub CLI\gh.exe"
-& $gh repo create era-eco/cosmos-central `
-  --public `
-  --description "Public binary and Nebula release artifacts for ERA Cosmos Central (no private compiler source)." `
-  --license Apache-2.0
+& $gh repo view era-eco/cosmos-central --json nameWithOwner,visibility,defaultBranchRef
+& $gh release list -R era-eco/cosmos-central
 ```
 
 Keep the repo contents minimal (just a short `README.md`, `LICENSE`, and optional `catalog.v2.json` / `SHA256SUMS.txt` snapshot). Do **not** mirror `era-eco/era`.
@@ -159,7 +157,7 @@ When ready for `hub.html` and online clients to resolve the published artifact U
 
 ## Checklist before announcing publicly
 
-- [ ] `era-eco/era` remains private.
+- [ ] The owner approved the package list, destination and versions.
 - [ ] `era-eco/cosmos-central` contains zero compiler source files or secrets.
 - [ ] Every release tag `<id>-v<version>` matches `nebula.json` and `catalog.v2.json`.
 - [ ] Live downloaded `.zip` digests match `SHA256SUMS.txt`.

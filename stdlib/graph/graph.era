@@ -1,9 +1,127 @@
 // Standard Library: Graph
 // Pure-ERA undirected (Graph) and directed (DiGraph) graph types with integer
-// vertex IDs 0..n-1, unweighted and weighted edges, BFS, DFS, Dijkstra shortest
-// distances, cycle detection, and topological sort (Kahn's algorithm).
+// vertex IDs 0..n-1, read-only GraphView contract, shared GraphAlgorithms
+// (BFS, DFS, Dijkstra shortest distances), cycle detection, and topological sort.
 
-type Graph {
+interface GraphView {
+    function size returns int;
+    function neighbors using int vertex returns List of int;
+    function weightOf using int vertex and int edgeIndex returns double;
+}
+
+type GraphAlgorithms {
+    static function validateStart using GraphView graph and int start returns int {
+        if graph == null {
+            throw new InvalidArgumentError("Graph cannot be null");
+        }
+        int n = graph.size();
+        if start < 0 || start >= n {
+            throw new IndexOutOfBoundsError("Vertex index out of bounds: " + _str_from_int(start));
+        }
+        return n;
+    }
+
+    static function bfs using GraphView graph and int start returns List of int {
+        int n = GraphAlgorithms.validateStart(graph, start);
+        List of bool visited = new List of bool();
+        loop int i = 0; i < n; i++ {
+            visited.add(false);
+        }
+        List of int queue = new List of int();
+        List of int order = new List of int();
+        visited.set(start, true);
+        queue.add(start);
+        int head = 0;
+        loop head < queue.length {
+            int cur = queue.get(head);
+            head = head + 1;
+            order.add(cur);
+            List of int nbrs = graph.neighbors(cur);
+            loop int i = 0; i < nbrs.length; i++ {
+                int nxt = nbrs.get(i);
+                if !visited.get(nxt) {
+                    visited.set(nxt, true);
+                    queue.add(nxt);
+                }
+            }
+        }
+        return order;
+    }
+
+    static function dfsVisit using GraphView graph, int u, List of bool visited and List of int order returns void {
+        visited.set(u, true);
+        order.add(u);
+        List of int nbrs = graph.neighbors(u);
+        loop int i = 0; i < nbrs.length; i++ {
+            int nxt = nbrs.get(i);
+            if !visited.get(nxt) {
+                GraphAlgorithms.dfsVisit(graph, nxt, visited, order);
+            }
+        }
+    }
+
+    static function dfs using GraphView graph and int start returns List of int {
+        int n = GraphAlgorithms.validateStart(graph, start);
+        List of bool visited = new List of bool();
+        loop int i = 0; i < n; i++ {
+            visited.add(false);
+        }
+        List of int order = new List of int();
+        GraphAlgorithms.dfsVisit(graph, start, visited, order);
+        return order;
+    }
+
+    // Dijkstra shortest path distances for non-negative edge weights.
+    // Validates all edges upfront and returns -1.0 for unreachable vertices.
+    static function shortestDistances using GraphView graph and int start returns List of double {
+        int n = GraphAlgorithms.validateStart(graph, start);
+        loop int u = 0; u < n; u++ {
+            List of int checkNbrs = graph.neighbors(u);
+            loop int i = 0; i < checkNbrs.length; i++ {
+                if graph.weightOf(u, i) < 0.0 {
+                    throw new InvalidArgumentError("Dijkstra requires non-negative edge weights");
+                }
+            }
+        }
+
+        List of double dist = new List of double();
+        List of bool settled = new List of bool();
+        loop int i = 0; i < n; i++ {
+            dist.add(-1.0);
+            settled.add(false);
+        }
+        dist.set(start, 0.0);
+
+        loop int step = 0; step < n; step++ {
+            int u = -1;
+            double bestDist = 0.0;
+            loop int i = 0; i < n; i++ {
+                if !settled.get(i) && dist.get(i) >= 0.0 {
+                    if u < 0 || dist.get(i) < bestDist {
+                        u = i;
+                        bestDist = dist.get(i);
+                    }
+                }
+            }
+            if u < 0 {
+                break;
+            }
+            settled.set(u, true);
+            List of int nbrs = graph.neighbors(u);
+            loop int i = 0; i < nbrs.length; i++ {
+                int v = nbrs.get(i);
+                double w = graph.weightOf(u, i);
+                double cand = bestDist + w;
+                if dist.get(v) < 0.0 || cand < dist.get(v) {
+                    dist.set(v, cand);
+                }
+            }
+        }
+        return dist;
+    }
+}
+
+type Graph implements GraphView {
     int vertexCount;
     int totalEdges;
     List of List of int adj;
@@ -67,9 +185,9 @@ type Graph {
         return false;
     }
 
-    function neighbors using int u returns List of int {
-        checkVertex(u);
-        List of int src = adj.get(u);
+    function neighbors using int vertex returns List of int {
+        checkVertex(vertex);
+        List of int src = adj.get(vertex);
         List of int copy = new List of int();
         loop int i = 0; i < src.length; i++ {
             copy.add(src.get(i));
@@ -77,103 +195,37 @@ type Graph {
         return copy;
     }
 
+    function weightOf using int vertex and int edgeIndex returns double {
+        checkVertex(vertex);
+        List of double wts = weights.get(vertex);
+        if edgeIndex < 0 || edgeIndex >= wts.length {
+            throw new IndexOutOfBoundsError("Edge index out of bounds: " + _str_from_int(edgeIndex));
+        }
+        return wts.get(edgeIndex);
+    }
+
     function bfs using int start returns List of int {
-        checkVertex(start);
-        List of bool visited = new List of bool();
-        loop int i = 0; i < vertexCount; i++ {
-            visited.add(false);
-        }
-        List of int queue = new List of int();
-        List of int order = new List of int();
-        visited.set(start, true);
-        queue.add(start);
-        int head = 0;
-        loop head < queue.length {
-            int cur = queue.get(head);
-            head = head + 1;
-            order.add(cur);
-            List of int nbrs = adj.get(cur);
-            loop int i = 0; i < nbrs.length; i++ {
-                int nxt = nbrs.get(i);
-                if !visited.get(nxt) {
-                    visited.set(nxt, true);
-                    queue.add(nxt);
-                }
-            }
-        }
-        return order;
+        return GraphAlgorithms.bfs(this, start);
     }
 
     function dfsVisit using int u, List of bool visited and List of int order returns void {
-        visited.set(u, true);
-        order.add(u);
-        List of int nbrs = adj.get(u);
-        loop int i = 0; i < nbrs.length; i++ {
-            int nxt = nbrs.get(i);
-            if !visited.get(nxt) {
-                dfsVisit(nxt, visited, order);
-            }
-        }
+        GraphAlgorithms.dfsVisit(this, u, visited, order);
     }
 
     function dfs using int start returns List of int {
-        checkVertex(start);
-        List of bool visited = new List of bool();
-        loop int i = 0; i < vertexCount; i++ {
-            visited.add(false);
-        }
-        List of int order = new List of int();
-        dfsVisit(start, visited, order);
-        return order;
+        return GraphAlgorithms.dfs(this, start);
     }
 
     // Dijkstra shortest path distances for non-negative edge weights.
     // Returns -1.0 for vertices unreachable from start.
     function shortestDistances using int start returns List of double {
-        checkVertex(start);
-        List of double dist = new List of double();
-        List of bool settled = new List of bool();
-        loop int i = 0; i < vertexCount; i++ {
-            dist.add(-1.0);
-            settled.add(false);
-        }
-        dist.set(start, 0.0);
-
-        loop int step = 0; step < vertexCount; step++ {
-            int u = -1;
-            double bestDist = 0.0;
-            loop int i = 0; i < vertexCount; i++ {
-                if !settled.get(i) && dist.get(i) >= 0.0 {
-                    if u < 0 || dist.get(i) < bestDist {
-                        u = i;
-                        bestDist = dist.get(i);
-                    }
-                }
-            }
-            if u < 0 {
-                break;
-            }
-            settled.set(u, true);
-            List of int nbrs = adj.get(u);
-            List of double wts = weights.get(u);
-            loop int i = 0; i < nbrs.length; i++ {
-                int v = nbrs.get(i);
-                double w = wts.get(i);
-                if w < 0.0 {
-                    throw new InvalidArgumentError("Dijkstra requires non-negative edge weights");
-                }
-                double cand = bestDist + w;
-                if dist.get(v) < 0.0 || cand < dist.get(v) {
-                    dist.set(v, cand);
-                }
-            }
-        }
-        return dist;
+        return GraphAlgorithms.shortestDistances(this, start);
     }
 
     function hasCycleVisit using int u, int parent and List of bool visited returns bool {
         visited.set(u, true);
         List of int nbrs = adj.get(u);
+        bool skippedParent = false;
         loop int i = 0; i < nbrs.length; i++ {
             int v = nbrs.get(i);
             if v == u {
@@ -183,7 +235,9 @@ type Graph {
                 if hasCycleVisit(v, u, visited) {
                     return true;
                 }
-            } else if v != parent {
+            } else if v == parent && !skippedParent {
+                skippedParent = true;
+            } else {
                 return true;
             }
         }
@@ -206,7 +260,7 @@ type Graph {
     }
 }
 
-type DiGraph {
+type DiGraph implements GraphView {
     int vertexCount;
     int totalEdges;
     List of List of int adj;
@@ -266,9 +320,9 @@ type DiGraph {
         return false;
     }
 
-    function neighbors using int u returns List of int {
-        checkVertex(u);
-        List of int src = adj.get(u);
+    function neighbors using int vertex returns List of int {
+        checkVertex(vertex);
+        List of int src = adj.get(vertex);
         List of int copy = new List of int();
         loop int i = 0; i < src.length; i++ {
             copy.add(src.get(i));
@@ -276,98 +330,31 @@ type DiGraph {
         return copy;
     }
 
+    function weightOf using int vertex and int edgeIndex returns double {
+        checkVertex(vertex);
+        List of double wts = weights.get(vertex);
+        if edgeIndex < 0 || edgeIndex >= wts.length {
+            throw new IndexOutOfBoundsError("Edge index out of bounds: " + _str_from_int(edgeIndex));
+        }
+        return wts.get(edgeIndex);
+    }
+
     function bfs using int start returns List of int {
-        checkVertex(start);
-        List of bool visited = new List of bool();
-        loop int i = 0; i < vertexCount; i++ {
-            visited.add(false);
-        }
-        List of int queue = new List of int();
-        List of int order = new List of int();
-        visited.set(start, true);
-        queue.add(start);
-        int head = 0;
-        loop head < queue.length {
-            int cur = queue.get(head);
-            head = head + 1;
-            order.add(cur);
-            List of int nbrs = adj.get(cur);
-            loop int i = 0; i < nbrs.length; i++ {
-                int nxt = nbrs.get(i);
-                if !visited.get(nxt) {
-                    visited.set(nxt, true);
-                    queue.add(nxt);
-                }
-            }
-        }
-        return order;
+        return GraphAlgorithms.bfs(this, start);
     }
 
     function dfsVisit using int u, List of bool visited and List of int order returns void {
-        visited.set(u, true);
-        order.add(u);
-        List of int nbrs = adj.get(u);
-        loop int i = 0; i < nbrs.length; i++ {
-            int nxt = nbrs.get(i);
-            if !visited.get(nxt) {
-                dfsVisit(nxt, visited, order);
-            }
-        }
+        GraphAlgorithms.dfsVisit(this, u, visited, order);
     }
 
     function dfs using int start returns List of int {
-        checkVertex(start);
-        List of bool visited = new List of bool();
-        loop int i = 0; i < vertexCount; i++ {
-            visited.add(false);
-        }
-        List of int order = new List of int();
-        dfsVisit(start, visited, order);
-        return order;
+        return GraphAlgorithms.dfs(this, start);
     }
 
     // Dijkstra shortest path distances for non-negative edge weights.
     // Returns -1.0 for vertices unreachable from start.
     function shortestDistances using int start returns List of double {
-        checkVertex(start);
-        List of double dist = new List of double();
-        List of bool settled = new List of bool();
-        loop int i = 0; i < vertexCount; i++ {
-            dist.add(-1.0);
-            settled.add(false);
-        }
-        dist.set(start, 0.0);
-
-        loop int step = 0; step < vertexCount; step++ {
-            int u = -1;
-            double bestDist = 0.0;
-            loop int i = 0; i < vertexCount; i++ {
-                if !settled.get(i) && dist.get(i) >= 0.0 {
-                    if u < 0 || dist.get(i) < bestDist {
-                        u = i;
-                        bestDist = dist.get(i);
-                    }
-                }
-            }
-            if u < 0 {
-                break;
-            }
-            settled.set(u, true);
-            List of int nbrs = adj.get(u);
-            List of double wts = weights.get(u);
-            loop int i = 0; i < nbrs.length; i++ {
-                int v = nbrs.get(i);
-                double w = wts.get(i);
-                if w < 0.0 {
-                    throw new InvalidArgumentError("Dijkstra requires non-negative edge weights");
-                }
-                double cand = bestDist + w;
-                if dist.get(v) < 0.0 || cand < dist.get(v) {
-                    dist.set(v, cand);
-                }
-            }
-        }
-        return dist;
+        return GraphAlgorithms.shortestDistances(this, start);
     }
 
     // 3-color DFS: 0 = unvisited, 1 = visiting, 2 = done.

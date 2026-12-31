@@ -55,8 +55,7 @@ type Stack<T> {
 
     function pop returns T {
         if top <= 0 {
-            List of T trap = new List of T();
-            return trap.get(0); // guardian: ignore possible-list-out-of-range
+            throw new StateError("Stack is empty");
         }
         set top = top - 1;
         return items.get(top);
@@ -64,8 +63,7 @@ type Stack<T> {
 
     function peek returns T {
         if top <= 0 {
-            List of T trap = new List of T();
-            return trap.get(0); // guardian: ignore possible-list-out-of-range
+            throw new StateError("Stack is empty");
         }
         return items.get(top - 1);
     }
@@ -146,8 +144,7 @@ type Deque<T> {
 
     function removeFirst returns T {
         if items.length == 0 {
-            List of T trap = new List of T();
-            return trap.get(0); // guardian: ignore possible-list-out-of-range
+            throw new StateError("Deque is empty");
         }
         T value = items.get(0);
         items.removeAt(0);
@@ -156,8 +153,7 @@ type Deque<T> {
 
     function removeLast returns T {
         if items.length == 0 {
-            List of T trap = new List of T();
-            return trap.get(0); // guardian: ignore possible-list-out-of-range
+            throw new StateError("Deque is empty");
         }
         int lastIdx = items.length - 1;
         T value = items.get(lastIdx);
@@ -167,16 +163,14 @@ type Deque<T> {
 
     function peekFirst returns T {
         if items.length == 0 {
-            List of T trap = new List of T();
-            return trap.get(0); // guardian: ignore possible-list-out-of-range
+            throw new StateError("Deque is empty");
         }
         return items.get(0);
     }
 
     function peekLast returns T {
         if items.length == 0 {
-            List of T trap = new List of T();
-            return trap.get(0); // guardian: ignore possible-list-out-of-range
+            throw new StateError("Deque is empty");
         }
         return items.get(items.length - 1);
     }
@@ -295,8 +289,7 @@ type StringMap<V> {
             }
             cur = cur.next;
         }
-        List of V trap = new List of V();
-        return trap.get(0); // guardian: ignore possible-list-out-of-range
+        throw new NotFoundError("Key not found in StringMap: " + key);
     }
 
     function getOrDefault using String key and V fallback returns V {
@@ -425,8 +418,7 @@ type Map<K, V> {
     function get using K key returns V {
         String keyStr = key + "";
         if !indexByKey.containsKey(keyStr) {
-            List of V trap = new List of V();
-            return trap.get(0); // guardian: ignore possible-list-out-of-range
+            throw new NotFoundError("Key not found: " + keyStr);
         }
         return valList.get(indexByKey.get(keyStr));
     }
@@ -896,8 +888,7 @@ type OrderedMap<K, V> {
     function get using K key returns V {
         String keyStr = key + "";
         if !indexByKey.containsKey(keyStr) {
-            List of V trap = new List of V();
-            return trap.get(0); // guardian: ignore possible-list-out-of-range
+            throw new NotFoundError("Key not found: " + keyStr);
         }
         return valList.get(indexByKey.get(keyStr));
     }

@@ -7,16 +7,18 @@ type IterTools {
             throw new InvalidArgumentError("IterTools.rangeStep step cannot be zero");
         }
         List of int result = new List of int();
-        int current = start;
-        if step > 0 {
-            loop current < stop {
-                result.add(current);
-                current = current + step;
+        long current = start;
+        long stopLong = stop;
+        long stepLong = step;
+        if stepLong > 0L {
+            loop current < stopLong {
+                result.add(current.toInt());
+                current = current + stepLong;
             }
         } else {
-            loop current > stop {
-                result.add(current);
-                current = current + step;
+            loop current > stopLong {
+                result.add(current.toInt());
+                current = current + stepLong;
             }
         }
         return result;

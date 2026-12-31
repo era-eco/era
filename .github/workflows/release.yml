@@ -1,85 +1,22 @@
 name: Release
-
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version without leading v (e.g. 0.3.0)"
-        required: false
+        description: Candidate version
         default: "0.3.0"
-
+        type: string
+permissions:
+  contents: read
 jobs:
-  package-linux:
-    name: Package Linux (linux-x64)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-
-      - name: Resolve version
-        shell: bash
-        env:
-          RAW: ${{ inputs.version }}
-        run: |
-          if [ -z "$RAW" ]; then
-            RAW="${GITHUB_REF_NAME#v}"
-          fi
-          [[ "$RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]+)?$ ]] || exit 1
-          echo "VERSION=$RAW" >> "$GITHUB_ENV"
-
-      - name: Restore, build, and test
-        run: |
-          dotnet build Era.sln --configuration Release
-          dotnet run --project tests/m1/Era.M1.Tests.csproj --configuration Release --no-build
-
-      - name: Install native OpenBLAS and packaging dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build libopenblas-dev liblapacke-dev patchelf
-
-      - name: Package self-contained Linux bundle
-        run: |
-          STAGE_DIR="dist/era-${{ env.VERSION }}-linux-x64"
-          bash scripts/package.sh "$STAGE_DIR" --runtime linux-x64 --self-contained --require-openblas
-          test "$("$STAGE_DIR/era" --version)" = "era ${{ env.VERSION }}"
-          test "$("$STAGE_DIR/erac" --version)" = "erac ${{ env.VERSION }}"
-          "$STAGE_DIR/era" --help >/dev/null
-          "$STAGE_DIR/erac" --help >/dev/null
-          "$STAGE_DIR/era" run "$STAGE_DIR/examples/program.era"
-          "$STAGE_DIR/era" run "$STAGE_DIR/examples/hello_era.era"
-          "$STAGE_DIR/era" run "$STAGE_DIR/examples/stdlib_showcase.era"
-          test -f "$STAGE_DIR/docs/BEGINNERS_GUIDE.md"
-          tar -C dist -czf "dist/era-${{ env.VERSION }}-linux-x64.tar.gz" "era-${{ env.VERSION }}-linux-x64"
-          bash scripts/verify-package.sh "$STAGE_DIR.tar.gz"
-          bash scripts/build-deb.sh "$STAGE_DIR" "${{ env.VERSION }}" "dist/era-${{ env.VERSION }}-linux-amd64.deb"
-          sudo dpkg -i "dist/era-${{ env.VERSION }}-linux-amd64.deb"
-          test "$(/usr/bin/era --version)" = "era ${{ env.VERSION }}"
-          /usr/bin/era run /opt/era/examples/hello_era.era >/dev/null
-          sudo dpkg -r era-edk
-          test ! -e /usr/bin/era
-
-      - name: Upload Linux release archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: era-linux-x64
-          path: |
-            dist/era-*-linux-x64.tar.gz
-            dist/era-*-linux-amd64.deb
-
   package-macos:
     name: Package macOS (osx-arm64)
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: 32377b23fdd73a54ad01fe91a4aff2a6e3c48338
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
@@ -125,6 +62,9 @@ jobs:
           bash scripts/build-macos-pkg.sh "$STAGE_DIR" "${{ env.VERSION }}" "dist/era-${{ env.VERSION }}-macos-arm64.pkg"
           pkgutil --payload-files "dist/era-${{ env.VERSION }}-macos-arm64.pkg" | grep -Fq './usr/local/era/bin/era'
 
+      - name: Record macOS package digests
+        run: shasum -a 256 dist/*.pkg dist/*.tar.gz
+
       - name: Upload macOS release archive
         uses: actions/upload-artifact@v4
         with:
@@ -132,190 +72,3 @@ jobs:
           path: |
             dist/era-*-osx-arm64.tar.gz
             dist/era-*-macos-arm64.pkg
-
-  package-windows:
-    name: Package Windows (win-x64)
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-
-      - name: Resolve version
-        shell: pwsh
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          $raw = $env:INPUT_VERSION
-          if ([string]::IsNullOrWhiteSpace($raw)) {
-            $raw = $env:GITHUB_REF_NAME -replace '^v', ''
-          }
-          if ($raw -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]+)?$') { throw "Invalid release version" }
-          "VERSION=$raw" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Run M1 and UDE tests
-        shell: pwsh
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests/m1/run_tests.ps1
-          if ($LASTEXITCODE -ne 0) { throw "M1 tests failed" }
-          powershell -NoProfile -ExecutionPolicy Bypass -File ude/tests/run_ude_tests.ps1
-          if ($LASTEXITCODE -ne 0) { throw "UDE tests failed" }
-
-      - name: Package self-contained Windows bundle
-        shell: pwsh
-        run: |
-          $stageDir = "dist\era-$($env:VERSION)-win-x64"
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -OutDir $stageDir -Runtime win-x64 -SelfContained
-          if ($LASTEXITCODE -ne 0) { throw "Windows packaging failed" }
-          $eraVer = (& (Join-Path $stageDir 'era.cmd') --version).Trim()
-          $eracVer = (& (Join-Path $stageDir 'erac.cmd') --version).Trim()
-          if ($eraVer -ne "era $($env:VERSION)") { throw "Unexpected era version: $eraVer" }
-          if ($eracVer -ne "erac $($env:VERSION)") { throw "Unexpected erac version: $eracVer" }
-          & (Join-Path $stageDir 'era.cmd') --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "era --help failed" }
-          & (Join-Path $stageDir 'erac.cmd') --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "erac --help failed" }
-          & (Join-Path $stageDir 'era.cmd') run (Join-Path $stageDir 'examples\program.era')
-          if ($LASTEXITCODE -ne 0) { throw "program.era failed" }
-          & (Join-Path $stageDir 'era.cmd') run (Join-Path $stageDir 'examples\hello_era.era')
-          if ($LASTEXITCODE -ne 0) { throw "hello_era.era failed" }
-          & (Join-Path $stageDir 'era.cmd') run (Join-Path $stageDir 'examples\stdlib_showcase.era')
-          if ($LASTEXITCODE -ne 0) { throw "stdlib_showcase.era failed" }
-          if (-not (Test-Path (Join-Path $stageDir 'docs\BEGINNERS_GUIDE.md'))) { throw "Missing bundled docs" }
-          if (-not (Test-Path (Join-Path $stageDir 'ude.cmd'))) { throw "Missing bundled ude.cmd" }
-          Push-Location ude\vscode
-          try {
-            npx --yes @vscode/vsce package --no-dependencies -o "..\..\dist\era-language-ude-$($env:VERSION).vsix"
-            if ($LASTEXITCODE -ne 0) { throw "vsce package failed" }
-          } finally {
-            Pop-Location
-          }
-          Copy-Item -LiteralPath "dist\era-language-ude-$($env:VERSION).vsix" -Destination (Join-Path $stageDir "tools\era-language-ude-$($env:VERSION).vsix") -Force
-          Compress-Archive -Path $stageDir -DestinationPath "dist\era-$($env:VERSION)-win-x64.zip" -Force
-
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
-            if ($null -ne $isccCmd) { $iscc = $isccCmd.Source }
-          }
-          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 (ISCC.exe) not found on Windows runner" }
-          & $iscc "scripts\installer\era.iss" "/DMyAppVersion=$($env:VERSION)" "/DStageDir=$PWD\$stageDir" "/DOutDir=$PWD\dist"
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
-          if (-not (Test-Path "dist\era-$($env:VERSION)-windows-x64-setup.exe")) { throw "Missing Windows setup.exe output" }
-
-      - name: Verify standalone Windows archive and managed runtime
-        shell: pwsh
-        run: |
-          $name = "era-$($env:VERSION)-win-x64"
-          $testRoot = Join-Path $env:RUNNER_TEMP ("ERA package " + [guid]::NewGuid())
-          Expand-Archive -LiteralPath "dist\$name.zip" -DestinationPath $testRoot
-          Set-Location -LiteralPath $testRoot
-          $bundle = Join-Path $testRoot $name
-          $era = Join-Path $bundle 'bin\era.cmd'
-          $env:ERA_ROOT = $env:ERA_EDK_DIR = $env:ERA_STDLIB_DIR = $env:ERA_M1_BIN_DIR = $env:ERA_COMPILER = $null
-          $env:ERA_COSMOS_HOME = Join-Path $testRoot 'cosmos-home'
-          if (Test-Path "$bundle\bin\era-c*") { throw "Unexpected Windows native runtime" }
-          & $era build "$bundle\examples\program.era" -o 'sample program.erab'
-          if ($LASTEXITCODE -ne 0) { throw "Standalone build failed" }
-          $output = & $era 'sample program.erab'
-          if ($LASTEXITCODE -ne 0 -or $output -ne 'Gokulprasath 10') { throw "Standalone bytecode failed" }
-          & $era run "$bundle\examples\hello_era.era"
-          if ($LASTEXITCODE -ne 0) { throw "Standalone source run failed" }
-
-          $projDir = Join-Path $testRoot 'proj'
-          New-Item -ItemType Directory -Path $projDir -Force | Out-Null
-          Push-Location -LiteralPath $projDir
-          try {
-            & $era load numpy
-            if ($LASTEXITCODE -ne 0) { throw "Offline era load numpy failed" }
-            $blasOut = (& $era run "$bundle\examples\nebula_openblas.era" | Out-String).Trim()
-            $expectedBlas = 'OpenBLAS/LAPACK: false | dot: 32 | scale: 2 4 6 | mean: 2 | solve: 1 3'
-            if ($LASTEXITCODE -ne 0 -or $blasOut -ne $expectedBlas) {
-              throw "Unexpected nebula_openblas.era output: '$blasOut' (expected '$expectedBlas', exit=$LASTEXITCODE)"
-            }
-          } finally {
-            Pop-Location
-          }
-
-          $diagDir = Join-Path $testRoot 'diag'
-          New-Item -ItemType Directory -Path $diagDir -Force | Out-Null
-          Copy-Item -Path "$bundle\examples\trial\errors\*" -Destination $diagDir -Recurse -Force
-          Push-Location -LiteralPath $diagDir
-          try {
-            foreach ($errFile in @('index.era', 'divide.era', 'modulo.era', 'null.era', 'parse.era')) {
-              $outPath = Join-Path $testRoot "$errFile.out"
-              $errPath = Join-Path $testRoot "$errFile.err"
-              & $era run $errFile > $outPath 2> $errPath
-              $rc = $LASTEXITCODE
-              if ($rc -eq 0) { throw "Expected non-zero exit for $errFile" }
-              $errText = [System.IO.File]::ReadAllText($errPath)
-              if ($errText -notmatch 'Hint:') {
-                throw "Expected 'Hint:' in stderr for $errFile, got:`n$errText"
-              }
-            }
-          } finally {
-            Pop-Location
-          }
-
-          & "$env:GITHUB_WORKSPACE/scripts/verify-trial.ps1" -Bundle $bundle -WorkDir (Join-Path $testRoot 'trial')
-          if ($LASTEXITCODE -ne 0) { throw "Packaged CSV verification failed" }
-
-          $installedDir = Join-Path $testRoot 'installed-era'
-          & "$bundle\setup.cmd" --dir $installedDir --no-env --no-shortcut --non-interactive
-          if ($LASTEXITCODE -ne 0) { throw "Windows setup.cmd failed" }
-          if (-not (Test-Path "$installedDir\bin\era.cmd")) { throw "Installed era.cmd missing" }
-          & "$installedDir\bin\era.cmd" run "$installedDir\examples\hello_era.era"
-          if ($LASTEXITCODE -ne 0) { throw "Installed hello_era.era run failed" }
-          & "$installedDir\uninstall.cmd" --no-env --no-shortcut --non-interactive
-          if ($LASTEXITCODE -ne 0) { throw "Windows uninstall.cmd failed" }
-
-          $innoDir = Join-Path $testRoot 'inno-installed'
-          $setupExe = Resolve-Path (Join-Path $env:GITHUB_WORKSPACE "dist\era-$($env:VERSION)-windows-x64-setup.exe")
-          $pInstall = Start-Process -FilePath $setupExe.Path -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=""', "/DIR=`"$innoDir`"") -Wait -PassThru
-          if ($pInstall.ExitCode -ne 0) { throw "Inno Setup silent install failed ($($pInstall.ExitCode))" }
-          if (-not (Test-Path "$innoDir\bin\era.cmd")) { throw "Inno Setup installed era.cmd missing" }
-          & "$innoDir\bin\era.cmd" run "$innoDir\examples\hello_era.era"
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installed hello_era.era failed" }
-          $uninsExe = Join-Path $innoDir 'unins000.exe'
-          if (-not (Test-Path $uninsExe)) { throw "Inno Setup unins000.exe missing" }
-          $pUnins = Start-Process -FilePath $uninsExe -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
-          if ($pUnins.ExitCode -ne 0) { throw "Inno Setup silent uninstall failed ($($pUnins.ExitCode))" }
-
-      - name: Upload Windows release archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: era-win-x64
-          path: |
-            dist/era-*-windows-x64-setup.exe
-            dist/era-*-win-x64.zip
-            dist/era-language-ude-*.vsix
-
-  publish-release:
-    name: Publish GitHub Release
-    needs: [package-linux, package-macos, package-windows]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download packaged archives
-        uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-          merge-multiple: true
-
-      - name: Generate SHA-256 checksums
-        run: |
-          cd release-assets
-          sha256sum * > checksums-sha256.txt
-          cat checksums-sha256.txt
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release-assets/*
-          generate_release_notes: true

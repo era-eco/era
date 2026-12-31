@@ -136,6 +136,9 @@ namespace Era.M1.Tests
             Assert.Contains("era.base", sdkRes.StdOut, "era sdk lists era.base");
             Assert.Contains("era.compiler", sdkRes.StdOut, "era sdk lists era.compiler");
             Assert.Contains("era.security", sdkRes.StdOut, "era sdk lists era.security");
+            Assert.Contains("Bytecode ABI: .erab v1.7", sdkRes.StdOut, "era sdk reports the current ABI");
+            Assert.Contains("Standard Library (stdlib):", sdkRes.StdOut, "era sdk lists standalone modules");
+            Assert.Contains("  - graph", sdkRes.StdOut, "era sdk lists graph");
         }
     }
 }

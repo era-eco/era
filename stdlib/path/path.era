@@ -215,4 +215,57 @@ type Paths {
         }
         return name.slice(dot, name.length - dot);
     }
+
+    static function withExtension using String raw and String ext returns String {
+        if raw == null || raw.length == 0 {
+            throw new InvalidArgumentError("Paths.withExtension requires a non-empty path");
+        }
+        String norm = Paths.stripTrailingSlash(Paths.normalize(raw));
+        if norm == "/" || norm == "." || norm == ".." {
+            throw new InvalidArgumentError("Paths.withExtension cannot replace extension on root or directory sentinel");
+        }
+        if Paths.hasDrivePrefix(norm) && (norm.length == 2 || (norm.length == 3 && norm.charAt(2) == "/")) {
+            throw new InvalidArgumentError("Paths.withExtension cannot replace extension on a drive root");
+        }
+        String nextExt = ext;
+        if nextExt == null {
+            nextExt = "";
+        }
+        if nextExt.contains("/") || nextExt.contains("\\") {
+            throw new InvalidArgumentError("Paths.withExtension requires an extension without separators");
+        }
+        if nextExt.length > 0 && nextExt.byteAt(0) != 46 {
+            nextExt = "." + nextExt;
+        }
+        String dir = Paths.dirname(norm);
+        String name = Paths.basename(norm);
+        int dot = Paths.findExtDot(name);
+        String baseName = name;
+        if dot > 0 && dot < name.length - 1 {
+            baseName = name.slice(0, dot);
+        }
+        String updated = baseName + nextExt;
+        if dir == "." {
+            return updated;
+        }
+        if dir == "/" {
+            return "/" + updated;
+        }
+        return Paths.join(dir, updated);
+    }
+
+    static function joinWithin using String baseDir and String relative returns String {
+        if baseDir == null || baseDir.length == 0 {
+            throw new InvalidArgumentError("Paths.joinWithin requires a non-empty base directory");
+        }
+        if relative != null && (Paths.isAbsolute(relative) || Paths.hasDrivePrefix(relative)) {
+            throw new InvalidArgumentError("Paths.joinWithin rejects absolute relative path");
+        }
+        // Normalize separately so a rooted base cannot silently absorb a leading "..".
+        String child = Paths.normalize(relative);
+        if Paths.hasDrivePrefix(child) || child == ".." || (child.length >= 3 && child.slice(0, 3) == "../") {
+            throw new InvalidArgumentError("Paths.joinWithin path escapes base directory");
+        }
+        return Paths.join(Paths.normalize(baseDir), child);
+    }
 }

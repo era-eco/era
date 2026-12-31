@@ -42,7 +42,11 @@ type TestReport {
     }
 
     function getFailures returns List of String {
-        return failures;
+        List of String copy = new List of String();
+        loop int i = 0; i < failures.length; i++ {
+            copy.add(failures.get(i));
+        }
+        return copy;
     }
 
     function reset returns void {

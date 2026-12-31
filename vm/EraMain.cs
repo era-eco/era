@@ -1815,35 +1815,87 @@ namespace Era.M1.Vm
             }
 
             string edkRoot = FindEdkRootDir();
+            var mirrored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Console.WriteLine("ERA Development Kit (EDK) " + Version);
-            Console.WriteLine("Bytecode ABI: .erab v1.4");
+            Console.WriteLine("Bytecode ABI: .erab v1.7");
             if (string.IsNullOrEmpty(edkRoot))
             {
                 Console.WriteLine("EDK Location: <not found>");
-                return 0;
+            }
+            else
+            {
+                Console.WriteLine("EDK Location: " + edkRoot);
+                string modulesDir = Path.Combine(edkRoot, "modules");
+                if (Directory.Exists(modulesDir))
+                {
+                    string[] dirs = Directory.GetDirectories(modulesDir);
+                    Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+                    Console.WriteLine("Modules:");
+                    for (int i = 0; i < dirs.Length; i++)
+                    {
+                        string modName = Path.GetFileName(dirs[i]);
+                        string[] files = Directory.GetFiles(dirs[i], "*.era", SearchOption.TopDirectoryOnly);
+                        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                        string[] fileNames = new string[files.Length];
+                        for (int f = 0; f < files.Length; f++)
+                        {
+                            fileNames[f] = Path.GetFileNameWithoutExtension(files[f]);
+                            if (string.Equals(modName, "era.base", StringComparison.OrdinalIgnoreCase))
+                                mirrored.Add(fileNames[f]);
+                        }
+                        Console.WriteLine("  - " + modName + " (" + string.Join(", ", fileNames) + ")");
+                    }
+                }
             }
 
-            Console.WriteLine("EDK Location: " + edkRoot);
-            string modulesDir = Path.Combine(edkRoot, "modules");
-            if (Directory.Exists(modulesDir))
+            // Report standalone modules once, using the installed EDK inventory.
+            string stdlibRoot = FindStdlibRootDir();
+            if (!string.IsNullOrEmpty(stdlibRoot) && Directory.Exists(stdlibRoot))
             {
-                string[] dirs = Directory.GetDirectories(modulesDir);
-                Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
-                Console.WriteLine("Modules:");
-                for (int i = 0; i < dirs.Length; i++)
+                string[] stdDirs = Directory.GetDirectories(stdlibRoot);
+                Array.Sort(stdDirs, StringComparer.OrdinalIgnoreCase);
+                var extras = new List<string>();
+                for (int i = 0; i < stdDirs.Length; i++)
                 {
-                    string modName = Path.GetFileName(dirs[i]);
-                    string[] files = Directory.GetFiles(dirs[i], "*.era", SearchOption.TopDirectoryOnly);
-                    Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-                    string[] fileNames = new string[files.Length];
-                    for (int f = 0; f < files.Length; f++)
+                    string name = Path.GetFileName(stdDirs[i]);
+                    if (!mirrored.Contains(name) && File.Exists(Path.Combine(stdDirs[i], name + ".era")))
                     {
-                        fileNames[f] = Path.GetFileNameWithoutExtension(files[f]);
+                        extras.Add(name);
                     }
-                    Console.WriteLine("  - " + modName + " (" + string.Join(", ", fileNames) + ")");
+                }
+                if (extras.Count > 0)
+                {
+                    Console.WriteLine("Standard Library (stdlib):");
+                    for (int i = 0; i < extras.Count; i++)
+                    {
+                        Console.WriteLine("  - " + extras[i]);
+                    }
                 }
             }
             return 0;
+        }
+
+        private static string FindStdlibRootDir()
+        {
+            string envStd = Environment.GetEnvironmentVariable("ERA_STDLIB_DIR");
+            if (!string.IsNullOrEmpty(envStd) && Directory.Exists(envStd))
+            {
+                return Path.GetFullPath(envStd);
+            }
+            string edkRoot = FindEdkRootDir();
+            if (!string.IsNullOrEmpty(edkRoot))
+            {
+                DirectoryInfo parent = Directory.GetParent(edkRoot);
+                if (parent != null)
+                {
+                    string sib = Path.Combine(parent.FullName, "stdlib");
+                    if (Directory.Exists(sib))
+                    {
+                        return sib;
+                    }
+                }
+            }
+            return null;
         }
 
         private static string FindEdkRootDir()
