@@ -2,7 +2,7 @@
 
 **Updated 31 December 2026**
 
-**Source preview** [R0 at `fb2583b`](https://github.com/era-eco/era/commit/fb2583bda814dd4c4e8d7df98c8ed8542450c22c) is on `preview-0.2` with the registry, Forge and EDK corrections. CLI and EDK remain at `0.3.0` for the private preview.
+**0.3.0 developer beta** — The frozen source is [`32377b2`](https://github.com/era-eco/era/commit/32377b23fdd73a54ad01fe91a4aff2a6e3c48338) on `preview-beta-0.3.0-rc1`. CLI and EDK report 0.3.0. The target is 1 January 2027 at 00:00 IST, subject to release approval. [R0](https://github.com/era-eco/era/commit/fb2583bda814dd4c4e8d7df98c8ed8542450c22c) is already on `preview-0.2`. Rust remains deferred.
 
 **Website recorded on 29 December** `https://era.aimat-aisdop.workers.dev/`. Local site edits have not been deployed as part of this review.
 
@@ -22,9 +22,17 @@ Local Release verification passed 265 .NET tests, 261 Windows PowerShell tests, 
 
 Keep the experimental listener, ICA Docker setup, Forge CLI and dependent site changes outside the freeze. They introduce additional VM entry points and network behavior. Review request limits, resource cleanup, generated project compatibility and container tests separately.
 
-The [first dry run](https://github.com/era-eco/era/actions/runs/52985396878) caught a missing EDK path in the Windows source launchers when compiling the CSV trial outside the checkout. Both launchers now default to the adjacent EDK and standard library while respecting overrides. The same strict check passed in an isolated temporary project. Repeat the three-platform dry run before owner review.
+The [first dry run](https://github.com/era-eco/era/actions/runs/52985396878) found that the Windows launchers could not locate the EDK from a different directory. Both now resolve the adjacent EDK and standard library by default and retain explicit overrides. The strict CSV trial passed on repeat.
 
-The local packaged language server and seven CSV checks passed. Two local Cosmos packs produced identical catalogs and checksums. All 44 aliases, 21 archive installs and frozen offline syncs passed. No registry or runtime release was published.
+**Corrected [packaging dry run](https://github.com/era-eco/era/actions/runs/52986195210)** — Linux x64 passed archive and Debian installation checks. Windows x64 passed portable, installer, uninstall and VSIX checks. GitHub cancelled macOS ARM64 before execution due to hosted runner capacity. The [macOS 15 retry](https://github.com/era-eco/era/actions/runs/52987710322) for the frozen SHA was queued at handoff. Hold the three-platform release until the final packages pass.
+
+**Antigravity handoff** — Own the drafts. In `E:\Era\build\beta-rc1`, review the uncommitted packaging edits for the v1.7 guide, offline package instructions and bundled beta notes. Preserve the frozen commit and the separate development checkout. Test the packaging changes on a new review branch based on `32377b2`. Repeat the branch-only Release dry run with version `0.3.0` and report the SHA, run URL, seven file hashes and any failures. Do not reuse the hashes below for a rebuild. Escalate release blockers to Codex. No tag, publication, deployment, Rust or compiler changes.
+
+[Linux CI](https://github.com/era-eco/era/actions/runs/52986186603) passed. The [C runtime](https://github.com/era-eco/era/actions/runs/52986202374) passed 11 tests in each of three builds. The VMs matched exactly on 136 programs and on error exit for 43 more, with two existing skips. The [loaders and fuzz run](https://github.com/era-eco/era/actions/runs/52986208963) matched all 314 fixtures and completed 38,828 AFL++ executions without a saved crash or hang. Speedups of 4.030× and 4.040× remain below the 5× goal.
+
+The local packaged language server and seven CSV checks passed. The beta example printed `Ada 3`. Two independent Cosmos packs produced matching catalogs and checksums. All 44 aliases, 21 archive installs and 21 frozen offline syncs passed. A fresh project loaded `pandas as pd` and ran `use pd` with `Pandas.parseCsvRows`.
+
+Read the [release review and hashes](docs/decisions/ERA_0_3_0_RC1_2026-12-31.md) before approval. Keep `v*` tags on hold. They trigger a rebuild and automatic publication without an explicit prerelease flag. No tag, release, website deployment or registry upload was made.
 
 **First priority** — validate a recurring CSV report with new developers. The [engineering review](docs/decisions/ERA_ENGINEERING_REVIEW_2026-12-30.md) proposes measuring whether people can install ERA, produce a correct report, diagnose a bad row and independently adapt the program for a second week. January 1 is a public beta target. The [stable 1.0 release](docs/decisions/RELEASE_1_0_PLAN_2026-12-27.md) remains a separate owner decision. There is no completed participant scorecard in this checkout.
 
@@ -125,7 +133,7 @@ Antigravity's audit of `bb7514a` identified failures in registry-only dependency
 
 The framework-dependent Windows test ZIP `edk-preview.zip` has SHA-256 `97A50179C99A154DC51C77BE90351A5DFCE650CCF20D2F9EF5CF5A4216B89AF1`. It is a local test artifact. Existing self-contained trial installers remain unchanged.
 
-**Remaining release checks.** Native macOS verification and a three-platform installer dry run on the reviewed candidate remain pending. The [Linux results](#r0-verification) apply to `fb2583b`. No public release was made.
+**Release evidence.** Use the [RC1 results](#030-beta-candidate-freeze) for the current build. The earlier [R0 results](#r0-verification) apply to `fb2583b`. Publication, signing expectations and the platform list remain owner decisions.
 
 ### Earlier evidence
 
@@ -306,7 +314,7 @@ Follow the disciplined sequence in [Framework/cosmos_central_and_era_forge_plan.
 ---
 
 ## 5. Decisions Needed Before Coding Phases 1–4
-1. **Approve creating public `era-eco/cosmos-central`** (binary/Nebula releases only; keeps `era-eco/era` private)?
+1. **Cosmos Central** — Approve the first catalog and package release separately. Both repositories already exist and are public.
 2. **Directory layout** — keep `.space/cosmos/` or approve the proposed domain folders after migration tests? Project aliases work with the current layout.
 3. **Lock `"num"` → `num.numpy` and clarify `"tensor"`** (`dl.tensorflow` vs `dl.torch` vs tensor bundle)?
 4. **Choose ERA Forge schema format** (`forge.json` recommended first, vs `forge.toml` / `forge.yaml`) and approve the `.erab` HTTP listener/DB boundary when ready for Phase 4 Step 3.

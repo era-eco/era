@@ -4,16 +4,16 @@ Welcome to **ERA**, an [AISDOP](https://aisdop.tech) independent programming lan
 
 This guide walks you through installing the **ERA Development Kit (EDK `v0.3.0`)** the same way you install a Java JDK: download the self-contained archive for your OS, verify its SHA-256 checksum, extract it into a standard location (`C:\Era\edk` on Windows or `/opt/era` on Linux/macOS), set `ERA_EDK_DIR`, and add `bin` to your `PATH`.
 
-> **No external SDK required:** Official release archives are self-contained and bundle the **`erac` compiler**, **`era` Virtual Machine (EVM, `.erab v1.3`)**, **5 Core EDK modules** (`era.base`, `era.logging`, `era.data`, `era.security`, `era.compiler`), the pure-ERA **`stdlib/`**, **UDE** (`ude.cmd` on Windows, plus LSP & VS Code / JetBrains bundles), runnable examples, and offline documentation.
+> **No external SDK required:** Official release archives are self-contained and bundle the **`erac` compiler**, **`era` Virtual Machine (EVM, `.erab v1.7`)**, **5 Core EDK modules** (`era.base`, `era.logging`, `era.data`, `era.security`, `era.compiler`), the pure-ERA **`stdlib/`**, **UDE** (`ude.cmd` on Windows, plus LSP & VS Code / JetBrains bundles), runnable examples, and offline documentation.
 
 ---
 
 ## 1. Download ERA `v0.3.0`
 
-Download the archive for your platform from the official GitHub Releases page:
+Check the [developer beta notes](BETA_0_3_0.md) and choose the 0.3.0 prerelease for your platform once it is published.
 
 - **Repository:** [https://github.com/era-eco/era](https://github.com/era-eco/era)
-- **Latest Releases:** [https://github.com/era-eco/era/releases/latest](https://github.com/era-eco/era/releases/latest)
+- **Releases and prereleases:** [https://github.com/era-eco/era/releases](https://github.com/era-eco/era/releases)
 
 | Platform | Architecture | Release Archive | Standard Install Path |
 |---|---|---|---|
@@ -182,11 +182,11 @@ source ~/.zshrc
 
 > **Note:** Both the `bin/` folder (`C:\Era\edk\bin` or `/opt/era/bin`) and the bundle root (`C:\Era\edk` or `/opt/era`) work on `PATH`. If `ERA_EDK_DIR` is not explicitly set, the bundled `era` and `erac` launchers default it to `<install-root>/edk` automatically.
 
-### Optional: Cosmos Package Cache (`ERA_COSMOS_HOME`, `preview-0.2`)
+### Optional: Cosmos Package Cache (`ERA_COSMOS_HOME`)
 
-On the `preview-0.2` development branch (unreleased after `v0.3.0`), ERA manages optional packages (**Nebulae**) and their modules (**Stars**) inside a project or machine **Cosmos** (environment):
+ERA manages optional packages (**Nebulae**) and their modules (**Stars**) inside a project or machine **Cosmos** (environment):
 
-- Load a Nebula (package): `era load <name>` (for example `era load numpy`). `era load` finds the bundled Nebulae in the repository's `nebulae/` folder when you run it from a folder inside the repository or set `ERA_ROOT` to the repository folder; otherwise give the folder with `--from`, for example `era load echo --from nebulae/space.echo`. The EDK zip does not include `nebulae/` yet.
+- The EDK bundles 21 packages in `nebulae/`. Run `era load pandas as pd` from your project directory and add `use pd` to each file that needs it. The exported type remains `Pandas`. See the [example](BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project). Local packages work offline.
 - Remove a Nebula: `era unload <name>`
 - Manage your Cosmos: `era cosmos list`, `era cosmos doctor`, `era cosmos sync --frozen`, `era cosmos migrate`
 
@@ -228,7 +228,7 @@ era run /opt/era/examples/edk_showcase.era
   ```text
   erac 0.3.0
   ```
-- `era sdk` prints the EDK version, `.erab v1.3` bytecode ABI, `EDK Location`, and all 5 installed modules (`era.base`, `era.compiler`, `era.data`, `era.logging`, `era.security`).
+- `era sdk` prints the EDK version, `.erab v1.7` bytecode ABI, `EDK Location`, all 5 installed EDK modules (`era.base`, `era.compiler`, `era.data`, `era.logging`, `era.security`), and the 9 standalone `stdlib/` modules (`cli`, `graph`, `itertools`, `matrix`, `path`, `stats`, `test`, `text`, `validate`).
 - `era run .../examples/edk_showcase.era` logs an info message via `era.logging`, parses JSON with `era.data`, computes a SHA-256 digest with `era.security`, and inspects an in-memory source object with `era.compiler`.
 
 ---

@@ -212,7 +212,7 @@ try {
     }
 
     $docsSrcDir = Join-Path $pkgRepoRoot 'docs'
-    foreach ($docName in @('INSTALL_EDK.md', 'BEGINNERS_GUIDE.md', 'LANGUAGE_REFERENCE.md', 'STDLIB_REFERENCE.md', 'ARCHITECTURE_INCH_BY_INCH.md')) {
+    foreach ($docName in @('INSTALL_EDK.md', 'BETA_0_3_0.md', 'BEGINNERS_GUIDE.md', 'LANGUAGE_REFERENCE.md', 'STDLIB_REFERENCE.md', 'ARCHITECTURE_INCH_BY_INCH.md')) {
         $docSrc = Join-Path $docsSrcDir $docName
         if (Test-Path -LiteralPath $docSrc) {
             Copy-Item -LiteralPath $docSrc -Destination (Join-Path $DocsOut $docName) -Force
