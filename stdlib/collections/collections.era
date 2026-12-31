@@ -56,7 +56,7 @@ type Stack<T> {
     function pop returns T {
         if top <= 0 {
             List of T trap = new List of T();
-            return trap.get(0);
+            return trap.get(0); // guardian: ignore possible-list-out-of-range
         }
         set top = top - 1;
         return items.get(top);
@@ -65,7 +65,7 @@ type Stack<T> {
     function peek returns T {
         if top <= 0 {
             List of T trap = new List of T();
-            return trap.get(0);
+            return trap.get(0); // guardian: ignore possible-list-out-of-range
         }
         return items.get(top - 1);
     }
@@ -147,7 +147,7 @@ type Deque<T> {
     function removeFirst returns T {
         if items.length == 0 {
             List of T trap = new List of T();
-            return trap.get(0);
+            return trap.get(0); // guardian: ignore possible-list-out-of-range
         }
         T value = items.get(0);
         items.removeAt(0);
@@ -157,7 +157,7 @@ type Deque<T> {
     function removeLast returns T {
         if items.length == 0 {
             List of T trap = new List of T();
-            return trap.get(0);
+            return trap.get(0); // guardian: ignore possible-list-out-of-range
         }
         int lastIdx = items.length - 1;
         T value = items.get(lastIdx);
@@ -168,7 +168,7 @@ type Deque<T> {
     function peekFirst returns T {
         if items.length == 0 {
             List of T trap = new List of T();
-            return trap.get(0);
+            return trap.get(0); // guardian: ignore possible-list-out-of-range
         }
         return items.get(0);
     }
@@ -176,7 +176,7 @@ type Deque<T> {
     function peekLast returns T {
         if items.length == 0 {
             List of T trap = new List of T();
-            return trap.get(0);
+            return trap.get(0); // guardian: ignore possible-list-out-of-range
         }
         return items.get(items.length - 1);
     }
@@ -296,7 +296,7 @@ type StringMap<V> {
             cur = cur.next;
         }
         List of V trap = new List of V();
-        return trap.get(0);
+        return trap.get(0); // guardian: ignore possible-list-out-of-range
     }
 
     function getOrDefault using String key and V fallback returns V {
@@ -426,7 +426,7 @@ type Map<K, V> {
         String keyStr = key + "";
         if !indexByKey.containsKey(keyStr) {
             List of V trap = new List of V();
-            return trap.get(0);
+            return trap.get(0); // guardian: ignore possible-list-out-of-range
         }
         return valList.get(indexByKey.get(keyStr));
     }
@@ -897,7 +897,7 @@ type OrderedMap<K, V> {
         String keyStr = key + "";
         if !indexByKey.containsKey(keyStr) {
             List of V trap = new List of V();
-            return trap.get(0);
+            return trap.get(0); // guardian: ignore possible-list-out-of-range
         }
         return valList.get(indexByKey.get(keyStr));
     }

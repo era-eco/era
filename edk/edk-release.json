@@ -27,13 +27,14 @@
     },
     {
       "name": "era.data",
-      "description": "Pure-ERA structured data codecs: JSON parser/serializer, RFC-4180 CSV, INI, TOML, and XML.",
+      "description": "Pure-ERA structured data codecs: JSON parser/serializer, RFC-4180 CSV, INI, TOML, XML, and HTTP/1.1 codec.",
       "files": [
         "json.era",
         "csv.era",
         "ini.era",
         "toml.era",
-        "xml.era"
+        "xml.era",
+        "http_codec.era"
       ]
     },
     {

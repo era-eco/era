@@ -24,30 +24,41 @@ ERA gives beginners and production engineers one cohesive, readable ecosystem—
 
 ---
 
-## 2. Current Baseline (Implemented Today on `preview-0.2`)
+## 2. Current Baseline (Implemented Today on `preview-0.2`, refreshed 2026-12-31)
 
-### 2.1 Existing `stdlib/` Modules (8 files, 36 `type` declarations)
+### 2.1 Existing `stdlib/` Modules (17 `.era` files)
 
-| Module File | `use` Import | Declared `type`s | Status |
-|---|---|---|---|
-| `stdlib/collections/collections.era` | `Collections` | `Optional<T>`, `Stack<T>`, `Queue<T>`, `Deque<T>`, `StringMapNode<V>`, `StringMap<V>`, `StringSet`, `Map<K, V>`, `Set<T>`, `Random`, `Collections` | Implemented |
-| `stdlib/errors/errors.era` | `Errors` (auto-loaded) | `Error`, `Exception`, `RuntimeError`, `InvalidArgumentError`, `NullReferenceError`, `IndexOutOfBoundsError`, `ArithmeticError`, `StateError`, `IOError`, `NotFoundError`, `TimeoutError`, `ParseError`, `NebulaError` (`SpaceError` legacy alias) | Implemented |
-| `stdlib/io/io.era` | `Io` | `StringBuilder`, `Io`, `Scanner`, `File` | Implemented (includes `appendChar`, `printChar`) |
-| `stdlib/math/math.era` | `Math` | `Math` | Implemented |
-| `stdlib/stream/stream.era` | `Stream` (auto-loaded) | `Stream<T>` | Implemented |
-| `stdlib/system/system.era` | `System` | `System`, `Convert` | Implemented |
-| `stdlib/time/time.era` | `Time` | `Time`, `DateTime` | Implemented |
-| `stdlib/types/types.era` | `Types` (auto-loaded) | `Number`, `BigInt`, `BigDecimal` | Implemented |
-
-### 2.2 Existing `edk/modules/` Packages (5 modules, `edk/edk-release.json`)
-
-| EDK Package | Files | Declared `type`s |
+| Module File | `use` Import | Status |
 |---|---|---|
-| `era.base` | `collections.era`, `errors.era`, `io.era`, `math.era`, `regex.era`, `stream.era`, `system.era`, `time.era` | Same as above (except `types`), plus `Regex` (`regex.era`) |
+| `stdlib/cli/cli.era` | `Cli` | Implemented (`CliArgs`, `CliParser`) |
+| `stdlib/collections/collections.era` | `Collections` | Implemented (14 types, synced with `era.base`) |
+| `stdlib/errors/errors.era` | `Errors` (auto-loaded) | Implemented (14 types using `extends`) |
+| `stdlib/graph/graph.era` | `Graph` | Implemented (`Graph`, `DiGraph`) |
+| `stdlib/io/io.era` | `Io` | Implemented (`StringBuilder`, `Io`, `Scanner`, `File`) |
+| `stdlib/itertools/itertools.era` | `IterTools` | Implemented (`IterTools`) |
+| `stdlib/math/math.era` | `Math` | Implemented (`Math`) |
+| `stdlib/matrix/matrix.era` | `Matrix` | Implemented (`Vector`, `Matrix`) |
+| `stdlib/path/path.era` | `Path` (`Paths`) | Implemented (`Paths`) |
+| `stdlib/stats/stats.era` | `Stats` | Implemented (`Stats`) |
+| `stdlib/stream/stream.era` | `Stream` (auto-loaded) | Implemented (`Stream<T>`) |
+| `stdlib/system/system.era` | `System` | Implemented (`System`, `Convert`) |
+| `stdlib/test/test.era` | `Test` | Implemented (`TestReport`, `Assertions`) |
+| `stdlib/text/text.era` | `Text` | Implemented (`Text`) |
+| `stdlib/time/time.era` | `Time` | Implemented (`Time`, `DateTime`, `Duration`, `Stopwatch`) |
+| `stdlib/types/types.era` | `Types` (auto-loaded) | Implemented (`Number`, `BigInt`, `BigDecimal`, `Fraction`, `Complex`) |
+| `stdlib/validate/validate.era` | `Validate` | Implemented (`Validate`) |
+
+### 2.2 Existing `edk/modules/` Packages (5 modules, 18 `.era` files, `edk/edk-release.json`)
+
+| EDK Package | Files | Notes |
+|---|---|---|
+| `era.base` | `collections.era`, `errors.era`, `io.era`, `math.era`, `regex.era`, `stream.era`, `system.era`, `time.era`, `types.era` | Synced with core `stdlib/`; includes `Regex` |
 | `era.compiler` | `compiler.era` | `EraFileKind`, `SimpleEraFileObject`, `EraCompilerTool` |
-| `era.data` | `csv.era`, `json.era` | `Csv`, `JsonValue`, `JsonCursor`, `Json` |
+| `era.data` | `csv.era`, `http_codec.era`, `ini.era`, `json.era`, `toml.era`, `xml.era` | Pure-ERA codecs (`http_codec.era` added to `edk-release.json` 2026-12-31) |
 | `era.logging` | `logging.era` | `LogLevel`, `Logger` |
 | `era.security` | `security.era` | `Hash`, `Base64`, `Uuid`, `SecureRandom` |
+
+> **Note:** As of 2026-12-31, `stdlib/` and `edk/modules/` declare **80 unique concrete `type`s** (**0 `interface`**, **0 `abstract`**). The compiler already parses `interface`, `abstract`, `extends`, and `implements` (OOP Phases A–C); adopting them across core libraries remains planned work. The 9 extra `stdlib/` modules (`cli`, `graph`, `itertools`, `matrix`, `path`, `stats`, `test`, `text`, `validate`) remain outside `edk/edk-release.json` pending owner packaging approval.
 
 ### 2.3 Compiler Built-in Wrapper & Value Helpers
 Implemented directly in `compiler/m1/sema/SemanticAnalyzer.Builtins.cs`:
