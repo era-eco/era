@@ -327,3 +327,6 @@ The product owner authorized fixing and releasing 0.3.0 beta. All three platform
 Commit 4796db8 restores the full release workflow on preview-0.2 after the temporary macOS-only workflow was merged. Product sources match 9dbaa32. Automated tag releases now start as draft prereleases. Default-branch CI passed in run 53037771368. Earlier native runtime, loader and fuzz results remain applicable because runtime sources are unchanged.
 
 The public beta remains an evaluation release. Signing and notarization are unverified. Cosmos Central publication and the experimental HTTP/ICA/Forge work remain separate. Rust remains deferred. Supersedes the earlier queued macOS status and instruction to withhold publication pending owner authorization.
+
+Published [ERA 0.3.0 Beta](https://github.com/era-eco/era/releases/tag/beta-0.3.0) at 2026-12-31 21:10:29 UTC. Confirmed public prerelease status and eight uploaded files, including seven tested packages and SHA-256 manifest. Tag beta-0.3.0 targets the tested 9dbaa32 source. Website deployment and Cosmos Central publication remain separate.
+
