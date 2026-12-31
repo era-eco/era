@@ -319,3 +319,11 @@ Follow the disciplined sequence in [Framework/cosmos_central_and_era_forge_plan.
 3. **Lock `"num"` → `num.numpy` and clarify `"tensor"`** (`dl.tensorflow` vs `dl.torch` vs tensor bundle)?
 4. **Choose ERA Forge schema format** (`forge.json` recommended first, vs `forge.toml` / `forge.yaml`) and approve the `.erab` HTTP listener/DB boundary when ready for Phase 4 Step 3.
 5. **Trial scope** — choose whether to prioritize repeat use of the weekly report before further package expansion. Publication, version changes and release timing remain separate decisions.
+
+## Authorized 0.3.0 beta release verification
+
+The product owner authorized fixing and releasing 0.3.0 beta. All three platform packaging jobs passed in https://github.com/era-eco/era/actions/runs/53037483368 on source 9dbaa32d153ac94782223b65c4cc648efa914da4. Windows x64, Linux x64 and macOS ARM64 archives and installers passed their workflow checks. The seven assets must match the job digests before publication as the beta-0.3.0 prerelease.
+
+Commit 4796db8 restores the full release workflow on preview-0.2 after the temporary macOS-only workflow was merged. Product sources match 9dbaa32. Automated tag releases now start as draft prereleases. Default-branch CI passed in run 53037771368. Earlier native runtime, loader and fuzz results remain applicable because runtime sources are unchanged.
+
+The public beta remains an evaluation release. Signing and notarization are unverified. Cosmos Central publication and the experimental HTTP/ICA/Forge work remain separate. Rust remains deferred. Supersedes the earlier queued macOS status and instruction to withhold publication pending owner authorization.
