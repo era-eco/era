@@ -22,7 +22,9 @@ Local Release verification passed 265 .NET tests, 261 Windows PowerShell tests, 
 
 Keep the experimental listener, ICA Docker setup, Forge CLI and dependent site changes outside the freeze. They introduce additional VM entry points and network behavior. Review request limits, resource cleanup, generated project compatibility and container tests separately.
 
-Verify all three packaged targets and record the tested revision and digests before owner review. A branch dry run does not publish a release. The owner retains the publication decision.
+The [first dry run](https://github.com/era-eco/era/actions/runs/52985396878) caught a missing EDK path in the Windows source launchers when compiling the CSV trial outside the checkout. Both launchers now default to the adjacent EDK and standard library while respecting overrides. The same strict check passed in an isolated temporary project. Repeat the three-platform dry run before owner review.
+
+The local packaged language server and seven CSV checks passed. Two local Cosmos packs produced identical catalogs and checksums. All 44 aliases, 21 archive installs and frozen offline syncs passed. No registry or runtime release was published.
 
 **First priority** — validate a recurring CSV report with new developers. The [engineering review](docs/decisions/ERA_ENGINEERING_REVIEW_2026-12-30.md) proposes measuring whether people can install ERA, produce a correct report, diagnose a bad row and independently adapt the program for a second week. January 1 is a public beta target. The [stable 1.0 release](docs/decisions/RELEASE_1_0_PLAN_2026-12-27.md) remains a separate owner decision. There is no completed participant scorecard in this checkout.
 
