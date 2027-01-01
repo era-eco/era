@@ -27,6 +27,8 @@ $SourceGlobs = @(
     (Join-Path $RepoRoot 'vm\BuiltinPrint.cs'),
     (Join-Path $RepoRoot 'vm\VirtualMachine.cs'),
     (Join-Path $RepoRoot 'vm\CallFrame.cs'),
+    (Join-Path $RepoRoot 'vm\EraHttpServer.cs'),
+    (Join-Path $RepoRoot 'vm\EraForgeCli.cs'),
     (Join-Path $RepoRoot 'compiler\m1\lexer\*.cs'),
     (Join-Path $RepoRoot 'compiler\m1\parser\*.cs'),
     (Join-Path $RepoRoot 'compiler\m1\sema\*.cs'),

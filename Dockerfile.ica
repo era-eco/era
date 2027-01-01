@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+# Builds and runs the ERA ICA (ica/0.1) reference HTTP server on port 8080.
+# Build from the repository root:
+#   docker build -f Dockerfile.ica -t era-ica-server:0.3.0 .
+#   docker run --rm -p 127.0.0.1:8080:8080 era-ica-server:0.3.0
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+RUN apt-get update && apt-get install -y --no-install-recommends cmake gcc libc6-dev make
+
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
+    DOTNET_NOLOGO=1
+
+COPY . .
+
+RUN dotnet build Era.sln --configuration Release \
+    && chmod +x scripts/package.sh \
+    && bash scripts/package.sh /opt/era --configuration Release
+
+FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
+WORKDIR /app
+
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    ERA_HOME=/opt/era \
+    ERA_EDK_DIR=/opt/era/edk \
+    ERA_STDLIB_DIR=/opt/era/stdlib \
+    PATH="/opt/era:${PATH}" \
+    HOST=0.0.0.0 \
+    PORT=8080
+
+COPY --from=build /opt/era /opt/era
+COPY examples/ica_server.era /app/ica_server.era
+
+RUN chmod +x /opt/era/era /opt/era/erac \
+    && era load router --offline \
+    && erac --check --strict /app/ica_server.era \
+    && era build /app/ica_server.era -o /app/ica_server.erab
+
+EXPOSE 8080
+
+CMD ["era", "serve", "/app/ica_server.erab", "--host", "0.0.0.0", "--port", "8080"]

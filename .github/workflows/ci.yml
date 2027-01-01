@@ -85,3 +85,46 @@ jobs:
 
       - name: Benchmark smoke check (Linux)
         run: bash benchmarks/run_benchmarks.sh --warmups 1 --runs 1 --no-build
+
+  docker-smoke:
+    name: Docker Build & ICA HTTP Smoke (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build ERA runtime image
+        run: docker build -t era-runtime:0.3.0 .
+
+      - name: Verify era forge CLI inside container
+        run: |
+          docker run --rm --entrypoint bash era-runtime:0.3.0 -c '
+            set -euo pipefail
+            mkdir -p /tmp/svc && cd /tmp/svc
+            era forge init --name demo-orders --ica
+            era forge validate
+            era forge diff
+            era forge generate
+            era forge check
+          '
+
+      - name: Build and smoke-test ICA HTTP server in Docker
+        run: |
+          set -euo pipefail
+          docker build -f Dockerfile.ica -t era-ica-server:0.3.0 .
+          docker run -d --name ica-smoke -p 127.0.0.1:18080:8080 era-ica-server:0.3.0
+          trap 'docker logs ica-smoke || true; docker rm -f ica-smoke || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18080/health >/dev/null; then break; fi
+            sleep 0.5
+          done
+          curl -sf http://127.0.0.1:18080/health | grep -q '"status":"ok"'
+          curl -sf http://127.0.0.1:18080/ica/intents | grep -q '"protocol":"ica/0.1"'
+          PV_JSON="$(curl -sf -X POST http://127.0.0.1:18080/ica/preview -H 'Content-Type: application/json' -d '{}')"
+          echo "preview=$PV_JSON"
+          echo "$PV_JSON" | grep -q '"status":"awaiting_approval"'
+          PV_ID="$(echo "$PV_JSON" | node -e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).preview_id)")"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/ica/commit -H 'Content-Type: application/json' -d "{\"preview_id\":\"$PV_ID\",\"idempotency_key\":\"idem_1\"}")" = "403"
+          curl -sf -X POST http://127.0.0.1:18080/ica/approve -H 'Content-Type: application/json' -d "{\"preview_id\":\"$PV_ID\"}" | grep -q '"status":"approved"'
+          curl -sf -X POST http://127.0.0.1:18080/ica/commit -H 'Content-Type: application/json' -d "{\"preview_id\":\"$PV_ID\",\"idempotency_key\":\"idem_1\"}" | grep -q '"status":"committed"'
+          curl -sf http://127.0.0.1:18080/ica/receipts/idem_1 | grep -q '"cancelled_order":"ord_1042"'

@@ -382,6 +382,7 @@ namespace Era.M1.Vm
         private readonly long _maxExecutionSteps;
         private readonly GcHeap _heap;
         private readonly VmProfiler _profiler;
+        private readonly List<EraValue> _pinnedRoots = new List<EraValue>();
         private CosmosRuntimePolicy _cosmosPolicy;
         private NebulaBridgeRegistry _nebulaBridge;
         private Dictionary<long, int> _nebulaHandleOwners;
@@ -492,6 +493,129 @@ namespace Era.M1.Vm
             get { return _profiler; }
         }
 
+        public void DisposeResources()
+        {
+            _pinnedRoots.Clear();
+            CleanupNebulaResources();
+        }
+
+        public void ValidateModule()
+        {
+            ErabValidator.Validate(_module);
+        }
+
+        public int FindFunctionIndex(string name)
+        {
+            if (string.IsNullOrEmpty(name) || _module.Functions == null || _module.Symbols == null)
+            {
+                return -1;
+            }
+            int suffixMatch = -1;
+            int suffixCount = 0;
+            string dotSuffix = "." + name;
+            string colonSuffix = "::" + name;
+            string normalizedInput = name.Replace(".", "::");
+            for (int i = 0; i < _module.Functions.Count; i++)
+            {
+                FunctionEntry fn = _module.Functions[i];
+                if (fn == null || fn.NameSymIdx >= (uint)_module.Symbols.Count)
+                {
+                    continue;
+                }
+                string sym = _module.Symbols[(int)fn.NameSymIdx];
+                if (string.IsNullOrEmpty(sym))
+                {
+                    continue;
+                }
+                if (string.Equals(sym, name, StringComparison.Ordinal) ||
+                    string.Equals(sym, normalizedInput, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+                if (sym.EndsWith(colonSuffix, StringComparison.Ordinal) ||
+                    sym.EndsWith(dotSuffix, StringComparison.Ordinal))
+                {
+                    suffixMatch = i;
+                    suffixCount++;
+                }
+            }
+            return suffixCount == 1 ? suffixMatch : -1;
+        }
+
+        public FunctionEntry GetFunctionEntry(int funcIndex)
+        {
+            if (_module.Functions == null || funcIndex < 0 || funcIndex >= _module.Functions.Count)
+            {
+                return null;
+            }
+            return _module.Functions[funcIndex];
+        }
+
+        public EraValue InvokeInit(int funcIndex)
+        {
+            EraValue result = ExecuteFrame(funcIndex, new EraValue[0], true);
+            if (result.Kind == ValueKind.ObjectRef && result.ObjectId >= 0)
+            {
+                _pinnedRoots.Add(result);
+            }
+            return result;
+        }
+
+        public string InvokeHttpHandler(int funcIndex, bool hasState, EraValue stateArg, string method, string path, string body)
+        {
+            int argCount = hasState ? 4 : 3;
+            List<EraValue> rootsForAlloc = new List<EraValue>(4);
+            RootScanner allocScanner = delegate(RootVisitor visit)
+            {
+                for (int i = 0; i < _pinnedRoots.Count; i++)
+                {
+                    EraValue p = _pinnedRoots[i];
+                    if (p.Kind == ValueKind.ObjectRef && p.ObjectId >= 0)
+                    {
+                        visit(p);
+                    }
+                }
+                for (int i = 0; i < rootsForAlloc.Count; i++)
+                {
+                    EraValue r = rootsForAlloc[i];
+                    if (r.Kind == ValueKind.ObjectRef && r.ObjectId >= 0)
+                    {
+                        visit(r);
+                    }
+                }
+            };
+            int mId = _heap.AllocateString(method ?? string.Empty, allocScanner);
+            EraValue mVal = EraValue.FromObject(mId);
+            rootsForAlloc.Add(mVal);
+            int pId = _heap.AllocateString(path ?? string.Empty, allocScanner);
+            EraValue pVal = EraValue.FromObject(pId);
+            rootsForAlloc.Add(pVal);
+            int bId = _heap.AllocateString(body ?? string.Empty, allocScanner);
+            EraValue bVal = EraValue.FromObject(bId);
+            rootsForAlloc.Add(bVal);
+
+            EraValue[] args = new EraValue[argCount];
+            int idx = 0;
+            if (hasState)
+            {
+                args[idx++] = stateArg;
+            }
+            args[idx++] = mVal;
+            args[idx++] = pVal;
+            args[idx++] = bVal;
+
+            EraValue ret = ExecuteFrame(funcIndex, args, true);
+            if (ret.Kind == ValueKind.ObjectRef && !ret.IsNull)
+            {
+                EraStringObj sObj;
+                if (_heap.TryGetManaged<EraStringObj>(ret.ObjectId, out sObj))
+                {
+                    return sObj.Value;
+                }
+            }
+            throw new VmRuntimeException("HTTP handler must return a non-null String.");
+        }
+
         public void Execute()
         {
             ErabValidator.Validate(_module);
@@ -505,6 +629,11 @@ namespace Era.M1.Vm
 
         private void ExecuteCore()
         {
+            ExecuteFrame(_module.EntryFuncIndex, null, false);
+        }
+
+        private EraValue ExecuteFrame(int entryFuncIndex, EraValue[] initialArgs, bool keepResourcesAlive)
+        {
             List<ConstantEntry> constants = _module.Constants;
             List<FunctionEntry> functions = _module.Functions;
             List<Instruction> instructions = _module.Instructions;
@@ -514,17 +643,17 @@ namespace Era.M1.Vm
                 throw new VmRuntimeException("Module contains uninitialized section list.");
             }
 
-            if (_module.EntryFuncIndex == -1)
+            if (entryFuncIndex == -1)
             {
-                return;
+                return EraValue.Void();
             }
 
-            if (_module.EntryFuncIndex < -1 || _module.EntryFuncIndex >= functions.Count)
+            if (entryFuncIndex < -1 || entryFuncIndex >= functions.Count)
             {
                 throw new VmRuntimeException("EntryFuncIndex is out of range.");
             }
 
-            FunctionEntry entryFunc = functions[_module.EntryFuncIndex];
+            FunctionEntry entryFunc = functions[entryFuncIndex];
             if (entryFunc == null)
             {
                 throw new VmRuntimeException("Entry function entry is null.");
@@ -544,14 +673,26 @@ namespace Era.M1.Vm
             bool hasLineTable = _module.MinorVersion >= ErabModule.V16MinorVersion && _module.LineTables != null && _module.LineTables.Count > 0;
             bool hasCatchableHandlers = isV14 && _module.ExceptionHandlers != null && _module.ExceptionHandlers.Count > 0;
             List<CallFrame> frames = new List<CallFrame>(64);
-            frames.Add(new CallFrame(_module.EntryFuncIndex, entryFunc, 0, false));
-            if (_module.EntryFuncIndex >= 0 && _module.EntryFuncIndex < _profiler.FunctionCalls.Length)
+            CallFrame entryFrame = new CallFrame(entryFuncIndex, entryFunc, 0, false);
+            if (initialArgs != null)
             {
-                _profiler.FunctionCalls[_module.EntryFuncIndex]++;
+                if (initialArgs.Length > entryFrame.Registers.Length)
+                {
+                    throw new VmRuntimeException("Argument count exceeds entry function register count.");
+                }
+                for (int ai = 0; ai < initialArgs.Length; ai++)
+                {
+                    entryFrame.Registers[ai] = initialArgs[ai];
+                }
+            }
+            frames.Add(entryFrame);
+            if (entryFuncIndex >= 0 && entryFuncIndex < _profiler.FunctionCalls.Length)
+            {
+                _profiler.FunctionCalls[entryFuncIndex]++;
             }
             RootScanner rootScanner = delegate(RootVisitor visit)
             {
-                ScanRoots(frames, visit);
+                ScanRoots(frames, _pinnedRoots, visit);
             };
             long steps = 0;
 
@@ -876,7 +1017,7 @@ namespace Era.M1.Vm
                             popped.ClearRegisters();
                             frames.RemoveAt(frames.Count - 1);
 
-                            if (frames.Count == 0) return;
+                            if (frames.Count == 0) return retVal;
 
                             if (popped.HasReturnRegister && ins.Aux == 1)
                             {
@@ -1657,7 +1798,7 @@ namespace Era.M1.Vm
                         break;
 
                     case Opcode.HALT:
-                        return;
+                        return EraValue.Void();
 
                     default:
                         throw new VmRuntimeException("Unknown opcode.");
@@ -1693,8 +1834,12 @@ namespace Era.M1.Vm
             }
             finally
             {
-                CleanupNebulaResources();
+                if (!keepResourcesAlive)
+                {
+                    CleanupNebulaResources();
+                }
             }
+            return EraValue.Void();
         }
 
         private static ValueKind GetExpectedArgKind(FunctionEntry callee, int index)
@@ -2066,8 +2211,19 @@ namespace Era.M1.Vm
             return "<object#" + value.ObjectId + ">";
         }
 
-        private static void ScanRoots(List<CallFrame> frames, RootVisitor visit)
+        private static void ScanRoots(List<CallFrame> frames, List<EraValue> pinnedRoots, RootVisitor visit)
         {
+            if (pinnedRoots != null)
+            {
+                for (int p = 0; p < pinnedRoots.Count; p++)
+                {
+                    EraValue pv = pinnedRoots[p];
+                    if (pv.Kind == ValueKind.ObjectRef && pv.ObjectId >= 0)
+                    {
+                        visit(pv);
+                    }
+                }
+            }
             for (int f = 0; f < frames.Count; f++)
             {
                 EraValue[] frameRegs = frames[f].Registers;

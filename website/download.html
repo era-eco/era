@@ -3,13 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Download ERA for Desktops — AISDOP</title>
+  <title>Download ERA — AISDOP</title>
   <meta name="description" content="Download the ERA Development Kit (EDK) single-file installer for Windows (.exe), macOS (.pkg), or Linux (.deb), published by AISDOP.">
-  <meta name="theme-color" content="#F3EEE3">
+  <meta name="theme-color" content="#FFFFFF">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/era-logo-32.png">
   <link rel="apple-touch-icon" href="assets/era-logo-128.png">
   <link rel="stylesheet" href="styles.css">
-  <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -17,7 +16,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html">
-        <img src="assets/era-logo-48.png" alt="" width="38" height="38">
+        <img src="assets/era-logo-48.png" alt="" width="24" height="24">
         <span class="brand-name">ERA</span>
       </a>
       <nav class="site-nav" aria-label="Main">
@@ -33,44 +32,17 @@
   </header>
 
   <main id="main">
-    <section class="hero hero-home hero-page">
-      <div class="container hero-inner">
-        <div class="reveal">
-          <h1>Download ERA for Desktops<span class="dot">.</span></h1>
-          <p class="lead">One single-file setup installer with the compiler (<code>erac</code>), virtual machine (<code>era</code>), Guardian static analyzer, 5 Core EDK modules, and editor tools. Configures <code>PATH</code> automatically and cleans up completely on uninstall.</p>
-          <p class="hero-meta">Developer beta &middot; Version 0.3.0 &middot; Publisher: <strong>AISDOP</strong> &middot; License: Apache 2.0</p>
-        </div>
-
-        <div class="hero-visual reveal" aria-hidden="true">
-          <svg viewBox="0 0 520 420" role="presentation">
-            <defs>
-              <radialGradient id="glow-dl" cx="50%" cy="50%" r="50%">
-                <stop offset="0" stop-color="#D9541E" stop-opacity=".34"/>
-                <stop offset="1" stop-color="#D9541E" stop-opacity="0"/>
-              </radialGradient>
-            </defs>
-            <ellipse cx="260" cy="300" rx="220" ry="90" fill="url(#glow-dl)"/>
-            <g fill="none" stroke="#111111" stroke-width="1.2">
-              <ellipse cx="260" cy="320" rx="236" ry="62" opacity=".5"/>
-              <ellipse cx="260" cy="320" rx="170" ry="44" opacity=".4"/>
-            </g>
-            <rect x="150" y="96" width="220" height="210" rx="28" fill="#111111"/>
-            <rect x="150" y="96" width="220" height="56" rx="28" fill="#1C1B19"/>
-            <rect x="150" y="128" width="220" height="24" fill="#1C1B19"/>
-            <circle cx="182" cy="124" r="6" fill="#D9541E"/><circle cx="202" cy="124" r="6" fill="#3A3833"/><circle cx="222" cy="124" r="6" fill="#3A3833"/>
-            <circle cx="260" cy="226" r="52" fill="#D9541E"/>
-            <path d="M260 196v52m-22-22 22 22 22-22" stroke="#111111" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="30" cy="330" r="9" fill="#111111"/>
-            <circle cx="462" cy="296" r="7" fill="#D9541E"/>
-            <path d="M24 320 A236 62 0 0 0 496 320" fill="none" stroke="#111111" stroke-width="1.2" opacity=".5"/>
-          </svg>
-        </div>
+    <section class="hero">
+      <div class="container">
+        <h1>Download ERA</h1>
+        <p class="lead">Single-file installers bundle the compiler (<code>erac</code>), virtual machine (<code>era</code>), Guardian static analyzer, 5 Core EDK modules, and editor tools. Each installer configures <code>PATH</code> automatically and supports clean uninstall.</p>
+        <p class="meta">Version 0.3.0 &middot; Release date: December 28, 2026 &middot; Publisher: <strong>AISDOP</strong> &middot; License: Apache 2.0</p>
       </div>
     </section>
 
-    <section class="section" style="padding-top:24px">
+    <section class="section">
       <div class="container">
-        <div class="dl-panel reveal" id="era-download-center">
+        <div class="dl-panel" id="era-download-center">
           <div class="dl-tabs" role="tablist" aria-label="Operating System">
             <button type="button" class="dl-tab" role="tab" data-os-tab="windows" aria-selected="true">Windows (x64)</button>
             <button type="button" class="dl-tab" role="tab" data-os-tab="macos" aria-selected="false">macOS (Apple Silicon)</button>
@@ -79,7 +51,7 @@
 
           <div class="dl-grid">
             <div>
-              <span class="dl-badge" id="dl-os-badge">Recommended for Windows (64-bit)</span>
+              <p class="dl-label" id="dl-os-badge">Recommended for Windows (64-bit)</p>
               <h2 class="dl-title" id="dl-os-title">ERA Development Kit 0.3.0 for Windows</h2>
               <p class="dl-desc" id="dl-os-desc">Single-file graphical setup wizard. Automatically configures User PATH and ERA_EDK_DIR, adds the ERA UDE desktop shortcut, optionally installs the VS Code extension, and registers clean one-click Uninstall in Windows Settings.</p>
 
@@ -100,7 +72,7 @@
                   <dt>Runtime Engine</dt>
                   <dd id="dl-os-runtime">Managed EVM (.NET 10 self-contained) + Local UDE</dd>
                 </div>
-                <div style="grid-column: 1 / -1">
+                <div class="dl-specs-full">
                   <dt>Automatic Clean Uninstall</dt>
                   <dd id="dl-os-uninstall">Windows Settings &rarr; Apps &rarr; Installed Apps &rarr; ERA Development Kit (EDK) &rarr; Uninstall</dd>
                 </div>
@@ -108,66 +80,72 @@
             </div>
 
             <div class="dl-cta-box">
-              <a class="btn btn-primary" id="dl-primary-btn" data-dl-trigger href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-windows-x64-setup.exe">Download Windows Setup</a>
+              <a class="btn btn-primary" id="dl-primary-btn" data-dl-trigger href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-windows-x64-setup.exe">Download ERA Setup for Windows (.exe)</a>
               <a class="dl-alt-link" id="dl-portable-link" data-dl-trigger href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-win-x64.zip">Portable archive: era-0.3.0-win-x64.zip</a>
-              <p class="dl-legal">By downloading ERA Development Kit (EDK), you receive software distributed by <strong>AISDOP</strong> under the <a href="docs.html#license">Apache License 2.0</a>.</p>
+              <p class="dl-legal">Distributed by <strong>AISDOP</strong> under the <a href="docs.html#license">Apache License 2.0</a>.</p>
 
-              <div class="dl-notice open"><h4>ERA 0.3.0 beta is available</h4><p>Read the <a href="https://github.com/era-eco/era/releases/tag/beta-0.3.0">release notes</a> and verify your download against <a href="https://github.com/era-eco/era/releases/download/beta-0.3.0/checksums-sha256.txt">SHA-256 checksums</a>. This beta is for evaluation. Installer signing and Apple notarization are unverified.</p></div>
+              <div class="dl-notice open" id="dl-trial-notice">
+                <h4>ERA 0.3.0 beta is available</h4>
+                <p>Read the <a href="https://github.com/era-eco/era/releases/tag/beta-0.3.0">release notes</a> and verify your download against <a href="https://github.com/era-eco/era/releases/download/beta-0.3.0/checksums-sha256.txt">SHA-256 checksums</a>. This beta is for evaluation. Installer signing and Apple notarization are unverified.</p>
+                <a class="btn btn-primary" href="https://github.com/era-eco/era/releases/tag/beta-0.3.0">View Release &amp; Checksums</a>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section section-alt" id="all-platforms">
+    <section class="section" id="all-platforms">
       <div class="container">
-        <h2 class="reveal">All ERA 0.3.0 Desktop Packages. <span class="soft">Native single-file installers and zero-admin portable bundles.</span></h2>
-        <div class="table-wrap reveal" style="margin-top:32px">
+        <h2>All ERA 0.3.0 packages</h2>
+        <p class="section-intro">Native single-file installers and zero-admin portable bundles for each supported platform.</p>
+
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th scope="col">Platform</th>
                 <th scope="col">Format</th>
                 <th scope="col">Package Filename</th>
-                <th scope="col">PATH &amp; Uninstall Behavior</th>
+                <th scope="col">PATH &amp; Uninstall</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><strong>Windows x64</strong> (10 / 11)</td>
-                <td>Desktop Setup Wizard (Recommended)</td>
+                <td>Setup Wizard (Recommended)</td>
                 <td><a href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-windows-x64-setup.exe" data-dl-trigger data-dl-file="era-0.3.0-windows-x64-setup.exe"><code>era-0.3.0-windows-x64-setup.exe</code></a></td>
-                <td>Adds <code>bin</code> to User <code>PATH</code>, sets <code>ERA_EDK_DIR</code>, associates <code>.era</code> icon, installs VS Code extension, and removes <code>PATH</code> automatically via <strong>Settings &rarr; Installed Apps &rarr; Uninstall</strong>.</td>
+                <td>Adds <code>bin</code> to User <code>PATH</code>, sets <code>ERA_EDK_DIR</code>, associates <code>.era</code> icon, installs VS Code extension, and removes <code>PATH</code> via <strong>Settings &rarr; Installed Apps &rarr; Uninstall</strong>.</td>
               </tr>
               <tr>
                 <td><strong>Windows x64</strong> (Portable / Smart App Control)</td>
                 <td>Self-Contained ZIP + <code>setup.cmd</code></td>
                 <td><a href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-win-x64.zip" data-dl-trigger data-dl-file="era-0.3.0-win-x64.zip"><code>era-0.3.0-win-x64.zip</code></a></td>
-                <td>Extract and double-click <code>setup.cmd</code>. Includes automatic Smart App Control fallback and <code>uninstall.cmd</code>.</td>
+                <td>Extract and run <code>setup.cmd</code>. Includes Smart App Control fallback and <code>uninstall.cmd</code>.</td>
               </tr>
               <tr>
                 <td><strong>macOS</strong> (Apple Silicon M1–M4)</td>
-                <td>macOS Installer Package (Recommended)</td>
+                <td>Installer Package (Recommended)</td>
                 <td><a href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-macos-arm64.pkg" data-dl-trigger data-dl-file="era-0.3.0-macos-arm64.pkg"><code>era-0.3.0-macos-arm64.pkg</code></a></td>
-                <td>Installs to <code>/usr/local/era</code> with native C11 <code>era-c</code> + offline OpenBLAS and registers <code>/etc/paths.d/era</code> globally. Clean removal via <code>/usr/local/era/uninstall-pkg.sh</code>.</td>
+                <td>Installs to <code>/usr/local/era</code> with native C11 <code>era-c</code> + offline OpenBLAS and registers <code>/etc/paths.d/era</code>. Uninstall via <code>/usr/local/era/uninstall-pkg.sh</code>.</td>
               </tr>
               <tr>
                 <td><strong>macOS</strong> (Apple Silicon Portable)</td>
                 <td>Tarball + <code>./setup.sh</code></td>
                 <td><a href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-osx-arm64.tar.gz" data-dl-trigger data-dl-file="era-0.3.0-osx-arm64.tar.gz"><code>era-0.3.0-osx-arm64.tar.gz</code></a></td>
-                <td>Zero-<code>sudo</code> per-user install to <code>~/.era</code>; clears quarantine and updates <code>~/.zshrc</code>. Clean removal via <code>~/.era/uninstall.sh</code>.</td>
+                <td>Zero-<code>sudo</code> per-user install to <code>~/.era</code>; clears quarantine and updates <code>~/.zshrc</code>. Uninstall via <code>~/.era/uninstall.sh</code>.</td>
               </tr>
               <tr>
                 <td><strong>Linux x64</strong> (Debian / Ubuntu)</td>
                 <td>Debian Package (Recommended)</td>
                 <td><a href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-linux-amd64.deb" data-dl-trigger data-dl-file="era-0.3.0-linux-amd64.deb"><code>era-0.3.0-linux-amd64.deb</code></a></td>
-                <td><code>sudo apt install ./era-0.3.0-linux-amd64.deb</code> symlinks <code>/usr/bin/era</code> &amp; <code>/usr/bin/erac</code> with offline OpenBLAS. Clean removal via <code>sudo apt remove era-edk</code>.</td>
+                <td><code>sudo apt install ./era-0.3.0-linux-amd64.deb</code> links <code>/usr/bin/era</code> and <code>/usr/bin/erac</code> with offline OpenBLAS. Uninstall via <code>sudo apt remove era-edk</code>.</td>
               </tr>
               <tr>
                 <td><strong>Linux x64</strong> (Any Distro Portable)</td>
                 <td>Tarball + <code>./setup.sh</code></td>
                 <td><a href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-0.3.0-linux-x64.tar.gz" data-dl-trigger data-dl-file="era-0.3.0-linux-x64.tar.gz"><code>era-0.3.0-linux-x64.tar.gz</code></a></td>
-                <td>Zero-<code>sudo</code> per-user install to <code>~/.era</code> with offline OpenBLAS. Clean removal via <code>~/.era/uninstall.sh</code>.</td>
+                <td>Zero-<code>sudo</code> per-user install to <code>~/.era</code> with offline OpenBLAS. Uninstall via <code>~/.era/uninstall.sh</code>.</td>
               </tr>
             </tbody>
           </table>
@@ -177,60 +155,57 @@
 
     <section class="section" id="vscode">
       <div class="container">
-        <div class="dl-panel reveal" style="background:var(--black); color:var(--on-black); border-color:var(--black-line)">
-          <div class="dl-grid">
-            <div>
-              <span class="tag">Direct Download &middot; 36 KB</span>
-              <h2 style="margin:0 0 12px; color:var(--on-black)">ERA Extension for Visual Studio Code</h2>
-              <p style="color:var(--on-black-muted); margin:0 0 18px">Syntax highlighting, custom <code>.era</code> file icons, outline symbols, go-to-definition into Core EDK modules, and live Guardian static diagnostics via <code>era-lsp</code>. (Also bundled automatically inside the Windows <code>setup.exe</code> installer.)</p>
-              <pre><code>code --install-extension era-language-ude-0.3.0.vsix</code></pre>
-            </div>
-            <div class="dl-cta-box" style="background:var(--black-raised); border-color:var(--black-line)">
-              <a class="btn" style="background:var(--orange); color:var(--black)" href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-language-ude-0.3.0.vsix" download>Download VS Code Extension (.vsix)</a>
-              <p class="dl-legal" style="color:var(--on-black-muted)">Publisher: <strong>aisdop</strong> &middot; Compatible with VS Code 1.80+ on Windows, macOS, and Linux.</p>
-            </div>
+        <div class="row-box">
+          <div>
+            <p class="dl-label">Direct Download &middot; 36 KB</p>
+            <h2>VS Code extension</h2>
+            <p>Syntax highlighting, custom <code>.era</code> file icons, outline symbols, go-to-definition into Core EDK modules, and live Guardian static diagnostics via <code>era-lsp</code>. Also bundled inside the Windows <code>setup.exe</code> installer.</p>
+            <pre><code>code --install-extension era-language-ude-0.3.0.vsix</code></pre>
+          </div>
+          <div class="dl-cta-box">
+            <a class="btn btn-primary" href="https://github.com/era-eco/era/releases/download/beta-0.3.0/era-language-ude-0.3.0.vsix" download>Download .vsix extension</a>
+            <p class="dl-legal">Publisher: <strong>aisdop</strong> &middot; VS Code 1.80+ on Windows, macOS, and Linux.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section section-alt" id="install">
+    <section class="section" id="install">
       <div class="container">
-        <h2 class="reveal">First Run &amp; Common Questions. <span class="soft">Everything works right after setup.</span></h2>
-        <ol class="steps-cards reveal-group" style="margin-top:40px">
+        <h2>First run and common questions</h2>
+        <ol class="steps-list">
           <li>
-            <strong>Run Setup &amp; Restart Open Editors Once.</strong>
-            <p style="color:var(--ink-muted); margin:8px 0 0">Apps like Visual Studio Code read <code>PATH</code> only when they start. If VS Code was already open while you ran Setup, <strong>close and reopen VS Code once</strong> (or refresh your active PowerShell session below):</p>
+            <strong>Run setup and restart open editors once.</strong>
+            <p>Applications like Visual Studio Code read <code>PATH</code> only when they start. If VS Code was already open when you ran setup, close and reopen it once, or refresh your active PowerShell session:</p>
             <pre><code>$env:Path = [Environment]::GetEnvironmentVariable("Path","User") + ";" + [Environment]::GetEnvironmentVariable("Path","Machine")
 era --version</code></pre>
           </li>
           <li>
-            <strong>Compile &amp; Run Your First Program.</strong>
-            <p style="color:var(--ink-muted); margin:8px 0 0">Wrap text literals in double quotes <code>"..."</code>, then compile with <code>erac</code> and run with <code>era</code> (or run directly in one command):</p>
+            <strong>Compile and run your first program.</strong>
+            <p>Save the code below as <code>hello.era</code>, compile with <code>erac</code>, and run with <code>era</code>:</p>
             <pre><code><span class="c">// hello.era</span>
 <span class="k">function</span> main {
     <span class="k">print</span> <span class="s">"Hello, ERA!"</span>;
 }</code></pre>
-            <pre><code>erac hello.era         <span class="c"># compiles hello.era -> hello.erab</span>
+            <pre><code>erac hello.era         <span class="c"># compiles hello.era -&gt; hello.erab</span>
 era hello              <span class="c"># runs hello.erab (or run directly: era hello.era)</span></code></pre>
           </li>
           <li>
-            <strong>Windows SmartScreen ("Unknown publisher") Note.</strong>
-            <p style="color:var(--ink-muted); margin:8px 0 0">ERA binaries carry <strong>AISDOP</strong> product metadata. While AISDOP's RSA code-signing certificate enrollment completes for the public 1.0 launch, Windows SmartScreen may show a blue prompt on first launch: click <strong>More info &rarr; Run anyway</strong> (or use the portable <code>.zip</code>).</p>
+            <strong>Windows SmartScreen note.</strong>
+            <p>ERA binaries carry <strong>AISDOP</strong> product metadata. While open-source RSA code-signing enrollment completes for the public <code>1.0.0</code> release, Windows SmartScreen may show an "Unknown publisher" prompt on first launch. Click <strong>More info &rarr; Run anyway</strong>, or use the portable <code>.zip</code>.</p>
           </li>
           <li>
-            <strong>One-Click Clean Uninstall.</strong>
-            <p style="color:var(--ink-muted); margin:8px 0 0">Uninstalling ERA from <strong>Windows Settings &rarr; Installed Apps</strong> (or <code>sudo apt remove era-edk</code> on Linux / <code>uninstall-pkg.sh</code> on macOS) automatically removes ERA's <code>bin</code> entry from your <code>PATH</code>, clears <code>ERA_EDK_DIR</code>, and deletes all installed files.</p>
+            <strong>Clean uninstall.</strong>
+            <p>Removing ERA from <strong>Windows Settings &rarr; Installed Apps</strong> (or <code>sudo apt remove era-edk</code> on Linux / <code>/usr/local/era/uninstall-pkg.sh</code> on macOS) removes ERA's <code>PATH</code> entry, clears <code>ERA_EDK_DIR</code>, and deletes installed files.</p>
           </li>
         </ol>
-        <p style="margin-top:28px"><a class="chev" href="docs.html">Read the complete ERA Documentation &amp; Language Reference</a></p>
+        <p style="margin-top:20px"><a href="docs.html">Read the complete ERA documentation</a></p>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="container">
-      <p class="footer-word" aria-hidden="true">ERA<span>.</span></p>
       <div class="footer-grid">
         <div>
           <h4>ERA</h4>
@@ -244,7 +219,7 @@ era hello              <span class="c"># runs hello.erab (or run directly: era h
           <h4>Documentation</h4>
           <ul>
             <li><a href="docs.html#install">Installation guide</a></li>
-            <li><a href="docs.html#language">Beginner's guide</a></li>
+            <li><a href="docs.html#language">Language basics</a></li>
             <li><a href="docs.html#stdlib">Standard library &amp; EDK</a></li>
           </ul>
         </div>

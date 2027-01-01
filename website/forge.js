@@ -385,6 +385,15 @@
         modelLines.push('');
       });
       modelLines.push('type ' + capitalize(sanitizeIdent(slug, 'Service')) + 'Main {');
+      if (useRouter) {
+        modelLines.push('    static function handleHttp using String method, String path and String body returns String {');
+        modelLines.push('        RouterApp app = Router.app("' + slug + '", "1");');
+        modelLines.push('        app.getFn("/health", (req) => Router.okJson("{\\"status\\":\\"ok\\",\\"service\\":\\"' + slug + '\\"}"));');
+        modelLines.push('        app.getFn("/", (req) => Router.okJson("{\\"service\\":\\"' + slug + '\\",\\"bodyBytes\\":" + body.length + "}"));');
+        modelLines.push('        return app.dispatch(method, path, body).toHttp11();');
+        modelLines.push('    }');
+        modelLines.push('');
+      }
       modelLines.push('    function main {');
       modelLines.push('        print "ERA Forge starter loaded: ' + slug + '";');
       if (useRouter) {
@@ -400,6 +409,55 @@
         path: root + 'src/services/main.era',
         displayPath: 'src/services/main.era',
         content: modelLines.join('\n')
+      });
+
+      var dockerLines = [
+        '# syntax=docker/dockerfile:1',
+        'ARG ERA_IMAGE=era-runtime:0.3.0',
+        'FROM ${ERA_IMAGE}',
+        'ENTRYPOINT ["era"]',
+        'WORKDIR /app',
+        'COPY . .'
+      ];
+      if (useRouter) {
+        dockerLines.push('RUN era load router --offline');
+        dockerLines.push('RUN erac --check --strict src/services/main.era && era build src/services/main.era -o /app/app.erab');
+        dockerLines.push('EXPOSE 8080');
+        dockerLines.push('CMD ["serve", "/app/app.erab", "--host", "0.0.0.0", "--port", "8080"]');
+      } else {
+        dockerLines.push('RUN erac --check --strict src/services/main.era && era build src/services/main.era -o /app/app.erab');
+        dockerLines.push('CMD ["/app/app.erab"]');
+      }
+      files.push({
+        path: root + 'Dockerfile',
+        displayPath: 'Dockerfile',
+        content: dockerLines.join('\n') + '\n'
+      });
+      files.push({
+        path: root + '.dockerignore',
+        displayPath: '.dockerignore',
+        content: '.git\n.forge\ndist/\nbuild/\n*.erab\n'
+      });
+      var composeLines = [
+        'services:',
+        '  ' + slug + ':',
+        '    build:',
+        '      context: .',
+        '      args:',
+        '        ERA_IMAGE: ${ERA_IMAGE:-era-runtime:0.3.0}'
+      ];
+      if (useRouter) {
+        composeLines.push('    ports:');
+        composeLines.push('      - "127.0.0.1:8080:8080"');
+        composeLines.push('    environment:');
+        composeLines.push('      HOST: "0.0.0.0"');
+        composeLines.push('      PORT: "8080"');
+      }
+      if (useRouter) { composeLines.push('    restart: unless-stopped'); }
+      files.push({
+        path: root + 'compose.yaml',
+        displayPath: 'compose.yaml',
+        content: composeLines.join('\n') + '\n'
       });
 
       // Optional Cosmos manifest hint for Nebula modules
@@ -579,7 +637,7 @@
       '',
       target === 'era' ? '## Run with the ERA source preview' : null,
       target === 'era' ? '\n```sh\n' + cosmosHint.join('\n') + '```\n' : null,
-      target === 'era' && useRouter ? 'ERA Router dispatches GET /health in process and prints 200. No server starts.\n' : null,
+      target === 'era' && useRouter ? 'Run `era run src/services/main.era` to exercise `GET /health` in process (prints `200`), or `era serve src/services/main.era --port 8080` / `docker compose up --build` to serve HTTP.\n' : null,
       '## Roadmap',
       '',
       '- **Planned:** Production HTTP listener, persistent database migrations, `forge diff` / `forge generate` CLI, and Java / Python code generators.',

@@ -1,0 +1,173 @@
+// ERA Stateless ICA (ica/0.1) Reference Demo using ERA Router (in-process)
+// Demonstrates a Spring @RestController-style stateless controller contract:
+//   GET  /ica/intents            -> describe supported intent contracts
+//   POST /ica/preview            -> bind target order state with ZERO side effects
+//   POST /ica/approve            -> record explicit human approval for a preview ID
+//   POST /ica/commit             -> execute at most once; rejects stale previews (409)
+//   GET  /ica/receipts/{key}     -> recover final outcome by idempotency key
+//
+// Run:
+//   era load router
+//   era check --strict examples/ica_stateless_demo.era
+//   era run examples/ica_stateless_demo.era
+//
+// Note: Dispatch is in-process via web.router. No network port is opened.
+
+use Collections
+use Router
+
+// Immutable order snapshot representing a row in the service store.
+type OrderRecord {
+    String id;
+    int revision;
+    bool paid;
+    bool shipped;
+    bool cancelled;
+
+    OrderRecord using String orderId, int rev, bool isPaid, bool isShipped and bool isCancelled {
+        set id = orderId;
+        set revision = rev;
+        set paid = isPaid;
+        set shipped = isShipped;
+        set cancelled = isCancelled;
+    }
+
+    function markCancelled {
+        set cancelled = true;
+        set revision = revision + 1;
+    }
+}
+
+// Expiring preview binding created without mutating business state.
+type IcaPreview {
+    String previewId;
+    String orderId;
+    int expectedRevision;
+    bool approved;
+    bool consumed;
+
+    IcaPreview using String pvId, String targetOrderId and int rev {
+        set previewId = pvId;
+        set orderId = targetOrderId;
+        set expectedRevision = rev;
+        set approved = false;
+        set consumed = false;
+    }
+
+    function markApproved {
+        set approved = true;
+    }
+
+    function markConsumed {
+        set consumed = true;
+    }
+}
+
+// Stateless ICA controller: holds NO request-scoped mutable state of its own.
+// Every handler receives explicit store references and returns a clean JSON response.
+type OrderIcaController {
+    static function describe returns HttpRes {
+        String body = "{\"protocol\":\"ica/0.1\",\"intent\":\"cancel_latest_order\",\"version\":\"1.0\",\"approval\":\"explicit_human\",\"preconditions\":[\"latest_order_unchanged\",\"unpaid_and_unshipped\"]}";
+        return Router.okJson body;
+    }
+
+    static function preview using List of OrderRecord orders, StringMap<IcaPreview> previews and String previewId returns HttpRes {
+        if orders == null || orders.length == 0 {
+            return Router.json(404, "{\"error\":\"no_order_found\"}");
+        }
+        OrderRecord latest = orders.get(orders.length - 1);
+        if latest.paid || latest.shipped || latest.cancelled {
+            return Router.json(409, "{\"error\":\"precondition_failed\"}");
+        }
+        IcaPreview pv = new IcaPreview(previewId, latest.id, latest.revision);
+        previews.put(previewId, pv);
+        return Router.okJson("{\"status\":\"awaiting_approval\",\"preview_id\":\"" + Router.escapeJson(previewId) + "\",\"target_order\":\"" + Router.escapeJson(latest.id) + "\"}");
+    }
+
+    static function approve using StringMap<IcaPreview> previews and String previewId returns HttpRes {
+        if !previews.containsKey previewId {
+            return Router.json(404, "{\"error\":\"preview_not_found\"}");
+        }
+        IcaPreview pv = previews.get previewId;
+        pv.markApproved();
+        return Router.okJson("{\"status\":\"approved\",\"preview_id\":\"" + Router.escapeJson(previewId) + "\"}");
+    }
+
+    static function commit using List of OrderRecord orders, StringMap<IcaPreview> previews, StringMap<String> receipts, String previewId and String idempotencyKey returns HttpRes {
+        // 1. Idempotent retry returns the original receipt verbatim (at-most-once execution).
+        if receipts.containsKey idempotencyKey {
+            return Router.okJson(receipts.get idempotencyKey);
+        }
+        if !previews.containsKey previewId {
+            return Router.json(404, "{\"error\":\"preview_not_found\"}");
+        }
+        IcaPreview pv = previews.get previewId;
+        if !pv.approved {
+            return Router.json(403, "{\"error\":\"approval_required\"}");
+        }
+        if pv.consumed {
+            return Router.json(409, "{\"error\":\"preview_already_used\"}");
+        }
+        // 2. Reject stale preview if a newer order arrived or the target order changed.
+        OrderRecord latest = orders.get(orders.length - 1);
+        if latest.id != pv.orderId || latest.revision != pv.expectedRevision {
+            return Router.json(409, "{\"error\":\"stale_preview\"}");
+        }
+        if latest.paid || latest.shipped || latest.cancelled {
+            return Router.json(409, "{\"error\":\"precondition_failed\"}");
+        }
+        latest.markCancelled();
+        pv.markConsumed();
+        String receipt = "{\"status\":\"committed\",\"idempotency_key\":\"" + Router.escapeJson(idempotencyKey) + "\",\"cancelled_order\":\"" + Router.escapeJson(latest.id) + "\"}";
+        receipts.put(idempotencyKey, receipt);
+        return Router.okJson receipt;
+    }
+
+    static function lookup using StringMap<String> receipts and String idempotencyKey returns HttpRes {
+        if !receipts.containsKey idempotencyKey {
+            return Router.json(404, "{\"error\":\"receipt_not_found\"}");
+        }
+        return Router.okJson(receipts.get idempotencyKey);
+    }
+}
+
+type Main {
+    function main {
+        List of OrderRecord orders = new List of OrderRecord();
+        orders.add(new OrderRecord("ord_1042", 1, false, false, false));
+
+        StringMap<IcaPreview> previews = new StringMap<IcaPreview>();
+        StringMap<String> receipts = new StringMap<String>();
+
+        RouterApp app = Router.app("orders-ica", "1");
+        app.getFn("/ica/intents", (req) => OrderIcaController.describe());
+
+        // 1. Describe contract
+        HttpRes desc = app.dispatch("GET", "/ica/intents", "");
+        print "describe:", desc.status();
+
+        // 2. Preview ord_1042 (zero business effect)
+        HttpRes pv1 = OrderIcaController.preview(orders, previews, "pv_01");
+        print "preview1:", pv1.status(), orders.get(0).cancelled;
+
+        // 3. Approve pv_01
+        HttpRes ap1 = OrderIcaController.approve(previews, "pv_01");
+        print "approve1:", ap1.status();
+
+        // 4. Simulate a new order arriving -> old preview MUST return 409 stale_preview!
+        orders.add(new OrderRecord("ord_1043", 1, false, false, false));
+        HttpRes stale = OrderIcaController.commit(orders, previews, receipts, "pv_01", "idem_01");
+        print "stale_commit:", stale.status();
+
+        // 5. Fresh preview + approve + commit for ord_1043
+        HttpRes pv2 = OrderIcaController.preview(orders, previews, "pv_02");
+        HttpRes ap2 = OrderIcaController.approve(previews, "pv_02");
+        HttpRes ok = OrderIcaController.commit(orders, previews, receipts, "pv_02", "idem_02");
+        print "fresh_commit:", pv2.status(), ap2.status(), ok.status(), orders.get(1).cancelled;
+
+        // 6. Retry same idempotency key returns identical receipt (no double cancel)
+        HttpRes retry = OrderIcaController.commit(orders, previews, receipts, "pv_02", "idem_02");
+        HttpRes found = OrderIcaController.lookup(receipts, "idem_02");
+        print "retry_and_lookup:", retry.status(), found.status(), retry.body() == found.body();
+    }
+}

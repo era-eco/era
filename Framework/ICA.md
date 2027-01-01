@@ -278,3 +278,11 @@ Conformance evidence should name the protocol and intent versions, test fixtures
 - **Policy.** Decide which intents require human review, who may approve delegated actions and which changes invalidate outstanding decisions. The order example uses a conservative policy.
 - **Recovery and privacy.** Define retention, minimum audit fields, redaction and escalation ownership for each deployment. The sample's one-day window is illustrative.
 - **Governance.** Choose the publication and licensing terms, version review process and procedure for accepting independent conformance evidence before declaring a stable open specification.
+
+## 9. Stateless controller pattern (in-process ERA reference)
+
+To keep services simple and familiar to developers coming from Java's stateless `@RestController` pattern, handlers hold **zero request-scoped mutable state** — every operation receives explicit store references and returns a deterministic JSON response:
+
+- Runnable example: [examples/ica_stateless_demo.era](../examples/ica_stateless_demo.era) (`OrderIcaController` over `web.router`)
+- Covers: `describe`, read-only `preview`, explicit `approve`, stale-preview rejection (`409 stale_preview` when a newer order arrives), fresh `commit`, idempotent retry returning the exact original receipt, and `lookup` recovery.
+- **Boundary:** Executes in process via `web.router` with in-memory collections. A live HTTP listener, authenticated actor/tenant context, persistent database storage, and crash-safe recovery remain separate approvals.

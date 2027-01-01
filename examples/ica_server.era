@@ -1,0 +1,299 @@
+// ERA ICA (ica/0.1) HTTP Server Reference Demo
+// Served over HTTP/1.1 via ERA's Option A host adapter (`era serve`).
+//
+// Endpoints:
+//   GET  /health                  -> service health check
+//   GET  /orders                  -> list current orders
+//   POST /orders                  -> create an order ({"id":"ord_1043","paid":false,"shipped":false})
+//   GET  /ica/intents             -> describe supported ica/0.1 intent contract
+//   POST /ica/preview             -> bind preview to latest order (ZERO side effects)
+//   POST /ica/approve             -> approve a preview ({"preview_id":"pv_1"})
+//   POST /ica/commit              -> execute at most once ({"preview_id":"pv_1","idempotency_key":"idem_1"})
+//   GET  /ica/receipts/{key}      -> recover final outcome by idempotency key
+//
+// Run locally:
+//   era load router
+//   era serve examples/ica_server.era --host 127.0.0.1 --port 8080
+//
+// Run in Docker:
+//   docker compose -f compose.ica.yaml up --build
+
+use Collections
+use Errors
+use Json
+use Router
+
+type OrderRecord {
+    String id;
+    int revision;
+    bool paid;
+    bool shipped;
+    bool cancelled;
+
+    OrderRecord using String orderId, int rev, bool isPaid, bool isShipped and bool isCancelled {
+        set id = orderId;
+        set revision = rev;
+        set paid = isPaid;
+        set shipped = isShipped;
+        set cancelled = isCancelled;
+    }
+
+    function markCancelled {
+        set cancelled = true;
+        set revision = revision + 1;
+    }
+
+    function toJson returns String {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"id\":\"");
+        sb.append(Router.escapeJson(id));
+        sb.append("\",\"revision\":");
+        sb.appendInt(revision);
+        sb.append(",\"paid\":");
+        sb.append(paid ? "true" : "false");
+        sb.append(",\"shipped\":");
+        sb.append(shipped ? "true" : "false");
+        sb.append(",\"cancelled\":");
+        sb.append(cancelled ? "true" : "false");
+        sb.append("}");
+        return sb.toString();
+    }
+}
+
+type IcaPreview {
+    String previewId;
+    String orderId;
+    int expectedRevision;
+    bool approved;
+    bool consumed;
+
+    IcaPreview using String pvId, String targetOrderId and int rev {
+        set previewId = pvId;
+        set orderId = targetOrderId;
+        set expectedRevision = rev;
+        set approved = false;
+        set consumed = false;
+    }
+
+    function markApproved {
+        set approved = true;
+    }
+
+    function markConsumed {
+        set consumed = true;
+    }
+}
+
+type IcaOrderStore {
+    List of OrderRecord orders;
+    StringMap<IcaPreview> previews;
+    StringMap<String> receipts;
+    int nextPreviewNum;
+
+    IcaOrderStore {
+        List of OrderRecord initial = new List of OrderRecord();
+        initial.add(new OrderRecord("ord_1042", 1, false, false, false));
+        set orders = initial;
+        set previews = new StringMap<IcaPreview>();
+        set receipts = new StringMap<String>();
+        set nextPreviewNum = 1;
+    }
+
+    function allocatePreviewId returns String {
+        String id = "pv_" + nextPreviewNum;
+        set nextPreviewNum = nextPreviewNum + 1;
+        return id;
+    }
+
+    function ordersJson returns String {
+        StringBuilder sb = new StringBuilder();
+        sb.append("[");
+        loop int i = 0; i < orders.length; i++ {
+            if i > 0 {
+                sb.append(",");
+            }
+            sb.append(orders.get(i).toJson());
+        }
+        sb.append("]");
+        return sb.toString();
+    }
+}
+
+type IcaServer {
+    static function init returns IcaOrderStore {
+        return new IcaOrderStore();
+    }
+
+    static function tryParseObject using String body returns JsonValue {
+        if body == null || body.trim() == "" {
+            return null;
+        }
+        try {
+            JsonValue parsed = Json.parse(body);
+            if parsed != null && parsed.isObject() {
+                return parsed;
+            }
+            return null;
+        } catch (Error e) {
+            String ignored = e.getMessage();
+            if ignored == null {
+                return null;
+            }
+            return null;
+        }
+    }
+
+    static function getStringField using JsonValue obj and String key returns String {
+        if obj == null || !obj.hasKey(key) {
+            return "";
+        }
+        JsonValue v = obj.get(key);
+        if v == null || !v.isString() {
+            return "";
+        }
+        return v.asString().trim();
+    }
+
+    static function getBoolField using JsonValue obj and String key returns bool {
+        if obj == null || !obj.hasKey(key) {
+            return false;
+        }
+        JsonValue v = obj.get(key);
+        if v == null || !v.isBool() {
+            return false;
+        }
+        return v.asBool();
+    }
+
+    static function handleHttp using IcaOrderStore store, String method, String path and String body returns String {
+        RouterApp app = Router.app("orders-ica", "1.0.0");
+
+        app.getFn("/health", (req) => Router.okJson("{\"status\":\"ok\",\"service\":\"orders-ica\",\"protocol\":\"ica/0.1\"}"));
+
+        app.getFn("/orders", (req) => Router.okJson(store.ordersJson()));
+
+        app.postFn("/orders", (req) => {
+            JsonValue doc = IcaServer.tryParseObject(req.body());
+            if doc == null {
+                return Router.json(400, "{\"error\":\"invalid_json\"}");
+            }
+            String orderId = IcaServer.getStringField(doc, "id");
+            if orderId == "" {
+                return Router.json(400, "{\"error\":\"missing_order_id\"}");
+            }
+            bool paid = IcaServer.getBoolField(doc, "paid");
+            bool shipped = IcaServer.getBoolField(doc, "shipped");
+            OrderRecord rec = new OrderRecord(orderId, 1, paid, shipped, false);
+            store.orders.add(rec);
+            return Router.json(201, rec.toJson());
+        });
+
+        app.getFn("/ica/intents", (req) => Router.okJson("{\"protocol\":\"ica/0.1\",\"intents\":[{\"intent\":\"cancel_latest_order\",\"intent_version\":\"1.0\",\"approval\":\"explicit_human\",\"preconditions\":[\"latest_order_unchanged\",\"order_is_unpaid_and_unshipped\"],\"effect_types\":[\"order.cancel\"]}]}"));
+
+        app.postFn("/ica/preview", (req) => {
+            if store.orders.length == 0 {
+                return Router.json(404, "{\"error\":\"no_order_found\"}");
+            }
+            OrderRecord latest = store.orders.get(store.orders.length - 1);
+            if latest.paid || latest.shipped || latest.cancelled {
+                return Router.json(409, "{\"error\":\"precondition_failed\",\"order_id\":\"" + Router.escapeJson(latest.id) + "\"}");
+            }
+            String pvId = store.allocatePreviewId();
+            IcaPreview pv = new IcaPreview(pvId, latest.id, latest.revision);
+            store.previews.put(pvId, pv);
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"protocol\":\"ica/0.1\",\"status\":\"awaiting_approval\",\"intent\":\"cancel_latest_order\",\"preview_id\":\"");
+            sb.append(Router.escapeJson(pvId));
+            sb.append("\",\"target\":{\"type\":\"order\",\"id\":\"");
+            sb.append(Router.escapeJson(latest.id));
+            sb.append("\",\"revision\":");
+            sb.appendInt(latest.revision);
+            sb.append("},\"effects\":[{\"type\":\"order.cancel\",\"from\":\"placed\",\"to\":\"cancelled\"}],\"approval\":\"explicit_human\"}");
+            return Router.okJson(sb.toString());
+        });
+
+        app.postFn("/ica/approve", (req) => {
+            JsonValue doc = IcaServer.tryParseObject(req.body());
+            if doc == null {
+                return Router.json(400, "{\"error\":\"invalid_json\"}");
+            }
+            String pvId = IcaServer.getStringField(doc, "preview_id");
+            if pvId == "" {
+                return Router.json(400, "{\"error\":\"missing_preview_id\"}");
+            }
+            if !store.previews.containsKey(pvId) {
+                return Router.json(404, "{\"error\":\"preview_not_found\"}");
+            }
+            IcaPreview pv = store.previews.get(pvId);
+            pv.markApproved();
+            return Router.okJson("{\"protocol\":\"ica/0.1\",\"status\":\"approved\",\"preview_id\":\"" + Router.escapeJson(pvId) + "\"}");
+        });
+
+        app.postFn("/ica/commit", (req) => {
+            JsonValue doc = IcaServer.tryParseObject(req.body());
+            if doc == null {
+                return Router.json(400, "{\"error\":\"invalid_json\"}");
+            }
+            String pvId = IcaServer.getStringField(doc, "preview_id");
+            String idemKey = IcaServer.getStringField(doc, "idempotency_key");
+            if pvId == "" || idemKey == "" {
+                return Router.json(400, "{\"error\":\"missing_preview_or_idempotency_key\"}");
+            }
+            if store.receipts.containsKey(idemKey) {
+                return Router.okJson(store.receipts.get(idemKey));
+            }
+            if !store.previews.containsKey(pvId) {
+                return Router.json(404, "{\"error\":\"preview_not_found\"}");
+            }
+            IcaPreview pv = store.previews.get(pvId);
+            if !pv.approved {
+                return Router.json(403, "{\"error\":\"approval_required\"}");
+            }
+            if pv.consumed {
+                return Router.json(409, "{\"error\":\"preview_already_used\"}");
+            }
+            if store.orders.length == 0 {
+                return Router.json(404, "{\"error\":\"no_order_found\"}");
+            }
+            OrderRecord latest = store.orders.get(store.orders.length - 1);
+            if latest.id != pv.orderId || latest.revision != pv.expectedRevision {
+                return Router.json(409, "{\"error\":\"stale_preview\"}");
+            }
+            if latest.paid || latest.shipped || latest.cancelled {
+                return Router.json(409, "{\"error\":\"precondition_failed\"}");
+            }
+            latest.markCancelled();
+            pv.markConsumed();
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"protocol\":\"ica/0.1\",\"status\":\"committed\",\"idempotency_key\":\"");
+            sb.append(Router.escapeJson(idemKey));
+            sb.append("\",\"preview_id\":\"");
+            sb.append(Router.escapeJson(pvId));
+            sb.append("\",\"cancelled_order\":\"");
+            sb.append(Router.escapeJson(latest.id));
+            sb.append("\",\"revision\":");
+            sb.appendInt(latest.revision);
+            sb.append("}");
+            String receipt = sb.toString();
+            store.receipts.put(idemKey, receipt);
+            return Router.okJson(receipt);
+        });
+
+        app.getFn("/ica/receipts/{key}", (req) => {
+            String key = req.pathParam("key");
+            if !store.receipts.containsKey(key) {
+                return Router.json(404, "{\"error\":\"receipt_not_found\"}");
+            }
+            return Router.okJson(store.receipts.get(key));
+        });
+
+        return app.dispatch(method, path, body).toHttp11();
+    }
+}
+
+type Main {
+    function main {
+        IcaOrderStore store = IcaServer.init();
+        print IcaServer.handleHttp(store, "GET", "/health", "");
+    }
+}

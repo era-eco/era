@@ -4,12 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ERA Documentation — Language, EDK &amp; Setup Guide</title>
-  <meta name="description" content="Official ERA documentation by AISDOP: desktop setup, complete language syntax, OOP, pattern matching, Guardian static checks, and Core EDK modules.">
-  <meta name="theme-color" content="#F3EEE3">
+  <meta name="description" content="Official ERA documentation by AISDOP: desktop setup, language syntax, OOP, pattern matching, Guardian static checks, and Core EDK modules.">
+  <meta name="theme-color" content="#FFFFFF">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/era-logo-32.png">
   <link rel="apple-touch-icon" href="assets/era-logo-128.png">
   <link rel="stylesheet" href="styles.css">
-  <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -17,7 +16,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html">
-        <img src="assets/era-logo-48.png" alt="" width="38" height="38">
+        <img src="assets/era-logo-48.png" alt="" width="24" height="24">
         <span class="brand-name">ERA</span>
       </a>
       <nav class="site-nav" aria-label="Main">
@@ -35,36 +34,36 @@
   <main id="main">
     <section class="hero">
       <div class="container">
-        <span class="dl-badge">ERA Development Kit (EDK) 0.3.0 &middot; Bytecode ABI v1.7</span>
-        <h1>ERA Documentation<span class="dot" style="color:var(--orange)">.</span></h1>
-        <p class="lead">Everything you need to install ERA, write type-safe programs, use Guardian static checks, and build with the 5 Core EDK modules and native Nebulae.</p>
-        <nav class="docs-toc" aria-label="Documentation sections">
-          <a href="#install">1. Setup &amp; Editors</a>
-          <a href="#language">2. Language Basics</a>
-          <a href="#oop">3. OOP &amp; Pattern Matching</a>
-          <a href="#errors">4. Errors &amp; Guardian</a>
-          <a href="#stdlib">5. Core EDK &amp; Nebulae</a>
-          <a href="#release-notes">6. Release Notes &amp; License</a>
-        </nav>
+        <p class="dl-label">ERA Development Kit (EDK) 0.3.0 &middot; Bytecode ABI v1.7</p>
+        <h1>ERA Documentation</h1>
+        <p class="lead">Reference for installing ERA, writing type-safe programs, running Guardian static checks, and using the 5 Core EDK modules and native Nebulae.</p>
+        <ul class="toc-vertical" aria-label="Documentation sections">
+          <li><a href="#install">1. Setup, CLI &amp; editor integration</a></li>
+          <li><a href="#language">2. Language basics: types, functions, loops &amp; collections</a></li>
+          <li><a href="#oop">3. Object-oriented programming &amp; exhaustive match</a></li>
+          <li><a href="#errors">4. Structured error handling &amp; Guardian checks</a></li>
+          <li><a href="#stdlib">5. Core EDK modules &amp; native Nebulae</a></li>
+          <li><a href="#release-notes">6. Release notes (0.3.0) &amp; license</a></li>
+        </ul>
       </div>
     </section>
 
-    <section class="section section-alt lesson" id="install">
+    <section class="section" id="install">
       <div class="container">
-        <h2><span class="lesson-num">1.</span>Setup, CLI &amp; Editor Integration</h2>
-        <p class="intro">ERA installs like Java or VS Code: run the single-file installer for your OS, open a fresh terminal, and run <code>era</code> from any folder.</p>
+        <h2><span class="lesson-num">1.</span>Setup, CLI &amp; editor integration</h2>
+        <p class="section-intro">Run the single-file installer for your OS, open a fresh terminal, and run <code>era</code> from any directory.</p>
 
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th scope="col">Command</th><th scope="col">What It Does</th></tr>
+              <tr><th scope="col">Command</th><th scope="col">Description</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>erac app.era</code></td><td>Compiles <code>app.era</code> into <code>app.erab</code> bytecode automatically (optional <code>-o out.erab</code>).</td></tr>
-              <tr><td><code>era app</code> (or <code>era app.erab</code>)</td><td>Runs the compiled <code>app.erab</code> bytecode module (just like <code>javac</code> &rarr; <code>java</code>).</td></tr>
-              <tr><td><code>era app.era</code> (or <code>era run app.era</code>)</td><td>Compiles and runs an <code>.era</code> source file directly in one command.</td></tr>
+              <tr><td><code>erac app.era</code></td><td>Compiles <code>app.era</code> into <code>app.erab</code> bytecode (optional <code>-o out.erab</code>).</td></tr>
+              <tr><td><code>era app</code> (or <code>era app.erab</code>)</td><td>Runs the compiled <code>app.erab</code> bytecode module.</td></tr>
+              <tr><td><code>era app.era</code> (or <code>era run app.era</code>)</td><td>Compiles and runs an <code>.era</code> source file in one command.</td></tr>
               <tr><td><code>era check --strict app.era</code></td><td>Runs type checking and Guardian static safety analysis without writing bytecode.</td></tr>
-              <tr><td><code>era watch app.era</code></td><td>Continuously re-checks your file every time you save.</td></tr>
+              <tr><td><code>era watch app.era</code></td><td>Re-checks the file whenever you save.</td></tr>
               <tr><td><code>era --version</code> / <code>erac --version</code></td><td>Prints installed runtime and compiler version (<code>0.3.0</code>).</td></tr>
               <tr><td><code>era sdk</code></td><td>Lists the 5 installed Core EDK packages and <code>.erab</code> bytecode ABI.</td></tr>
               <tr><td><code>ude</code></td><td>Launches the local ERA Desktop IDE on Windows.</td></tr>
@@ -73,17 +72,17 @@
         </div>
 
         <h3>Troubleshooting: "era is not recognized" in VS Code</h3>
-        <p>Applications read system <code>PATH</code> only at startup. If Visual Studio Code was already open when you ran the ERA installer, <strong>close all VS Code windows and reopen VS Code once</strong>. You can also install the <a href="download.html#vscode">ERA VS Code Extension (<code>.vsix</code>)</a> for live Guardian diagnostics and syntax highlighting.</p>
+        <p>Applications read <code>PATH</code> only at startup. If Visual Studio Code was already open when you ran the ERA installer, close all VS Code windows and reopen it once. You can also install the <a href="download.html#vscode">ERA VS Code extension (<code>.vsix</code>)</a> for syntax highlighting and live Guardian diagnostics.</p>
       </div>
     </section>
 
-    <section class="section lesson" id="language">
+    <section class="section" id="language">
       <div class="container">
-        <h2><span class="lesson-num">2.</span>Language Basics: Types, Functions, Loops &amp; Collections</h2>
-        <p class="intro">Primitives are <strong>lowercase</strong> (<code>byte</code>, <code>short</code>, <code>int</code>, <code>long</code>, <code>float</code>, <code>double</code>, <code>bool</code>, <code>char</code>, <code>void</code>). Objects, collections, and user classes are <strong>Capitalized</strong> (<code>String</code>, <code>List</code>, <code>Map</code>, <code>Set</code>, <code>BigInt</code>, <code>BigDecimal</code>).</p>
+        <h2><span class="lesson-num">2.</span>Language basics: types, functions, loops &amp; collections</h2>
+        <p class="section-intro">Primitives are <strong>lowercase</strong> (<code>byte</code>, <code>short</code>, <code>int</code>, <code>long</code>, <code>float</code>, <code>double</code>, <code>bool</code>, <code>char</code>, <code>void</code>). Objects, collections, and user classes are <strong>Capitalized</strong> (<code>String</code>, <code>List</code>, <code>Map</code>, <code>Set</code>, <code>BigInt</code>, <code>BigDecimal</code>).</p>
 
-        <div class="window">
-          <div class="window-bar"><i></i><i></i><i></i><span>basics.era</span></div>
+        <div class="code-block">
+          <p class="code-caption">basics.era</p>
           <pre><code><span class="k">use</span> System
 <span class="k">use</span> Collections
 
@@ -111,13 +110,13 @@
       </div>
     </section>
 
-    <section class="section section-alt lesson" id="oop">
+    <section class="section" id="oop">
       <div class="container">
-        <h2><span class="lesson-num">3.</span>Object-Oriented Programming &amp; Exhaustive <code>match</code></h2>
-        <p class="intro">ERA includes full static OOP: <code>public</code> / <code>private</code> / <code>protected</code> visibility, <code>interface</code> &amp; <code>implements</code>, single inheritance (<code>extends</code>, <code>override</code>, <code>super</code>), <code>abstract</code> &amp; <code>final</code>, <code>enum</code>, bounded generics (<code>where T is ...</code>), and compile-time exhaustive <code>match</code> expressions.</p>
+        <h2><span class="lesson-num">3.</span>Object-oriented programming &amp; exhaustive <code>match</code></h2>
+        <p class="section-intro">Static OOP features include <code>public</code> / <code>private</code> / <code>protected</code> visibility, <code>interface</code> &amp; <code>implements</code>, single inheritance (<code>extends</code>, <code>override</code>, <code>super</code>), <code>abstract</code> &amp; <code>final</code>, <code>enum</code>, bounded generics (<code>where T is ...</code>), and compile-time exhaustive <code>match</code> expressions.</p>
 
-        <div class="window">
-          <div class="window-bar"><i></i><i></i><i></i><span>shapes.era</span></div>
+        <div class="code-block">
+          <p class="code-caption">shapes.era</p>
           <pre><code><span class="k">enum</span> Signal { Red, Yellow, Green }
 
 <span class="k">abstract type</span> Shape {
@@ -145,13 +144,13 @@
       </div>
     </section>
 
-    <section class="section lesson" id="errors">
+    <section class="section" id="errors">
       <div class="container">
-        <h2><span class="lesson-num">4.</span>Structured Error Handling &amp; Guardian Checks</h2>
-        <p class="intro">Catch failures cleanly with <code>try</code> / <code>catch</code> / <code>finally</code> / <code>throws</code>, and let Guardian catch null dereferences, zero divisors, and list bounds mistakes before your code ever runs.</p>
+        <h2><span class="lesson-num">4.</span>Structured error handling &amp; Guardian checks</h2>
+        <p class="section-intro">Handle failures with <code>try</code> / <code>catch</code> / <code>finally</code> / <code>throws</code>, and use Guardian to flag possible null dereferences, zero divisors, and list bounds mistakes before execution.</p>
 
-        <div class="window">
-          <div class="window-bar"><i></i><i></i><i></i><span>safe_csv.era</span></div>
+        <div class="code-block">
+          <p class="code-caption">safe_csv.era</p>
           <pre><code><span class="k">use</span> Errors
 
 <span class="k">function</span> parseUnits <span class="k">using</span> String raw <span class="k">returns int throws</span> ParseError, InvalidArgumentError {
@@ -173,14 +172,14 @@
 }</code></pre>
         </div>
 
-        <p style="margin-top:18px">When an uncaught runtime error happens, ERA prints the exact <code>file:line</code>, source line, call stack, and an actionable <code>Hint:</code> identically across Linux, macOS, and Windows.</p>
+        <p>When an uncaught runtime error occurs, ERA prints the exact <code>file:line</code>, source line, call stack, and a <code>Hint:</code> line across Linux, macOS, and Windows.</p>
       </div>
     </section>
 
-    <section class="section section-alt lesson" id="stdlib">
+    <section class="section" id="stdlib">
       <div class="container">
-        <h2><span class="lesson-num">5.</span>Core EDK Modules &amp; Native Nebulae</h2>
-        <p class="intro">Every ERA installation ships 5 Core EDK modules out of the box plus the Cosmos package manager for scientific and native C11 extensions.</p>
+        <h2><span class="lesson-num">5.</span>Core EDK modules &amp; native Nebulae</h2>
+        <p class="section-intro">Every ERA installation ships 5 Core EDK modules alongside the Cosmos package manager for optional pure-ERA and native C11 extensions.</p>
 
         <div class="table-wrap">
           <table>
@@ -193,8 +192,8 @@
               <tr><td><code>era.logging</code> (Core EDK)</td><td><code>use era.logging</code></td><td>Structured severity levels and UTC ISO-8601 console/file <code>Logger</code>.</td></tr>
               <tr><td><code>era.security</code> (Core EDK)</td><td><code>use era.security</code></td><td><code>SHA-256</code>, <code>SHA-512</code>, <code>HMAC-SHA256</code>, <code>Base64</code>, <code>UUID v4</code>, and secure random hex.</td></tr>
               <tr><td><code>era.compiler</code> (Core EDK)</td><td><code>use era.compiler</code></td><td>Programmatic source API (<code>SimpleEraFileObject</code>).</td></tr>
-              <tr><td><code>num.numpy</code> (Cosmos Nebula)</td><td><code>era load numpy</code> &rarr; <code>use NumPy</code></td><td>Vectorized arrays, statistics, dot products, and linear solvers (backed by native offline OpenBLAS/LAPACKE on Linux &amp; macOS, managed fallback on Windows).</td></tr>
-              <tr><td><code>data.pandas</code> &amp; <code>viz.matplotlib</code></td><td><code>era load pandas as pd</code> &rarr; <code>use pd</code><br><code>era load matplotlib</code></td><td>Tabular <code>Series</code> / <code>DataFrame</code> analytics and plotting facades with zero Python dependency.</td></tr>
+              <tr><td><code>num.numpy</code> (Cosmos Nebula)</td><td><code>era load numpy</code> &rarr; <code>use NumPy</code></td><td>Vectorized arrays, statistics, dot products, and linear solvers (native offline OpenBLAS/LAPACKE on Linux &amp; macOS; managed fallback on Windows).</td></tr>
+              <tr><td><code>data.pandas</code> &amp; <code>viz.matplotlib</code></td><td><code>era load pandas as pd</code> &rarr; <code>use pd</code><br><code>era load matplotlib</code></td><td>Pure-ERA <code>Series</code> / <code>DataFrame</code> analytics and plotting facades with no Python dependency.</td></tr>
               <tr><td><code>web.router</code></td><td><code>era load router</code> &rarr; <code>use Router</code></td><td>ERA Router matches routes and dispatches requests in process. <a href="forge.html">Generate a starter with ERA Forge</a>.</td></tr>
             </tbody>
           </table>
@@ -202,19 +201,19 @@
       </div>
     </section>
 
-    <section class="section lesson" id="release-notes">
+    <section class="section" id="release-notes">
       <div class="container">
-        <h2><span class="lesson-num">6.</span>Release Notes (<code>0.3.0</code>) &amp; License</h2>
-        <p><strong>Current build (December 28, 2026 — EDK <code>0.3.0</code> / Bytecode ABI <code>v1.7</code>):</strong></p>
+        <h2><span class="lesson-num">6.</span>Release notes (<code>0.3.0</code>) &amp; license</h2>
+        <p><strong>Current build (December 28, 2026 &mdash; EDK <code>0.3.0</code> / Bytecode ABI <code>v1.7</code>):</strong></p>
         <ul>
           <li>Single-file desktop installers (Windows <code>.exe</code>, macOS <code>.pkg</code>, Linux <code>.deb</code>) and zero-admin portable archives with automatic <code>PATH</code> setup and clean uninstall.</li>
-          <li>Native C11 runtime (<code>era-c</code>) with generational GC, thread-safe isolates, POSIX dynamic Nebula loading, and offline OpenBLAS/LAPACKE <code>num.numpy</code> on Linux and macOS (<code>~4x–7.8x</code> faster than the managed reference VM).</li>
-          <li>Full OOP Phases A–C (visibility, interfaces, inheritance, <code>abstract</code>/<code>final</code>, enums, exhaustive <code>match</code>, <code>where</code> generic bounds), English &amp; classic loops, structured error handling, and Guardian v2 static analysis.</li>
-          <li>5/5 cross-OS beginner diagnostic parity across Linux, macOS, and Windows, verified with 217 M1 tests, 33/33 CTest sanitizer suites, and 1.22M AFL++ fuzz executions with zero crashes.</li>
+          <li>Native C11 runtime (<code>era-c</code>) with generational GC, isolates, POSIX dynamic Nebula loading, and offline OpenBLAS/LAPACKE <code>num.numpy</code> on Linux and macOS (<code>5.09x–5.16x</code> median speedup vs. the managed C# VM across 6 benchmarks on commit <code>3eddf82</code>; <code>6.44x</code> on <code>d409bf5</code>).</li>
+          <li>OOP Phases A–C (visibility, interfaces, inheritance, <code>abstract</code>/<code>final</code>, enums, exhaustive <code>match</code>, <code>where</code> generic bounds), English and classic loops, structured error handling, and Guardian v2 static analysis.</li>
+          <li>Verification recorded on commit <code>3eddf82</code>: 211/211 M1 tests, 27/27 CTest suites (Release, ASan+UBSan, TSan), 132 exact / 43 error-exit VM parity checks (0 failed, 2 skipped), and 1,222,838 AFL++ fuzz executions with 0 crashes and 0 hangs.</li>
         </ul>
 
-        <div id="license" class="note" style="margin-top:28px">
-          <strong>Apache License 2.0 &amp; Security Policy.</strong> ERA Development Kit (EDK) is copyright &copy; 2026 <strong>AISDOP</strong> (<a href="https://aisdop.tech">aisdop.tech</a>) and licensed under the Apache License, Version 2.0. Every downloaded bundle includes the full <code>LICENSE</code> and <code>THIRD_PARTY_NOTICES.txt</code> files offline. Report security issues privately to <a href="mailto:aimat.aisdop@gmail.com">aimat.aisdop@gmail.com</a> (72h acknowledgement / 7-day triage / 90-day coordinated disclosure).
+        <div id="license" class="note">
+          <p><strong>Apache License 2.0 &amp; Security Policy.</strong> ERA Development Kit (EDK) is copyright &copy; 2026 <strong>AISDOP</strong> (<a href="https://aisdop.tech">aisdop.tech</a>) and licensed under the Apache License, Version 2.0. Downloaded bundles include <code>LICENSE</code> and <code>THIRD_PARTY_NOTICES.txt</code> offline. Report security issues privately to <a href="mailto:aimat.aisdop@gmail.com">aimat.aisdop@gmail.com</a> (72h acknowledgement / 7-day triage / 90-day coordinated disclosure).</p>
         </div>
       </div>
     </section>
@@ -222,7 +221,6 @@
 
   <footer class="site-footer">
     <div class="container">
-      <p class="footer-word" aria-hidden="true">ERA<span>.</span></p>
       <div class="footer-grid">
         <div>
           <h4>ERA</h4>
@@ -236,7 +234,7 @@
           <h4>Documentation</h4>
           <ul>
             <li><a href="docs.html#install">Installation guide</a></li>
-            <li><a href="docs.html#language">Beginner's guide</a></li>
+            <li><a href="docs.html#language">Language basics</a></li>
             <li><a href="docs.html#stdlib">Standard library &amp; EDK</a></li>
           </ul>
         </div>

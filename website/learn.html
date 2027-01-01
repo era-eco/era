@@ -4,12 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Learn ERA</title>
-  <meta name="description" content="Learn ERA step by step: your first program, variables, decisions, loops, and packages (Cosmos, Nebula, Star), with the matching concepts in Java, Python, and JavaScript.">
+  <meta name="description" content="Learn ERA step by step: your first program, variables, decisions, loops, packages (Cosmos, Nebula, Star), and OOP, alongside Java, Python, and JavaScript.">
+  <meta name="theme-color" content="#FFFFFF">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/era-logo-32.png">
   <link rel="apple-touch-icon" href="assets/era-logo-128.png">
-  <meta name="theme-color" content="#F3EEE3">
   <link rel="stylesheet" href="styles.css">
-  <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -17,7 +16,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html">
-        <img src="assets/era-logo-48.png" alt="" width="36" height="36">
+        <img src="assets/era-logo-48.png" alt="" width="24" height="24">
         <span class="brand-name">ERA</span>
       </a>
       <nav class="site-nav" aria-label="Main">
@@ -33,84 +32,46 @@
   </header>
 
   <main id="main">
-    <section class="hero hero-home hero-page">
-      <div class="container hero-inner">
-        <div class="reveal">
-          <h1>Learn ERA<span class="dot">.</span></h1>
-          <p class="lead">Start from zero. Each step is short, and the loop section shows the same code in Java, Python, and JavaScript, so what you learn here carries over.</p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="#first-program">Start lesson 1</a>
-            <a class="btn-link" href="#loops">Jump to loops</a>
-          </div>
-          <p class="hero-meta">Need ERA installed first? <a href="download.html">Download the EDK</a>.</p>
-        </div>
-
-        <div class="hero-visual reveal" aria-hidden="true">
-          <svg viewBox="0 0 520 420" role="presentation">
-            <defs>
-              <radialGradient id="glow-learn" cx="50%" cy="50%" r="50%">
-                <stop offset="0" stop-color="#D9541E" stop-opacity=".34"/>
-                <stop offset="1" stop-color="#D9541E" stop-opacity="0"/>
-              </radialGradient>
-            </defs>
-            <ellipse cx="260" cy="300" rx="220" ry="90" fill="url(#glow-learn)"/>
-            <g fill="none" stroke="#111111" stroke-width="1.2">
-              <ellipse cx="260" cy="320" rx="236" ry="62" opacity=".5"/>
-              <ellipse cx="260" cy="320" rx="170" ry="44" opacity=".4"/>
-            </g>
-            <g transform="rotate(-5 230 200)">
-              <rect x="120" y="70" width="210" height="250" rx="24" fill="#FAF7F0" stroke="#111111" stroke-width="1.2"/>
-              <path d="m150 126 12 12 20-24M150 186l12 12 20-24" stroke="#111111" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-              <rect x="200" y="122" width="100" height="10" rx="5" fill="#DED5C4"/>
-              <rect x="200" y="182" width="80" height="10" rx="5" fill="#DED5C4"/>
-              <rect x="150" y="246" width="150" height="10" rx="5" fill="#D9541E"/>
-              <rect x="150" y="272" width="96" height="10" rx="5" fill="#DED5C4"/>
-            </g>
-            <g class="hero-logo-float">
-              <circle cx="372" cy="150" r="64" fill="#D9541E"/>
-              <image href="assets/era-logo-256.png" x="327" y="105" width="90" height="90"/>
-            </g>
-            <circle cx="30" cy="330" r="9" fill="#111111"/>
-            <circle cx="462" cy="296" r="7" fill="#D9541E"/>
-            <path d="M24 320 A236 62 0 0 0 496 320" fill="none" stroke="#111111" stroke-width="1.2" opacity=".5"/>
-          </svg>
-        </div>
-      </div>
-
+    <section class="hero">
       <div class="container">
-        <nav class="shelf reveal-group" aria-label="Lessons">
-          <a class="shelf-item" href="#first-program"><span class="shelf-art tint-orange" aria-hidden="true"><span class="num">1</span></span><span class="shelf-label">Your first program</span></a>
-          <a class="shelf-item" href="#variables"><span class="shelf-art tint-sand" aria-hidden="true"><span class="num">2</span></span><span class="shelf-label">Variables and types</span></a>
-          <a class="shelf-item" href="#decisions"><span class="shelf-art tint-cream" aria-hidden="true"><span class="num">3</span></span><span class="shelf-label">Making decisions</span></a>
-          <a class="shelf-item" href="#loops"><span class="shelf-art tint-black" aria-hidden="true"><span class="num">4</span></span><span class="shelf-label">Loops</span></a>
-          <a class="shelf-item" href="#packages"><span class="shelf-art tint-orange" aria-hidden="true"><span class="num">5</span></span><span class="shelf-label">Packages</span></a>
-          <a class="shelf-item" href="#oop-and-checks"><span class="shelf-art tint-cream" aria-hidden="true"><span class="num">6</span></span><span class="shelf-label">OOP &amp; checks</span></a>
-          <a class="shelf-item" href="#keep-going"><span class="shelf-art tint-sand" aria-hidden="true"><span class="num">&rarr;</span></span><span class="shelf-label">Keep going</span></a>
+        <h1>Learn ERA</h1>
+        <p class="lead">Short, practical lessons from your first program through loops, packages, OOP, and static checks. The loop and package tables show the matching concepts in Java, Python, and JavaScript.</p>
+        <p class="meta">Need ERA installed first? <a href="download.html">Download the EDK</a>.</p>
+        <nav class="toc" aria-label="Lessons">
+          <a href="#first-program">1. First program</a>
+          <a href="#variables">2. Variables &amp; types</a>
+          <a href="#decisions">3. Decisions</a>
+          <a href="#loops">4. Loops</a>
+          <a href="#packages">5. Packages</a>
+          <a href="#oop-and-checks">6. OOP &amp; checks</a>
+          <a href="#keep-going">Next steps</a>
         </nav>
       </div>
     </section>
 
-    <section class="section lesson" id="first-program">
+    <section class="section" id="first-program">
       <div class="container">
-        <h2 class="reveal"><span class="lesson-num">1.</span>Your first program</h2>
-        <p class="intro">Save this as <code>hello.era</code>, compile it with <code>erac hello.era</code>, and run it with <code>era hello</code> (or run directly in one step with <code>era hello.era</code>). Every program starts at <code>main</code>.</p>
-        <div class="window reveal">
-          <div class="window-bar"><i></i><i></i><i></i><span>hello.era</span></div>
+        <h2><span class="lesson-num">1.</span>Your first program</h2>
+        <p class="section-intro">Save this as <code>hello.era</code>, compile with <code>erac hello.era</code>, and run with <code>era hello</code> (or run directly in one step with <code>era hello.era</code>). Every program starts at <code>main</code>.</p>
+        <div class="code-block">
+          <p class="code-caption">hello.era</p>
           <pre><code><span class="k">type</span> Main {
     <span class="k">function</span> main {
         <span class="k">print</span> <span class="s">"Hello, ERA!"</span>;
     }
 }</code></pre>
         </div>
-        <pre style="margin-top:16px"><code>erac hello.era    <span class="c"># compiles hello.era -> hello.erab</span>
+        <div class="code-block">
+          <pre><code>erac hello.era    <span class="c"># compiles hello.era -&gt; hello.erab</span>
 era hello         <span class="c"># runs hello.erab (or one-step: era hello.era)</span></code></pre>
+        </div>
       </div>
     </section>
 
-    <section class="section section-alt lesson" id="variables">
+    <section class="section" id="variables">
       <div class="container">
-        <h2 class="reveal"><span class="lesson-num">2.</span>Variables and types</h2>
-        <p class="intro">A variable has a type and a value. Small types start with a lowercase letter; types made of other values, like <code>String</code>, start with a capital.</p>
+        <h2><span class="lesson-num">2.</span>Variables and types</h2>
+        <p class="section-intro">A variable has a type and a value. Primitive types start with a lowercase letter; object types like <code>String</code> start with a capital letter.</p>
         <pre><code><span class="k">int</span> age = <span class="n">16</span>;
 <span class="k">double</span> price = <span class="n">19.99</span>;
 <span class="k">bool</span> ready = <span class="k">true</span>;
@@ -120,10 +81,10 @@ String city = <span class="s">"Chennai"</span>;
       </div>
     </section>
 
-    <section class="section lesson" id="decisions">
+    <section class="section" id="decisions">
       <div class="container">
-        <h2 class="reveal"><span class="lesson-num">3.</span>Making decisions</h2>
-        <p class="intro">No parentheses are needed around the condition.</p>
+        <h2><span class="lesson-num">3.</span>Making decisions</h2>
+        <p class="section-intro">Parentheses are not required around the condition.</p>
         <pre><code><span class="k">int</span> marks = <span class="n">86</span>;
 
 <span class="k">if</span> marks &gt;= <span class="n">90</span> {
@@ -136,13 +97,13 @@ String city = <span class="s">"Chennai"</span>;
       </div>
     </section>
 
-    <section class="section section-alt lesson" id="loops">
+    <section class="section" id="loops">
       <div class="container">
-        <h2 class="reveal"><span class="lesson-num">4.</span>Loops</h2>
-        <p class="intro">ERA has an English-style form for each kind of loop, and the classic form you will meet in other languages. Both compile to identical bytecode — use whichever reads best to you.</p>
+        <h2><span class="lesson-num">4.</span>Loops</h2>
+        <p class="section-intro">ERA offers an English-style form for each kind of loop alongside the classic form used in other languages. Both compile to identical bytecode.</p>
 
         <h3>Counting</h3>
-        <p><code>to</code> includes the last number. <code>until</code> stops just before it, which is handy for list positions.</p>
+        <p><code>to</code> includes the last number. <code>until</code> stops just before it, which is useful for list indices.</p>
         <pre><code><span class="k">loop</span> i <span class="k">from</span> <span class="n">1</span> <span class="k">to</span> <span class="n">5</span> { <span class="k">print</span> i; }              <span class="c">// 1 2 3 4 5</span>
 <span class="k">loop int</span> i <span class="k">from</span> <span class="n">0</span> <span class="k">until</span> <span class="n">5</span> { <span class="k">print</span> i; }       <span class="c">// 0 1 2 3 4</span>
 <span class="k">loop from</span> i = <span class="n">0</span> <span class="k">to</span> <span class="n">10</span> <span class="k">step</span> <span class="n">2</span> { <span class="k">print</span> i; }    <span class="c">// 0 2 4 6 8 10</span>
@@ -197,20 +158,23 @@ String city = <span class="s">"Chennai"</span>;
             </tbody>
           </table>
         </div>
-        <p>Inside any loop, <code>break</code> stops the loop and <code>continue</code> skips to the next round.</p>
+        <p>Inside any loop, <code>break</code> stops the loop and <code>continue</code> skips to the next iteration.</p>
       </div>
     </section>
 
-    <section class="section lesson" id="packages">
+    <section class="section" id="packages">
       <div class="container">
-        <h2 class="reveal"><span class="lesson-num">5.</span>Packages: Cosmos, Nebula, and Star</h2>
-        <p class="intro">When your program needs extra tools beyond the built-in standard library, ERA loads a <strong>Nebula</strong> (package) into your project's <strong>Cosmos</strong> (environment), and your code imports a <strong>Star</strong> (module) with <code>use</code>.</p>
+        <h2><span class="lesson-num">5.</span>Packages: Cosmos, Nebula, and Star</h2>
+        <p class="section-intro">When a program needs libraries beyond the built-in standard library, ERA loads a <strong>Nebula</strong> (package) into your project's <strong>Cosmos</strong> (environment), and your code imports a <strong>Star</strong> (module) with <code>use</code>.</p>
 
         <h3>Load a Nebula and use a Star</h3>
-        <p>Load a Nebula (package) into your project's Cosmos, list what is loaded, then import a Star (module) in your <code>.era</code> file. The bundled Nebulae are in the <code>nebulae/</code> folder of the ERA repository, so run these commands from a folder inside it, or first set <code>ERA_ROOT</code> to the ERA folder. Elsewhere, add <code>--from &lt;path to the Nebula folder&gt;</code>.</p>
-        <pre><code>era load numpy
+        <p>The bundled Nebulae live in the <code>nebulae/</code> folder of the ERA repository, so run these commands from inside it or with <code>ERA_ROOT</code> set to the ERA folder. Elsewhere, pass <code>--from &lt;path to the Nebula folder&gt;</code>.</p>
+        <div class="code-block">
+          <pre><code>era load numpy
 era cosmos list</code></pre>
-        <pre><code><span class="k">use</span> NumPy
+        </div>
+        <div class="code-block">
+          <pre><code><span class="k">use</span> NumPy
 
 <span class="k">type</span> Main {
     <span class="k">function</span> main {
@@ -218,11 +182,12 @@ era cosmos list</code></pre>
         <span class="k">print</span> <span class="s">"mean:"</span>, x.mean();
     }
 }</code></pre>
+        </div>
 
         <h3>Give a package a project import name</h3>
         <p>In ERA 0.3.0 beta, run <code>era load pandas as pd</code> once. Each file can then write <code>use pd</code> and call <code>Pandas.parseCsvRows(...)</code>. To choose your own name, try <code>era load router as api</code> with <code>use api</code>. The exported type is still <code>Router</code>.</p>
 
-        <h3>How Cosmos, Nebula, and Star compare to other tools</h3>
+        <h3>Comparison with other package tools</h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -260,14 +225,14 @@ era cosmos list</code></pre>
             </tbody>
           </table>
         </div>
-        <p>Other helpful commands: <code>era unload numpy</code> removes a Nebula, <code>era cosmos doctor</code> checks your environment, and <code>era cosmos migrate</code> upgrades older Space project files without overwriting existing files.</p>
+        <p>Other commands: <code>era unload numpy</code> removes a Nebula, <code>era cosmos doctor</code> checks your environment, and <code>era cosmos migrate</code> upgrades older Space project files without overwriting existing files.</p>
       </div>
     </section>
 
-    <section class="section section-alt lesson" id="oop-and-checks">
+    <section class="section" id="oop-and-checks">
       <div class="container">
-        <h2 class="reveal"><span class="lesson-num">6.</span>Object-Oriented Programming &amp; Guardian Checks</h2>
-        <p class="intro">Structure larger programs with visibility rules, interfaces, inheritance, enums, exhaustive <code>match</code>, and static safety checks built right into the CLI.</p>
+        <h2><span class="lesson-num">6.</span>Object-oriented programming and Guardian checks</h2>
+        <p class="section-intro">Structure larger programs with visibility rules, interfaces, inheritance, enums, exhaustive <code>match</code>, and static safety checks built into the CLI.</p>
 
         <h3>Interfaces, visibility, enums, and <code>is</code> / <code>as</code></h3>
         <pre><code><span class="k">enum</span> Priority { Low, Normal, High }
@@ -301,40 +266,34 @@ era cosmos list</code></pre>
     Priority p = Priority.High;
     <span class="k">print</span> p.name, p.ordinal;
 }</code></pre>
-        <p>See the full runnable demo in <code>examples/oop_showcase.era</code>.</p>
+        <p>See the full runnable example in <code>examples/oop_showcase.era</code>.</p>
 
         <h3>Static checks with Guardian (<code>era check</code> / <code>era watch</code>)</h3>
-        <p>Run Guardian without writing bytecode, turn warnings into failures with <code>--strict</code>, or keep checks running as you edit:</p>
+        <p>Run Guardian without writing bytecode, fail on warnings with <code>--strict</code>, or keep checks running as you edit:</p>
         <pre><code>era check hello.era
 era check --strict hello.era
 era watch hello.era</code></pre>
-        <p>Guardian v2 checks for <code>possibly-null</code>, <code>possible-division-by-zero</code>, and <code>possible-list-out-of-range</code>. To silence a specific warning (never an error), add a comment on the same line or the line above:</p>
+        <p>Guardian v2 checks for <code>possibly-null</code>, <code>possible-division-by-zero</code>, and <code>possible-list-out-of-range</code>. To silence a specific warning (never an error), place a comment on the same line or the line above:</p>
         <pre><code><span class="k">int</span> unused = <span class="n">1</span>; <span class="c">// guardian: ignore unused-variable demo</span></code></pre>
       </div>
     </section>
 
-    <section class="section section-dark" id="keep-going">
+    <section class="section" id="keep-going">
       <div class="container">
-        <h2 class="reveal">Keep going. <span class="soft">Guides, examples, and the standard library.</span></h2>
-        <div class="feature-cards reveal-group" style="margin-top:40px">
-          <a class="feature compact tint-orange" href="docs.html#language">
-            <p class="eyebrow">Read the guide</p>
-            <h3>Beginner's guide</h3>
-            <p>Functions, your own types, lists and maps, and handling errors.</p>
-            <span class="plus" aria-hidden="true">+</span>
-          </a>
-          <a class="feature compact tint-sand" href="docs.html#oop">
-            <p class="eyebrow">OOP &amp; Pattern Matching</p>
-            <h3>Classes &amp; match</h3>
-            <p>Interfaces, inheritance, enums, exhaustive match, and generic constraints.</p>
-            <span class="plus" aria-hidden="true">+</span>
-          </a>
-          <a class="feature compact tint-raised" href="docs.html#stdlib">
-            <p class="eyebrow">See the reference</p>
-            <h3>Standard library &amp; EDK</h3>
-            <p>Text, math, collections, CSV, JSON, SHA-256, and offline OpenBLAS Nebulae.</p>
-            <span class="plus" aria-hidden="true">+</span>
-          </a>
+        <h2>Next steps</h2>
+        <div class="grid-3">
+          <div class="grid-item">
+            <h3><a href="docs.html#language">Language basics</a></h3>
+            <p>Primitives, type inference, functions, lists, maps, and loops.</p>
+          </div>
+          <div class="grid-item">
+            <h3><a href="docs.html#oop">OOP and match</a></h3>
+            <p>Interfaces, inheritance, enums, exhaustive <code>match</code>, and generic constraints.</p>
+          </div>
+          <div class="grid-item">
+            <h3><a href="docs.html#stdlib">Standard library &amp; EDK</a></h3>
+            <p>Core EDK modules (CSV, JSON, SHA-256, logging) and native Nebulae.</p>
+          </div>
         </div>
       </div>
     </section>
@@ -342,7 +301,6 @@ era watch hello.era</code></pre>
 
   <footer class="site-footer">
     <div class="container">
-      <p class="footer-word" aria-hidden="true">ERA<span>.</span></p>
       <div class="footer-grid">
         <div>
           <h4>ERA</h4>
@@ -356,7 +314,7 @@ era watch hello.era</code></pre>
           <h4>Documentation</h4>
           <ul>
             <li><a href="docs.html#install">Installation guide</a></li>
-            <li><a href="docs.html#language">Beginner's guide</a></li>
+            <li><a href="docs.html#language">Language basics</a></li>
             <li><a href="docs.html#stdlib">Standard library &amp; EDK</a></li>
           </ul>
         </div>

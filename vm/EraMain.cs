@@ -77,6 +77,16 @@ namespace Era.M1.Vm
                 return HandleRun(args, 1, true);
             }
 
+            if (string.Equals(args[0], "serve", StringComparison.Ordinal))
+            {
+                return HandleServe(args);
+            }
+
+            if (string.Equals(args[0], "forge", StringComparison.Ordinal))
+            {
+                return EraForgeCli.Run(args, Console.Out, Console.Error, Environment.CurrentDirectory);
+            }
+
             if (string.Equals(args[0], "sdk", StringComparison.Ordinal) ||
                 string.Equals(args[0], "modules", StringComparison.Ordinal))
             {
@@ -282,6 +292,191 @@ namespace Era.M1.Vm
                 catch (IOException)
                 {
                     // File may still be mid-save by editor; retry on next poll.
+                }
+            }
+        }
+
+        private static int HandleServe(string[] args)
+        {
+            const string serveUsage = "Usage: era serve [--host <ip>] [--port <port>] [--handler <name>] [--init <name>] [--max-body-bytes <N>] [--timeout-ms <N>] [--frozen] [--no-experimental] <file.era|file.erab>";
+            if (args.Length == 1)
+            {
+                Console.Error.WriteLine("era serve: error: missing input file");
+                Console.Error.WriteLine(serveUsage);
+                return 2;
+            }
+            if (args.Length == 2 &&
+                (string.Equals(args[1], "--help", StringComparison.Ordinal) ||
+                 string.Equals(args[1], "-h", StringComparison.Ordinal)))
+            {
+                Console.Out.WriteLine(serveUsage);
+                return 0;
+            }
+
+            EraHttpServerOptions options = new EraHttpServerOptions();
+            string envHost = Environment.GetEnvironmentVariable("HOST");
+            if (!string.IsNullOrEmpty(envHost)) options.Host = envHost.Trim();
+            string envPort = Environment.GetEnvironmentVariable("PORT");
+            int parsedEnvPort;
+            if (!string.IsNullOrEmpty(envPort) &&
+                int.TryParse(envPort.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out parsedEnvPort) &&
+                parsedEnvPort >= 0 && parsedEnvPort <= 65535)
+            {
+                options.Port = parsedEnvPort;
+            }
+
+            bool frozen = false;
+            bool noExperimental = false;
+            string inputPath = null;
+
+            for (int i = 1; i < args.Length; i++)
+            {
+                string arg = args[i];
+                if (string.Equals(arg, "--host", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    options.Host = args[++i];
+                }
+                else if (string.Equals(arg, "--port", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    int p;
+                    if (!int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out p) || p < 0 || p > 65535)
+                    {
+                        Console.Error.WriteLine("era serve: invalid --port value");
+                        return 2;
+                    }
+                    options.Port = p;
+                }
+                else if (string.Equals(arg, "--handler", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    options.HandlerName = args[++i];
+                }
+                else if (string.Equals(arg, "--init", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    options.InitName = args[++i];
+                }
+                else if (string.Equals(arg, "--max-body-bytes", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    int b;
+                    if (!int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out b) || b <= 0)
+                    {
+                        Console.Error.WriteLine("era serve: invalid --max-body-bytes value");
+                        return 2;
+                    }
+                    options.MaxBodyBytes = b;
+                }
+                else if (string.Equals(arg, "--timeout-ms", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    int t;
+                    if (!int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out t) || t <= 0)
+                    {
+                        Console.Error.WriteLine("era serve: invalid --timeout-ms value");
+                        return 2;
+                    }
+                    options.TimeoutMs = t;
+                }
+                else if (string.Equals(arg, "--frozen", StringComparison.Ordinal))
+                {
+                    frozen = true;
+                }
+                else if (string.Equals(arg, "--no-experimental", StringComparison.Ordinal))
+                {
+                    noExperimental = true;
+                }
+                else if (arg != null && arg.Length > 0 && arg[0] == '-')
+                {
+                    Console.Error.WriteLine("era serve: unknown option or missing value: " + arg);
+                    Console.Error.WriteLine(serveUsage);
+                    return 2;
+                }
+                else if (inputPath == null)
+                {
+                    inputPath = arg;
+                }
+                else
+                {
+                    Console.Error.WriteLine("era serve: unexpected argument: " + arg);
+                    return 2;
+                }
+            }
+
+            if (string.IsNullOrEmpty(inputPath))
+            {
+                Console.Error.WriteLine("era serve: error: missing input file");
+                return 2;
+            }
+
+            string resolvedPath;
+            bool isSource;
+            if (!TryResolveInputPath(inputPath, true, out resolvedPath, out isSource))
+            {
+                Console.Error.WriteLine("era serve: error: file not found: " + inputPath);
+                return 2;
+            }
+
+            string bytecodePath = resolvedPath;
+            string tempErab = null;
+            try
+            {
+                if (isSource)
+                {
+                    tempErab = Path.Combine(Path.GetTempPath(), "era_serve_" + Guid.NewGuid().ToString("N") + ".erab");
+                    int compileExit = InvokeCompiler(new string[] { resolvedPath, "-o", tempErab });
+                    if (compileExit != 0)
+                    {
+                        return compileExit;
+                    }
+                    bytecodePath = tempErab;
+                }
+
+                ErabModule module = ErabReader.Read(bytecodePath);
+                ErabValidator.Validate(module);
+                CosmosRuntimePolicy cosmosPolicy = BuildCosmosPolicy(resolvedPath, frozen, noExperimental, null);
+                VirtualMachine vm = new VirtualMachine(
+                    module,
+                    Console.Out,
+                    VirtualMachine.DefaultMaxCallDepth,
+                    VirtualMachine.DefaultMaxExecutionSteps,
+                    Era.M1.Gc.GcHeap.DefaultCollectionThreshold,
+                    new DefaultVmHost(),
+                    cosmosPolicy);
+                vm.SourceSearchDirectory = GetDirectoryOrNull(resolvedPath);
+
+                using (EraHttpServer server = new EraHttpServer(vm, options, Console.Out, Console.Error))
+                {
+                    ConsoleCancelEventHandler cancelHandler = delegate(object sender, ConsoleCancelEventArgs e)
+                    {
+                        e.Cancel = true;
+                        server.Stop();
+                    };
+                    EventHandler exitHandler = delegate(object sender, EventArgs e)
+                    {
+                        server.Stop();
+                    };
+                    Console.CancelKeyPress += cancelHandler;
+                    AppDomain.CurrentDomain.ProcessExit += exitHandler;
+                    try
+                    {
+                        server.Start();
+                        server.RunLoop();
+                    }
+                    finally
+                    {
+                        Console.CancelKeyPress -= cancelHandler;
+                        AppDomain.CurrentDomain.ProcessExit -= exitHandler;
+                    }
+                }
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("era serve: error: " + ex.Message);
+                return 1;
+            }
+            finally
+            {
+                if (tempErab != null)
+                {
+                    TryDeleteFile(tempErab);
                 }
             }
         }
@@ -1960,6 +2155,8 @@ namespace Era.M1.Vm
             writer.WriteLine();
             writer.WriteLine("Commands:");
             writer.WriteLine("  run             Compile (if .era) and execute a program on the ERA VM");
+            writer.WriteLine("  serve           Serve an ERA HTTP handler over HTTP/1.1 (Option A host adapter)");
+            writer.WriteLine("  forge           Scaffold, validate, diff, generate, and check ERA Forge projects");
             writer.WriteLine("  build           Compile a .era source file to .erab bytecode");
             writer.WriteLine("  check           Run compiler and Guardian checks without writing bytecode");
             writer.WriteLine("  watch           Re-run Guardian checks whenever the source file changes");
