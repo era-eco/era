@@ -2,6 +2,8 @@
 
 Welcome to **ERA** — an independent, natural-language, class-based programming language built for clarity, compile-time safety, and readability. Whether ERA is your very first programming language or you already know Python, Java, or JavaScript, this guide walks you step by step from `Hello, ERA!` to writing multi-module, object-oriented data tools.
 
+- **Website:** [era.aisdop.tech](https://era.aisdop.tech) · **Downloads:** [era.aisdop.tech/download.html](https://era.aisdop.tech/download.html) · **Cosmos Hub:** [era.aisdop.tech/hub.html](https://era.aisdop.tech/hub.html) · **Interactive Learn:** [era.aisdop.tech/learn.html](https://era.aisdop.tech/learn.html)
+
 > **Every `era` code block in this guide is a complete, runnable program.** Copy any `era` block into a file such as `app.era`, check it with `era check --strict app.era`, and run it with `era run app.era`.
 
 ---

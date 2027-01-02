@@ -1,11 +1,19 @@
 # ERA Repository & Documentation Index (`docs/INDEX.md`)
 
-Single organized map of ERA (`preview-0.2` / EDK `0.3.0`, `.erab v1.7`).
+Single organized map of ERA (`main` / EDK `0.3.0`, `.erab v1.7`).
+
+## Live Site & Releases
+- **[era.aisdop.tech](https://era.aisdop.tech)** — official ERA website (hosted on Vercel)
+- **[Download ERA (`0.3.0` beta)](https://era.aisdop.tech/download.html)** — Windows, macOS (Apple Silicon), Linux x64, and VS Code extension
+- **[Cosmos Hub](https://era.aisdop.tech/hub.html)** — browse all 21 published Nebulae & 9 planned entries
+- **[ERA Forge Starter](https://era.aisdop.tech/forge.html)** — browser project generator with Docker starter files
+- **[Learn ERA](https://era.aisdop.tech/learn.html)** · **[Web Docs](https://era.aisdop.tech/docs.html)**
+- **[GitHub Release `beta-0.3.0`](https://github.com/era-eco/era/releases/tag/beta-0.3.0)** · **[Cosmos Central Releases](https://github.com/era-eco/cosmos-central/releases)**
 
 ## Start Here
 - [README.md](../README.md) — overview, quickstart, build/test commands
 - [Next_Plan.md](../Next_Plan.md) — active roadmap, verification status, release readiness
-- [CHANGELOG.md](../CHANGELOG.md) — release history & unreleased preview changes
+- [CHANGELOG.md](../CHANGELOG.md) — release history & development changes
 - [AGENTS.md](../AGENTS.md) — engineering governance & constraints
 - [SECURITY.md](../SECURITY.md) — vulnerability reporting & SLAs
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — contribution workflow

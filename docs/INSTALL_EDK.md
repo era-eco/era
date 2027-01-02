@@ -10,10 +10,12 @@ This guide walks you through installing the **ERA Development Kit (EDK `v0.3.0`)
 
 ## 1. Download ERA `v0.3.0`
 
-Check the [developer beta notes](BETA_0_3_0.md) and choose the 0.3.0 prerelease for your platform once it is published.
+Download the installer or portable archive for your platform from **[era.aisdop.tech/download.html](https://era.aisdop.tech/download.html)** or directly from the **[`beta-0.3.0` GitHub Release](https://github.com/era-eco/era/releases/tag/beta-0.3.0)**:
 
+- **Website & Downloads:** [https://era.aisdop.tech/download.html](https://era.aisdop.tech/download.html)
 - **Repository:** [https://github.com/era-eco/era](https://github.com/era-eco/era)
 - **Releases and prereleases:** [https://github.com/era-eco/era/releases](https://github.com/era-eco/era/releases)
+- **Cosmos Central Hub:** [https://era.aisdop.tech/hub.html](https://era.aisdop.tech/hub.html)
 
 | Platform | Architecture | Release Archive | Standard Install Path |
 |---|---|---|---|
@@ -187,6 +189,7 @@ source ~/.zshrc
 ERA manages optional packages (**Nebulae**) and their modules (**Stars**) inside a project or machine **Cosmos** (environment):
 
 - The EDK bundles 21 packages in `nebulae/`. Run `era load pandas as pd` from your project directory and add `use pd` to each file that needs it. The exported type remains `Pandas`. See the [example](BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project). Local packages work offline.
+- To install directly from **Cosmos Central** ([hub](https://era.aisdop.tech/hub.html)): set `ERA_COSMOS_REGISTRY_URL=https://raw.githubusercontent.com/era-eco/cosmos-central/main/catalog.v2.json` (PowerShell: `$env:ERA_COSMOS_REGISTRY_URL = '...'`).
 - Remove a Nebula: `era unload <name>`
 - Manage your Cosmos: `era cosmos list`, `era cosmos doctor`, `era cosmos sync --frozen`, `era cosmos migrate`
 

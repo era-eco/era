@@ -1,10 +1,10 @@
 # ERA 0.3.0 developer beta
 
-**Release candidate for review.** This build is for developers trying ERA and reporting issues. The CLI version is 0.3.0. The bytecode version is 1.7.
+**Published developer beta (`beta-0.3.0`, commit `9dbaa32`).** This build is for developers trying ERA and reporting issues. The CLI version is 0.3.0. The bytecode version is 1.7.
 
 ## Get started
 
-Look for the approved installer or portable archive on [GitHub Releases](https://github.com/era-eco/era/releases). Check the SHA-256 digest against the list attached to that release. If the files are absent, the candidate has not been published. Follow the [installation guide](INSTALL_EDK.md) and [beginner guide](BEGINNERS_GUIDE.md).
+Download the installer or portable archive from **[era.aisdop.tech/download.html](https://era.aisdop.tech/download.html)** or **[GitHub Releases (`beta-0.3.0`)](https://github.com/era-eco/era/releases/tag/beta-0.3.0)**. Check the SHA-256 digest against the attached `checksums-sha256.txt`. Follow the [installation guide](INSTALL_EDK.md) and [beginner guide](BEGINNERS_GUIDE.md).
 
 | Target | Installer | Runtime |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ List of List of String rows = Csv.parse "name,count\nAda,3";
 print rows.get(1).get(0), rows.get(1).get(1);
 ```
 
-Expected output is `Ada 3`. In a project directory, `era load pandas as pd` makes the bundled ERA package available through `use pd`. The bundled implementations cover selected operations. They do not run Python. The [Cosmos Central repository](https://github.com/era-eco/cosmos-central) has no published package catalog at candidate freeze.
+Expected output is `Ada 3`. In a project directory, `era load pandas as pd` makes the bundled ERA package available through `use pd`. The bundled implementations cover selected operations. They do not run Python. All 21 packages are also published on [Cosmos Central](https://github.com/era-eco/cosmos-central/releases) — browse them at **[era.aisdop.tech/hub.html](https://era.aisdop.tech/hub.html)**.
 
 ## Changes to check when upgrading
 

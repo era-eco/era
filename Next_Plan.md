@@ -4,9 +4,9 @@
 
 **0.3.0 developer beta** — The frozen source is [`32377b2`](https://github.com/era-eco/era/commit/32377b23fdd73a54ad01fe91a4aff2a6e3c48338) on `preview-beta-0.3.0-rc1`. CLI and EDK report 0.3.0. The target is 1 January 2027 at 00:00 IST, subject to release approval. [R0](https://github.com/era-eco/era/commit/fb2583bda814dd4c4e8d7df98c8ed8542450c22c) is already on `preview-0.2`. Rust remains deferred.
 
-**Website recorded on 29 December** `https://era.aimat-aisdop.workers.dev/`. Local site edits have not been deployed as part of this review.
+**Website live at** **[https://era.aisdop.tech](https://era.aisdop.tech)** (Vercel production from `main`; previous Cloudflare Worker removed).
 
-**Public organization** [era-eco](https://github.com/era-eco) hosts the public [ERA source](https://github.com/era-eco/era). No GitHub release was listed at candidate freeze.
+**Public organization** [era-eco](https://github.com/era-eco) hosts the public [ERA source](https://github.com/era-eco/era) (`beta-0.3.0` published) and [Cosmos Central](https://github.com/era-eco/cosmos-central) (21 packages published).
 
 > **Governance note:** Plans marked **Proposed** below await explicit product-owner approval before code changes (per [AGENTS.md](AGENTS.md)). Accepted decisions live in [docs/decisions/](docs/decisions/).
 

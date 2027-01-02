@@ -1,10 +1,10 @@
 # ERA (`v0.3.0`)
 
-> **Source preview** · [Cosmos Central](website/hub.html) lists the packages in this checkout. Run `era load pandas as pd` once per project, then write `use pd` in each file that needs it. [ERA Forge](website/forge.html) can generate a starter that uses `web.router` to dispatch an in-process request. See the [working example](docs/BEGINNERS_GUIDE.md#choose-an-import-name-for-your-project). See the [beta notes](docs/BETA_0_3_0.md) for release status.
+> **ERA `0.3.0` developer beta is live!** Download from **[era.aisdop.tech/download.html](https://era.aisdop.tech/download.html)** or **[GitHub Releases (`beta-0.3.0`)](https://github.com/era-eco/era/releases/tag/beta-0.3.0)**, browse all 21 packages on **[Cosmos Hub](https://era.aisdop.tech/hub.html)**, or scaffold a service in **[ERA Forge](https://era.aisdop.tech/forge.html)**. See the [docs index](docs/INDEX.md) and [beta notes](docs/BETA_0_3_0.md).
 
 **ERA** is an [AISDOP](https://aisdop.tech) product ([era.aisdop.tech](https://era.aisdop.tech)): an independent programming language and development ecosystem targeting a January 1, 2027 public beta (target, not a promise).
 
-- **Website:** [era.aisdop.tech](https://era.aisdop.tech) · **Organization:** [aisdop.tech](https://aisdop.tech)
+- **Website:** [era.aisdop.tech](https://era.aisdop.tech) · **Downloads:** [era.aisdop.tech/download.html](https://era.aisdop.tech/download.html) · **Docs:** [era.aisdop.tech/docs.html](https://era.aisdop.tech/docs.html) · **Organization:** [aisdop.tech](https://aisdop.tech)
 - **Repository:** [github.com/era-eco/era](https://github.com/era-eco/era)
 - **Releases:** [github.com/era-eco/era/releases](https://github.com/era-eco/era/releases)
 
@@ -16,7 +16,7 @@ ERA ships the **ERA Development Kit (EDK `v0.3.0`)** with a cross-platform **`.e
 > - **[Standard Library & Built-In Reference (`docs/STDLIB_REFERENCE.md`)](docs/STDLIB_REFERENCE.md)** — Complete built-in `.era` standard library API reference + data/AI roadmap
 > - **[Architecture Inch-by-Inch (`docs/ARCHITECTURE_INCH_BY_INCH.md`)](docs/ARCHITECTURE_INCH_BY_INCH.md)** — Historical v0.2 trace from `.era` source text through `.erab v1.3` to `stdout`
 
-> **Developer beta candidate.** The 0.3.0 CLI supports bytecode through v1.7. Use the bundled packages offline. The [Cosmos Central repository](https://github.com/era-eco/cosmos-central) has no published registry yet. See the [beta notes](docs/BETA_0_3_0.md) for supported platforms, checks and limitations.
+> **0.3.0 beta status.** The published [`beta-0.3.0`](https://github.com/era-eco/era/releases/tag/beta-0.3.0) installers (Windows, macOS Apple Silicon, Linux x64) support `.erab` bytecode through `v1.7`, and all 21 packages are published to [Cosmos Central](https://github.com/era-eco/cosmos-central/releases). Experimental HTTP serving (`era serve`), the `era forge` CLI, and Docker ICA examples live on `main` after the `beta-0.3.0` tag (`9dbaa32`). See [beta notes](docs/BETA_0_3_0.md) and [docs/INDEX.md](docs/INDEX.md).
 
 ---
 
